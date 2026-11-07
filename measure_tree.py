@@ -5,7 +5,7 @@
     .venv/bin/python measure_tree.py --limit 6    # trial: stop each side after 6 cards
 
 Settings A are the ones in settings.toml; B-E move one cut-off at a time (reach x2, reach /2, one
-reply fewer, one reply more after move 1). All five come from one walk of the loosest setting, and
+reply fewer, one reply more after move 1; with no reply limit: top 3, top 5). All five come from one walk of the loosest setting, and
 every lichess and Stockfish answer is saved in the settings folder, so a re-run takes seconds.
 Writes: the saved answers, and reports/measure-tree-<date>.csv (every card, which settings keep it).
 """
@@ -34,13 +34,13 @@ def cuts(s: dict) -> dict[str, Cut]:
         "A": a,
         "B": Cut(a.top_first, a.top_after, a.min_reach * 2),
         "C": Cut(a.top_first, a.top_after, a.min_reach / 2),
-        "D": Cut(a.top_first, max(1, a.top_after - 1), a.min_reach),
-        "E": Cut(a.top_first, a.top_after + 1, a.min_reach),
+        "D": Cut(a.top_first, 3 if a.top_after == 0 else max(1, a.top_after - 1), a.min_reach),
+        "E": Cut(a.top_first, 5 if a.top_after == 0 else a.top_after + 1, a.min_reach),
     }
 
 
 def describe(cut: Cut) -> str:
-    return f"top {cut.top_first}/{cut.top_after} · reach {cut.min_reach:g}%"
+    return f"top {cut.top_first}/{cut.top_after or 'all'} · reach {cut.min_reach:g}%"
 
 
 def main() -> int:
@@ -55,7 +55,8 @@ def main() -> int:
     engine = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], base / "cache" / "stockfish")
     settings_cuts = cuts(s)
     loosest = Cut(max(c.top_first for c in settings_cuts.values()),
-                  max(c.top_after for c in settings_cuts.values()),
+                  0 if any(c.top_after == 0 for c in settings_cuts.values())
+                  else max(c.top_after for c in settings_cuts.values()),
                   min(c.min_reach for c in settings_cuts.values()))
 
     print(f"{RULE}\nmeasure_tree  {'trial --limit ' + str(args.limit) if args.limit else 'full'}   "

@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 MUTANTS = [  # (label, old line, new line) in derp_chess/tree.py
-    ("top-N ignored", "for m in moves[:n]:", "for m in moves:"),
+    ("top-N ignored", "for m in moves[:n or None]:", "for m in moves:"),
     ("move-1 count used everywhere", "n = cut.top_first if board.fullmove_number == 1 else cut.top_after",
      "n = cut.top_first"),
     ("reach floor ignored", "if r * 100 < cut.min_reach:", "if False:"),

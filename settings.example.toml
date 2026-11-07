@@ -22,8 +22,8 @@ black_defence = "1.e4 e5"     # Black side, after Black's first-move cards
 [cards]
 # Which replies get a card (all cut-offs are tunable; raising one never deletes cards).
 top_replies_first_move = 5    # most common replies at move 1
-top_replies_after = 3         # most common replies at every later move
-min_reach_percent = 1.0       # the position must come up in at least this % of the band's games
+top_replies_after = 0         # replies kept at every later move (0 = no limit: the reach floor decides)
+min_reach_percent = 1.0       # you must face the position in at least this % of your games
 own_games_min_share_percent = 3.0   # a reply from your own games counts if it has at least this share
 black_first_moves = 5         # Black's answers to White's N most common first moves
 near_tie_pawns = 0.3          # engine moves this close count as a tie

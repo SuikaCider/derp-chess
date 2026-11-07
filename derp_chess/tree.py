@@ -25,7 +25,8 @@ OPENINGS = {
 @dataclass(frozen=True)
 class Cut:
     top_first: int     # opponent replies kept at move 1
-    top_after: int     # … at every later move
+    top_after: int     # … at every later move; 0 = no limit (the reach floor alone decides;
+                       #   the explorer lists at most 12 replies)
     min_reach: float   # percent: positions the user faces less often than this get no card
 
 
@@ -123,7 +124,7 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None) -> tupl
             stats["no band games"] += 1
             continue
         n = cut.top_first if board.fullmove_number == 1 else cut.top_after
-        for m in moves[:n]:
+        for m in moves[:n or None]:
             r = reach * m["games"] / total
             if r * 100 < cut.min_reach:
                 continue

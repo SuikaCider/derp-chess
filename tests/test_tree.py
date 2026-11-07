@@ -143,6 +143,10 @@ def main() -> int:
           nt is not None and nt.answer == "O-O" and nt.how == "near-tie", str(nt and (nt.answer, nt.how)))
     check("White: a dead end is counted, not a crash", lambda: stats["no band games"] == 1, str(stats))
     check("White: exactly 4 cards", len(cards) == 4, str(list(paths)))
+    cards0, _ = build("White", settings(), Cut(top_first=2, top_after=0, min_reach=10), *white_case())
+    p0 = {" ".join(c.path) for c in cards0}
+    check("White: no reply limit (0) keeps every reply above the floor (2...d6 at 24% joins)",
+          "e4 e5 Nf3 d6" in p0 and "e4 e5 Nf3 Nf6" not in p0, str(sorted(p0)))
 
     try:
         cards, _ = build("Black", settings(), Cut(top_first=5, top_after=2, min_reach=1), *black_case())
