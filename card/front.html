@@ -30,11 +30,11 @@
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 1) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 2) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v1.js';
+  s.src = '_derp_chess_v2.js';
   s.onload = go;
-  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v1.js (re-run install_card.py).'; };
+  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v2.js (re-run install_card.py).'; };
   document.head.appendChild(s);
 })();
 </script>

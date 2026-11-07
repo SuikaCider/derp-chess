@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 1.
+ * Derp Chess card script, note type version 2.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,9 +12,10 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 1;
+  var VERSION = 2;
   var FILES = 'abcdefgh';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
+  var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
   var PIECE_PREFIX = '_dc_cburnett_';
 
   var timers = [];
@@ -159,7 +160,12 @@
     for (var row = 0; row < 8; row++) {
       for (var col = 0; col < 8; col++) {
         var sq = squareAt(col, row, flipped);
-        var d = document.createElement('div');
+        // A real <button> per square: AnkiMobile leaves taps on buttons to the card instead of
+        // treating them as "show answer" gestures.
+        var d = document.createElement('button');
+        d.type = 'button';
+        d.setAttribute('data-sq', sq);
+        d.setAttribute('aria-label', sq);
         var dark = (FILES.indexOf(sq.charAt(0)) + Number(sq.charAt(1))) % 2 === 1;
         d.className = 'dc-sq ' + (dark ? 'dc-dark' : 'dc-light');
         if (col === 0) {
@@ -222,12 +228,18 @@
     }
   }
 
-  function squareFromEvent(board, ev) {
-    var r = board.el.getBoundingClientRect();
-    var col = Math.floor((ev.clientX - r.left) / r.width * 8);
-    var row = Math.floor((ev.clientY - r.top) / r.height * 8);
-    if (col < 0 || col > 7 || row < 0 || row > 7) return null;
-    return squareAt(col, row, board.flipped);
+  function squareFromEvent(ev) {
+    var t = ev.target;
+    while (t && t.getAttribute && !t.getAttribute('data-sq')) t = t.parentNode;
+    return t && t.getAttribute ? t.getAttribute('data-sq') : null;
+  }
+
+  // Whole-card colour after a move: 'right' (green), 'wrong' (orange) or '' (neutral).
+  function setFeel(feel) {
+    var b = document.body;
+    if (!b) return;
+    b.classList.toggle('dc-feel-right', feel === 'right');
+    b.classList.toggle('dc-feel-wrong', feel === 'wrong');
   }
 
   // ---------------------------------------------------------------- the front: one move, judged
@@ -248,6 +260,7 @@
 
   function mountFront(el, card, board) {
     var st;
+    var missed = false;     // any wrong move on this showing of the card
 
     function fresh() {
       return { pos: card.start, sel: null, last: card.line[card.line.length - 1] || null, result: null, hint: false, busy: false };
@@ -283,6 +296,15 @@
       if (!moves.length && done) done();
     }
 
+    // After a miss, the board slides back to the card's position so the user can try again; the
+    // banner keeps saying what went wrong.
+    function rewind(title, sub) {
+      st = fresh();
+      paint(true);
+      setFeel('');
+      setBanner(el, 'x', title, sub);
+    }
+
     function judge(uci) {
       st.last = uci;
       st.sel = null;
@@ -290,24 +312,29 @@
       if (placement(st.pos) === placement(card.target)) {
         st.result = 'right';
         paint(true);
-        setBanner(el, 'check', card.answerSan + ' — correct', 'Show the answer, then grade yourself.');
+        setFeel('right');
+        setBanner(el, 'check', card.answerSan + ' — correct',
+          missed ? 'You missed first, so this one is an Again.' : 'Show the answer, then grade yourself.');
         return;
       }
+      missed = true;
+      st.busy = true;
+      setFeel('wrong');
       var pun = findPunishment(card.start, card.punishments, st.pos);
       if (pun) {
         st.result = 'punished';
-        st.busy = true;
         paint(true);
         setBanner(el, 'x', pun.san + ' is incorrect', 'Watch the reply…');
         playSequence(pun.reply || [], null, function () {
-          st.busy = false;
           setBanner(el, 'x', pun.san + ' is incorrect', pun.text || '');
+          later(RETRY_MS, function () { rewind(pun.san + ' is incorrect', (pun.text ? pun.text + ' ' : '') + 'Try again.'); });
         });
         return;
       }
       st.result = 'wrong';
       paint(true);
-      setBanner(el, 'x', 'Not this card’s move', 'Reset to try again, or show the answer.');
+      setBanner(el, 'x', 'Not this card’s move', '');
+      later(RETRY_MS, function () { rewind('Not this card’s move', 'Try again.'); });
     }
 
     function tap(sq) {
@@ -329,12 +356,14 @@
       token++;
       st = fresh();
       paint(true);
+      setFeel('');
       idleBanner();
     }
 
     function showLine() {
       clearTimers();
       token++;
+      setFeel('');
       st = fresh();
       st.pos = startPosition();
       st.last = null;
@@ -360,7 +389,7 @@
     idleBanner();
 
     board.el.addEventListener('click', function (ev) {
-      var sq = squareFromEvent(board, ev);
+      var sq = squareFromEvent(ev);
       if (sq) tap(sq);
     });
     var acts = { hint: toggleHint, line: showLine, reset: reset };
@@ -406,6 +435,7 @@
     if (!el) return;
     clearTimers();
     token++;
+    setFeel('');            // the page body outlives the card on desktop Anki
     var deck = el.querySelector('.dc-deck');
     if (deck) deck.textContent = deck.textContent.replace(/::/g, ' › ');
     var card = readCard(el);

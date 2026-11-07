@@ -7,7 +7,7 @@ out on the board; anything else → "Not this card's move").
 | File | What it is |
 |---|---|
 | `front.html`, `back.html`, `style.css` | The note type's templates and styling |
-| `_derp_chess_v1.js` | The board script, stored in Anki's media folder (the `_` keeps it safe from Check Media) |
+| `_derp_chess_vN.js` | The board script, stored in Anki's media folder (the `_` keeps it safe from Check Media) |
 | `pieces/cburnett/` | Piece images by Colin M.L. Burnett, GPL-2.0-or-later (via lichess) |
 | `prototype_notes.json` | Two hand-made cards for trying the note type |
 | `install_card.py` | Installs or updates all of the above in Anki through AnkiConnect |
@@ -27,8 +27,8 @@ move), so nothing is duplicated. Close any open Anki editor first: it can undo a
 
 To review on a phone, sync Anki afterwards; the script and pieces travel with the media.
 
-**On AnkiMobile:** if tapping the board shows the answer, turn off the tap gestures in AnkiMobile's
-review settings.
+**On AnkiMobile:** each square is a button, so a tap on the board should reach the card rather than
+flip it. If tapping still shows the answer, turn off the tap gestures in AnkiMobile's review settings.
 
 ## A note's fields
 

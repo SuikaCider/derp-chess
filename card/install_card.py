@@ -6,6 +6,7 @@
 
 What it writes (all read back afterwards, since an open Anki editor can silently undo a write):
   - media: the card script and the piece images, `_`-prefixed so Anki's Check Media keeps them
+    (an older card script, _derp_chess_v<N>.js, is removed)
   - the note type "Derp Chess": created, or its templates and styling updated in place
   - the notes in --notes (default: card/prototype_notes.json), matched by their Key field:
     a re-run updates a note, never duplicates it
@@ -24,7 +25,7 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 1
+MODEL_VERSION = 2
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
           "Opening", "FullLine", "Reached", "Punishments"]
@@ -116,9 +117,18 @@ def main() -> int:
             got = anki("retrieveMediaFile", filename=name)
             if got is False or base64.b64decode(got) != data:
                 fail(f"media {name}: read back differs from the file on disk")
+    # older card scripts (_derp_chess_v1.js after a bump to v2) are ours and rebuildable from git
+    stale = [n for n in anki("getMediaFilesNames", pattern="_derp_chess_v*.js") if n != SCRIPT]
+    if not args.dry_run:
+        for name in stale:
+            anki("deleteMediaFile", filename=name)
+        left = [n for n in anki("getMediaFilesNames", pattern="_derp_chess_v*.js") if n != SCRIPT]
+        if left:
+            fail(f"old card scripts still in Anki media: {left}")
     print(f"  MEDIA      {len(media)} files · {media_bytes / 1024:.1f} KB · "
           f"{len(to_upload)} {'to upload' if args.dry_run else 'uploaded'} · "
-          f"{len(media) - len(to_upload)} already current")
+          f"{len(media) - len(to_upload)} already current · "
+          f"{len(stale)} old script(s) {'to remove' if args.dry_run else 'removed'}")
 
     # ---- note type
     exists = MODEL in anki("modelNames")
