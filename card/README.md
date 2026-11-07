@@ -1,0 +1,43 @@
+# The Anki card
+
+The "Derp Chess" note type: tap a piece, then a square. The card knows no chess rules; it judges a
+move only by the position it produces (the card's answer → ✓; a known mistake → the punishment plays
+out on the board; anything else → "Not this card's move").
+
+| File | What it is |
+|---|---|
+| `front.html`, `back.html`, `style.css` | The note type's templates and styling |
+| `_derp_chess_v1.js` | The board script, stored in Anki's media folder (the `_` keeps it safe from Check Media) |
+| `pieces/cburnett/` | Piece images by Colin M.L. Burnett, GPL-2.0-or-later (via lichess) |
+| `prototype_notes.json` | Two hand-made cards for trying the note type |
+| `install_card.py` | Installs or updates all of the above in Anki through AnkiConnect |
+
+## Install
+
+With Anki open and the AnkiConnect add-on installed, from the `app/` folder:
+
+```
+python3 card/install_card.py --dry-run
+python3 card/install_card.py
+```
+
+The first command only reads and shows what would change; the second writes, then reads every write
+back. Re-running updates in place: notes are matched by their `Key` field (the position and side to
+move), so nothing is duplicated. Close any open Anki editor first: it can undo a write.
+
+To review on a phone, sync Anki afterwards; the script and pieces travel with the media.
+
+**On AnkiMobile:** if tapping the board shows the answer, turn off the tap gestures in AnkiMobile's
+review settings.
+
+## A note's fields
+
+`Key` (FEN piece placement + side to move) · `Side` (`w`/`b`) · `Line` (moves so far, UCI) · `Answer`
+(UCI) · `AnswerSAN` · `Strip` / `Next` (the move strip on the front) · `Opening` · `FullLine` ·
+`Reached` · `Punishments` (JSON list: `move` UCI, `san`, `reply` UCI moves played out, `text`).
+
+## Tests
+
+```
+node --test tests/test_card_logic.mjs
+```

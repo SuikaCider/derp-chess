@@ -1,0 +1,28 @@
+<div id="dc" class="dc" data-face="back">
+  <div class="dc-deck">{{Deck}}</div>
+  <div class="dc-board" aria-label="Chess board"></div>
+  <div class="dc-answer">
+    <div class="dc-answer-row"><span class="dc-answer-san">{{AnswerSAN}}</span><span class="dc-muted">this card’s move</span></div>
+    <div class="dc-opening">{{Opening}}</div>
+    <div class="dc-line">{{FullLine}}</div>
+    <div class="dc-tags"></div>
+    {{#Reached}}<div class="dc-muted dc-reached">{{Reached}}</div>{{/Reached}}
+  </div>
+  <div class="dc-data" hidden>
+    <div data-f="Side">{{Side}}</div>
+    <div data-f="Line">{{Line}}</div>
+    <div data-f="Answer">{{Answer}}</div>
+    <div data-f="Tags">{{Tags}}</div>
+  </div>
+</div>
+<script>
+(function () {
+  var el = document.getElementById('dc');
+  function go() { window.DerpChess.mount(el); }
+  if (window.DerpChess && window.DerpChess.version === 1) { go(); return; }
+  var s = document.createElement('script');
+  s.src = '_derp_chess_v1.js';
+  s.onload = go;
+  document.head.appendChild(s);
+})();
+</script>

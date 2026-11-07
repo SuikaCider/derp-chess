@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Install or update the Derp Chess note type in Anki, plus a set of notes, through AnkiConnect.
+
+    python3 card/install_card.py --dry-run     # read-only: what would change
+    python3 card/install_card.py               # apply, then read every write back
+
+What it writes (all read back afterwards, since an open Anki editor can silently undo a write):
+  - media: the card script and the piece images, `_`-prefixed so Anki's Check Media keeps them
+  - the note type "Derp Chess": created, or its templates and styling updated in place
+  - the notes in --notes (default: card/prototype_notes.json), matched by their Key field:
+    a re-run updates a note, never duplicates it
+
+Needs Anki open with the AnkiConnect add-on. Standard library only.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+CARD_DIR = Path(__file__).resolve().parent
+MODEL = "Derp Chess"
+MODEL_VERSION = 1
+TEMPLATE = "Card"
+FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
+          "Opening", "FullLine", "Reached", "Punishments"]
+SCRIPT = f"_derp_chess_v{MODEL_VERSION}.js"
+PIECE_SET = "cburnett"
+DEFAULT_URL = os.environ.get("DERP_CHESS_ANKICONNECT", "http://127.0.0.1:8765")
+
+RULE = "=" * 76
+failures: list[str] = []
+
+
+def fail(msg: str) -> None:
+    failures.append(msg)
+    print(f"  FAIL {msg}")
+
+
+class Anki:
+    def __init__(self, url: str):
+        self.url = url
+
+    def __call__(self, action: str, **params):
+        body = json.dumps({"action": action, "version": 6, "params": params}).encode()
+        with urllib.request.urlopen(urllib.request.Request(self.url, body), timeout=30) as r:
+            reply = json.load(r)
+        if reply.get("error"):
+            raise RuntimeError(f"{action}: {reply['error']}")
+        return reply["result"]
+
+
+def media_files() -> list[tuple[str, bytes]]:
+    files = [(SCRIPT, (CARD_DIR / SCRIPT).read_bytes())]
+    for svg in sorted((CARD_DIR / "pieces" / PIECE_SET).glob("*.svg")):
+        files.append((f"_dc_{PIECE_SET}_{svg.name}", svg.read_bytes()))
+    return files
+
+
+def load_notes(path: Path) -> tuple[str, list[dict]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    notes = []
+    for n in data["notes"]:
+        fields = dict(n["fields"])
+        missing = [f for f in FIELDS if f not in fields]
+        extra = [f for f in fields if f not in FIELDS]
+        assert not missing and not extra, f"note {fields.get('Key')}: missing {missing}, unknown {extra}"
+        if not isinstance(fields["Punishments"], str):
+            fields["Punishments"] = json.dumps(fields["Punishments"], ensure_ascii=False)
+        notes.append({"fields": fields, "tags": sorted(n.get("tags", []))})
+    return data["deck"], notes
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--dry-run", action="store_true", help="read only; print what would change")
+    ap.add_argument("--notes", type=Path, default=CARD_DIR / "prototype_notes.json")
+    ap.add_argument("--url", default=DEFAULT_URL, help="AnkiConnect address (env DERP_CHESS_ANKICONNECT)")
+    args = ap.parse_args()
+    mode = "dry-run" if args.dry_run else "apply"
+
+    deck, notes = load_notes(args.notes)
+    front = (CARD_DIR / "front.html").read_text(encoding="utf-8")
+    back = (CARD_DIR / "back.html").read_text(encoding="utf-8")
+    css = (CARD_DIR / "style.css").read_text(encoding="utf-8")
+    media = media_files()
+    media_bytes = sum(len(b) for _, b in media)
+
+    print(RULE)
+    print(f"install_card  {mode}   note type \"{MODEL}\" v{MODEL_VERSION} · deck {deck} · "
+          f"{args.notes.name} · AnkiConnect {args.url}")
+    print(RULE)
+
+    anki = Anki(args.url)
+    try:
+        anki("version")
+    except Exception as e:  # noqa: BLE001 - any failure here means Anki is unreachable
+        print(f"  STOP AnkiConnect not reachable at {args.url}: {e}")
+        print("\nNext: open Anki (with AnkiConnect installed), then re-run this command")
+        return 1
+
+    # ---- media
+    to_upload = []
+    for name, data in media:
+        current = anki("retrieveMediaFile", filename=name)
+        if current is False or base64.b64decode(current) != data:
+            to_upload.append((name, data))
+    if not args.dry_run:
+        for name, data in to_upload:
+            anki("storeMediaFile", filename=name, data=base64.b64encode(data).decode())
+        for name, data in media:
+            got = anki("retrieveMediaFile", filename=name)
+            if got is False or base64.b64decode(got) != data:
+                fail(f"media {name}: read back differs from the file on disk")
+    print(f"  MEDIA      {len(media)} files · {media_bytes / 1024:.1f} KB · "
+          f"{len(to_upload)} {'to upload' if args.dry_run else 'uploaded'} · "
+          f"{len(media) - len(to_upload)} already current")
+
+    # ---- note type
+    exists = MODEL in anki("modelNames")
+    if exists:
+        have = anki("modelFieldNames", modelName=MODEL)
+        if have != FIELDS:
+            print(f"  STOP note type \"{MODEL}\" has fields {have}; this version expects {FIELDS}")
+            print("\nNext: rename or migrate the old note type in Anki, then re-run")
+            return 1
+        tpl = anki("modelTemplates", modelName=MODEL).get(TEMPLATE, {})
+        same_tpl = tpl.get("Front") == front and tpl.get("Back") == back
+        same_css = anki("modelStyling", modelName=MODEL).get("css") == css
+        action = "current" if same_tpl and same_css else "update"
+    else:
+        same_tpl = same_css = False
+        action = "create"
+    if not args.dry_run:
+        if action == "create":
+            anki("createModel", modelName=MODEL, inOrderFields=FIELDS, css=css, isCloze=False,
+                 cardTemplates=[{"Name": TEMPLATE, "Front": front, "Back": back}])
+        elif action == "update":
+            if not same_tpl:
+                anki("updateModelTemplates", model={"name": MODEL, "templates": {TEMPLATE: {"Front": front, "Back": back}}})
+            if not same_css:
+                anki("updateModelStyling", model={"name": MODEL, "css": css})
+        tpl = anki("modelTemplates", modelName=MODEL).get(TEMPLATE, {})
+        if tpl.get("Front") != front or tpl.get("Back") != back:
+            fail("note type templates: read back differs from front.html / back.html")
+        if anki("modelStyling", modelName=MODEL).get("css") != css:
+            fail("note type styling: read back differs from style.css")
+        if anki("modelFieldNames", modelName=MODEL) != FIELDS:
+            fail("note type fields: read back differs from FIELDS")
+    print(f"  NOTE TYPE  {action if args.dry_run else action + ('d' if action.endswith('e') else '')}"
+          f" · {len(FIELDS)} fields · 1 template")
+
+    # ---- notes
+    existing = {}
+    ids = anki("findNotes", query=f'"note:{MODEL}"') if exists else []
+    for info in anki("notesInfo", notes=ids) if ids else []:
+        existing[info["fields"]["Key"]["value"]] = info
+    added = updated = current = 0
+    if not args.dry_run:
+        anki("createDeck", deck=deck)
+    for n in notes:
+        key = n["fields"]["Key"]
+        old = existing.get(key)
+        if old is None:
+            added += 1
+            if not args.dry_run:
+                nid = anki("addNote", note={"deckName": deck, "modelName": MODEL, "fields": n["fields"],
+                                            "tags": n["tags"], "options": {"allowDuplicate": False}})
+                existing[key] = {"noteId": nid}
+            continue
+        same = all(old["fields"][f]["value"] == v for f, v in n["fields"].items()) and sorted(old["tags"]) == n["tags"]
+        if same:
+            current += 1
+            continue
+        updated += 1
+        if not args.dry_run:
+            anki("updateNote", note={"id": old["noteId"], "fields": n["fields"], "tags": n["tags"]})
+    if not args.dry_run:
+        back_ids = [existing[n["fields"]["Key"]]["noteId"] for n in notes]
+        for n, info in zip(notes, anki("notesInfo", notes=back_ids)):
+            bad = [f for f, v in n["fields"].items() if info["fields"][f]["value"] != v]
+            if bad or sorted(info["tags"]) != n["tags"]:
+                fail(f"note {n['fields']['Key']}: read back differs in {bad or 'tags'}")
+    verb = "to add" if args.dry_run else "added"
+    print(f"  NOTES      {len(notes)} · {verb} {added} · {'to update' if args.dry_run else 'updated'} {updated}"
+          f" · already current {current}")
+
+    print()
+    print("─" * 24 + " what you need to know " + "─" * 29)
+    if failures:
+        print(f"➡️ install NOT clean: {len(failures)} read-back failure(s) above")
+        print("⚠️ close any open Anki editor or Browse window, then re-run")
+        print("\nNext: python3 card/install_card.py   (card/README.md)")
+        return 1
+    if args.dry_run:
+        print(f"➡️ dry run: media {len(to_upload)} to upload · note type {action} · notes +{added} ~{updated}")
+        print("\nNext: python3 card/install_card.py   (card/README.md)")
+    else:
+        print(f"➡️ card READY in Anki: {len(notes)} notes in {deck} · media {media_bytes / 1024:.1f} KB · all writes read back")
+        print("\nNext: in Anki, review the deck; Sync to test on the phone   (card/README.md)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,44 @@
+{
+  "about": "Two hand-made cards to prove the note type on desktop and phone before sync builds real ones. Punishment texts are hand-written here; sync computes them later.",
+  "deck": "Openings::Prototype",
+  "notes": [
+    {
+      "fields": {
+        "Key": "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w",
+        "Side": "w",
+        "Line": "e2e4 e7e5 g1f3 d7d6",
+        "Answer": "d2d4",
+        "AnswerSAN": "3.d4",
+        "Strip": "1.e4 e5 2.Nf3 d6",
+        "Next": "3.?",
+        "Opening": "Philidor Defense",
+        "FullLine": "1.e4 e5 2.Nf3 d6 3.d4",
+        "Reached": "Reached in —% of games at your band (prototype: no data yet)",
+        "Punishments": [
+          {"move": "f3e5", "san": "3.Nxe5", "reply": ["d6e5"], "text": "3…dxe5 wins your knight for a pawn."},
+          {"move": "f3g5", "san": "3.Ng5", "reply": ["d8g5"], "text": "3…Qxg5 wins your knight."}
+        ]
+      },
+      "tags": ["prototype", "Italian", "Philidor_Defense"]
+    },
+    {
+      "fields": {
+        "Key": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b",
+        "Side": "b",
+        "Line": "e2e4 e7e5 g1f3",
+        "Answer": "b8c6",
+        "AnswerSAN": "2…Nc6",
+        "Strip": "1.e4 e5 2.Nf3",
+        "Next": "2…?",
+        "Opening": "King's Knight Opening: Normal Variation",
+        "FullLine": "1.e4 e5 2.Nf3 Nc6",
+        "Reached": "Reached in —% of games at your band (prototype: no data yet)",
+        "Punishments": [
+          {"move": "d8h4", "san": "2…Qh4", "reply": ["f3h4"], "text": "3.Nxh4 wins your queen."},
+          {"move": "f7f6", "san": "2…f6", "reply": ["f3e5"], "text": "3.Nxe5 wins your e5 pawn."}
+        ]
+      },
+      "tags": ["prototype", "Black_vs_1.e4", "Kings_Knight"]
+    }
+  ]
+}

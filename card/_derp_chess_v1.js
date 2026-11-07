@@ -1,0 +1,430 @@
+/*
+ * Derp Chess card script, note type version 1.
+ * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
+ *
+ * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
+ * position it produces: the card's answer position -> correct; a stored punishment position -> the
+ * punishing sequence plays out; anything else -> "Not this card's move".
+ *
+ * Templates call DerpChess.mount(el) on the element with id "dc"; its data-face is "front" or "back"
+ * and its hidden [data-f] children hold the note's fields.
+ */
+(function (root) {
+  'use strict';
+
+  var VERSION = 1;
+  var FILES = 'abcdefgh';
+  var STEP_MS = 650;       // pause between moves when a line or punishment plays out
+  var PIECE_PREFIX = '_dc_cburnett_';
+
+  var timers = [];
+  var token = 0;
+
+  // ---------------------------------------------------------------- position model (no DOM)
+  // A position maps square -> { id, pc }. pc is colour + type ('wN'); id follows the piece so it can
+  // slide from square to square.
+
+  function startPosition() {
+    var back = 'RNBQKBNR', pos = {};
+    for (var i = 0; i < 8; i++) {
+      var f = FILES[i];
+      pos[f + '1'] = { id: 'w' + f + '1', pc: 'w' + back[i] };
+      pos[f + '2'] = { id: 'w' + f + '2', pc: 'wP' };
+      pos[f + '7'] = { id: 'b' + f + '7', pc: 'bP' };
+      pos[f + '8'] = { id: 'b' + f + '8', pc: 'b' + back[i] };
+    }
+    return pos;
+  }
+
+  function copy(pos) {
+    var p = {};
+    for (var k in pos) if (Object.prototype.hasOwnProperty.call(pos, k)) p[k] = pos[k];
+    return p;
+  }
+
+  // uci: 'g1f3', 'e1g1' (castling: the king's move; the rook follows), 'e7e8q' (promotion).
+  function applyMove(pos, uci) {
+    var from = uci.slice(0, 2), to = uci.slice(2, 4), promo = uci.charAt(4);
+    var p = copy(pos);
+    var m = p[from];
+    if (!m) return p;
+    delete p[from];
+    var colour = m.pc.charAt(0), type = m.pc.charAt(1), pc = m.pc;
+    if (type === 'P' && from.charAt(0) !== to.charAt(0) && !p[to]) {
+      delete p[to.charAt(0) + from.charAt(1)];                       // en passant
+    }
+    if (type === 'K' && Math.abs(FILES.indexOf(from.charAt(0)) - FILES.indexOf(to.charAt(0))) === 2) {
+      var r = from.charAt(1);
+      var rookFrom = (to.charAt(0) === 'g' ? 'h' : 'a') + r, rookTo = (to.charAt(0) === 'g' ? 'f' : 'd') + r;
+      if (p[rookFrom]) { p[rookTo] = p[rookFrom]; delete p[rookFrom]; }
+    }
+    if (type === 'P' && (to.charAt(1) === '8' || to.charAt(1) === '1')) {
+      pc = colour + (promo || 'q').toUpperCase();
+    }
+    p[to] = { id: m.id, pc: pc };
+    return p;
+  }
+
+  function playMoves(moves, from) {
+    var p = from || startPosition();
+    for (var i = 0; i < moves.length; i++) p = applyMove(p, moves[i]);
+    return p;
+  }
+
+  // The piece-placement part of a FEN: the key two positions are compared by.
+  function placement(pos) {
+    var rows = [];
+    for (var r = 8; r >= 1; r--) {
+      var row = '', empty = 0;
+      for (var i = 0; i < 8; i++) {
+        var m = pos[FILES[i] + r];
+        if (!m) { empty++; continue; }
+        if (empty) { row += empty; empty = 0; }
+        row += m.pc.charAt(0) === 'w' ? m.pc.charAt(1) : m.pc.charAt(1).toLowerCase();
+      }
+      if (empty) row += empty;
+      rows.push(row);
+    }
+    return rows.join('/');
+  }
+
+  function parseMoves(text) {
+    return String(text || '').trim().split(/\s+/).filter(function (s) { return s.length > 0; });
+  }
+
+  // The punishment whose resulting position equals pos, or null.
+  function findPunishment(start, punishments, pos) {
+    var here = placement(pos);
+    for (var i = 0; i < punishments.length; i++) {
+      if (placement(applyMove(start, punishments[i].move)) === here) return punishments[i];
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- reading the note
+
+  function field(el, name) {
+    var f = el.querySelector('[data-f="' + name + '"]');
+    return f ? f.textContent.trim() : '';
+  }
+
+  function readCard(el) {
+    var card = {
+      face: el.getAttribute('data-face') === 'back' ? 'back' : 'front',
+      side: field(el, 'Side') === 'b' ? 'b' : 'w',
+      line: parseMoves(field(el, 'Line')),
+      answer: field(el, 'Answer'),
+      answerSan: field(el, 'AnswerSAN'),
+      fullLine: field(el, 'FullLine'),
+      punishments: [],
+      error: ''
+    };
+    var raw = field(el, 'Punishments');
+    if (raw) {
+      try { card.punishments = JSON.parse(raw); } catch (e) { card.error = 'The Punishments field is not valid JSON.'; }
+    }
+    card.start = playMoves(card.line);
+    card.target = applyMove(card.start, card.answer);
+    return card;
+  }
+
+  // ---------------------------------------------------------------- timers (one card at a time)
+
+  function later(ms, fn) {
+    var mine = token;
+    timers.push(setTimeout(function () { if (mine === token) fn(); }, ms));
+  }
+
+  function clearTimers() {
+    for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+    timers = [];
+  }
+
+  // ---------------------------------------------------------------- the board
+
+  function squareAt(col, row, flipped) {
+    return flipped ? FILES.charAt(7 - col) + (row + 1) : FILES.charAt(col) + (8 - row);
+  }
+
+  function cellOf(sq, flipped) {
+    var f = FILES.indexOf(sq.charAt(0)), r = Number(sq.charAt(1));
+    return flipped ? { col: 7 - f, row: r - 1 } : { col: f, row: 8 - r };
+  }
+
+  function buildBoard(boardEl, flipped) {
+    boardEl.innerHTML = '';
+    var squares = {};
+    var grid = document.createElement('div');
+    grid.className = 'dc-squares';
+    for (var row = 0; row < 8; row++) {
+      for (var col = 0; col < 8; col++) {
+        var sq = squareAt(col, row, flipped);
+        var d = document.createElement('div');
+        var dark = (FILES.indexOf(sq.charAt(0)) + Number(sq.charAt(1))) % 2 === 1;
+        d.className = 'dc-sq ' + (dark ? 'dc-dark' : 'dc-light');
+        if (col === 0) {
+          var rl = document.createElement('span'); rl.className = 'dc-rank'; rl.textContent = sq.charAt(1); d.appendChild(rl);
+        }
+        if (row === 7) {
+          var fl = document.createElement('span'); fl.className = 'dc-file'; fl.textContent = sq.charAt(0); d.appendChild(fl);
+        }
+        squares[sq] = d;
+        grid.appendChild(d);
+      }
+    }
+    var layer = document.createElement('div');
+    layer.className = 'dc-pieces';
+    boardEl.appendChild(grid);
+    boardEl.appendChild(layer);
+    return { el: boardEl, squares: squares, layer: layer, imgs: {}, flipped: flipped };
+  }
+
+  // animate=false places pieces without sliding (first paint, Reset).
+  function drawPieces(board, pos, animate) {
+    var seen = {};
+    for (var sq in pos) {
+      if (!Object.prototype.hasOwnProperty.call(pos, sq)) continue;
+      var m = pos[sq], img = board.imgs[m.id], fresh = !img;
+      if (fresh) {
+        img = document.createElement('img');
+        img.className = 'dc-piece dc-still';
+        img.alt = '';
+        img.draggable = false;
+        board.imgs[m.id] = img;
+        board.layer.appendChild(img);
+      }
+      var src = PIECE_PREFIX + m.pc + '.svg';
+      if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+      var c = cellOf(sq, board.flipped);
+      if (!animate) img.classList.add('dc-still');
+      img.style.transform = 'translate(' + (c.col * 100) + '%,' + (c.row * 100) + '%)';
+      img.classList.remove('dc-gone');
+      seen[m.id] = true;
+      if (fresh || !animate) { void img.offsetWidth; unstill(img); }
+    }
+    for (var id in board.imgs) {
+      if (Object.prototype.hasOwnProperty.call(board.imgs, id) && !seen[id]) board.imgs[id].classList.add('dc-gone');
+    }
+  }
+
+  function unstill(img) {
+    var raf = root.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+    raf(function () { img.classList.remove('dc-still'); });
+  }
+
+  function markSquares(board, marks) {
+    for (var sq in board.squares) {
+      if (!Object.prototype.hasOwnProperty.call(board.squares, sq)) continue;
+      var d = board.squares[sq];
+      d.classList.toggle('dc-last', sq === marks.lastFrom || sq === marks.lastTo);
+      d.classList.toggle('dc-sel', sq === marks.sel);
+      d.classList.toggle('dc-hint', sq === marks.hint);
+    }
+  }
+
+  function squareFromEvent(board, ev) {
+    var r = board.el.getBoundingClientRect();
+    var col = Math.floor((ev.clientX - r.left) / r.width * 8);
+    var row = Math.floor((ev.clientY - r.top) / r.height * 8);
+    if (col < 0 || col > 7 || row < 0 || row > 7) return null;
+    return squareAt(col, row, board.flipped);
+  }
+
+  // ---------------------------------------------------------------- the front: one move, judged
+
+  var CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>';
+  var X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+  function setBanner(el, icon, title, sub) {
+    var i = el.querySelector('.dc-icon');
+    if (i) {
+      i.className = 'dc-icon' + (icon ? ' dc-icon-' + icon : '');
+      i.innerHTML = icon === 'check' ? CHECK_SVG : icon === 'x' ? X_SVG : '';
+    }
+    var t = el.querySelector('.dc-banner-title'), s = el.querySelector('.dc-banner-sub');
+    if (t) t.textContent = title;
+    if (s) s.textContent = sub || '';
+  }
+
+  function mountFront(el, card, board) {
+    var st;
+
+    function fresh() {
+      return { pos: card.start, sel: null, last: card.line[card.line.length - 1] || null, result: null, hint: false, busy: false };
+    }
+
+    function paint(animate) {
+      var last = st.last;
+      markSquares(board, {
+        lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null,
+        sel: st.sel, hint: st.hint && !st.result ? card.answer.slice(0, 2) : null
+      });
+      drawPieces(board, st.pos, animate);
+      var hb = el.querySelector('[data-act="hint"]');
+      if (hb) hb.setAttribute('aria-pressed', st.hint && !st.result ? 'true' : 'false');
+    }
+
+    function idleBanner() {
+      if (card.error) { setBanner(el, 'x', card.error, 'Edit the note to fix it.'); return; }
+      if (st.hint) setBanner(el, '', 'Hint: the ringed piece moves.', 'Where it goes is still up to you.');
+      else setBanner(el, '', 'Tap a piece, then the square it moves to.', 'One move. The card checks the final position.');
+    }
+
+    function playSequence(moves, each, done) {
+      moves.forEach(function (mv, i) {
+        later(STEP_MS * (i + 1), function () {
+          st.pos = applyMove(st.pos, mv);
+          st.last = mv;
+          paint(true);
+          if (each) each(i);
+          if (i === moves.length - 1 && done) done();
+        });
+      });
+      if (!moves.length && done) done();
+    }
+
+    function judge(uci) {
+      st.last = uci;
+      st.sel = null;
+      st.hint = false;
+      if (placement(st.pos) === placement(card.target)) {
+        st.result = 'right';
+        paint(true);
+        setBanner(el, 'check', card.answerSan + ' — correct', 'Show the answer, then grade yourself.');
+        return;
+      }
+      var pun = findPunishment(card.start, card.punishments, st.pos);
+      if (pun) {
+        st.result = 'punished';
+        st.busy = true;
+        paint(true);
+        setBanner(el, 'x', pun.san + ' is incorrect', 'Watch the reply…');
+        playSequence(pun.reply || [], null, function () {
+          st.busy = false;
+          setBanner(el, 'x', pun.san + ' is incorrect', pun.text || '');
+        });
+        return;
+      }
+      st.result = 'wrong';
+      paint(true);
+      setBanner(el, 'x', 'Not this card’s move', 'Reset to try again, or show the answer.');
+    }
+
+    function tap(sq) {
+      if (st.busy || st.result || card.error) return;
+      var m = st.pos[sq];
+      if (m && m.pc.charAt(0) === card.side) {
+        st.sel = st.sel === sq ? null : sq;
+        paint(true);
+        return;
+      }
+      if (!st.sel) return;
+      var uci = st.sel + sq;
+      st.pos = applyMove(st.pos, uci);
+      judge(uci);
+    }
+
+    function reset() {
+      clearTimers();
+      token++;
+      st = fresh();
+      paint(true);
+      idleBanner();
+    }
+
+    function showLine() {
+      clearTimers();
+      token++;
+      st = fresh();
+      st.pos = startPosition();
+      st.last = null;
+      st.busy = true;
+      st.result = 'shown';
+      paint(true);
+      setBanner(el, '', 'Playing the line from move 1…', '');
+      playSequence(card.line.concat([card.answer]), null, function () {
+        st.busy = false;
+        setBanner(el, '', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.');
+      });
+    }
+
+    function toggleHint() {
+      if (st.busy || st.result) return;
+      st.hint = !st.hint;
+      paint(true);
+      idleBanner();
+    }
+
+    st = fresh();
+    paint(false);
+    idleBanner();
+
+    board.el.addEventListener('click', function (ev) {
+      var sq = squareFromEvent(board, ev);
+      if (sq) tap(sq);
+    });
+    var acts = { hint: toggleHint, line: showLine, reset: reset };
+    var buttons = el.querySelectorAll('[data-act]');
+    for (var i = 0; i < buttons.length; i++) {
+      (function (b) {
+        b.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var fn = acts[b.getAttribute('data-act')];
+          if (fn) fn();
+        });
+      })(buttons[i]);
+    }
+  }
+
+  // ---------------------------------------------------------------- the back: the answer, played once
+
+  function mountBack(el, card, board) {
+    var last = card.line[card.line.length - 1] || null;
+    markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
+    drawPieces(board, card.start, false);
+    later(350, function () {
+      markSquares(board, { lastFrom: card.answer.slice(0, 2), lastTo: card.answer.slice(2, 4) });
+      drawPieces(board, card.target, true);
+    });
+    var tagsEl = el.querySelector('.dc-tags');
+    if (tagsEl) {
+      var tags = field(el, 'Tags').split(/\s+/).filter(function (t) { return t && t !== 'prototype'; });
+      tagsEl.innerHTML = '';
+      tags.forEach(function (t) {
+        var chip = document.createElement('span');
+        chip.className = 'dc-chip';
+        chip.textContent = t.replace(/::/g, ' › ').replace(/_/g, ' ');
+        tagsEl.appendChild(chip);
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- entry point
+
+  function mount(el) {
+    if (!el) return;
+    clearTimers();
+    token++;
+    var deck = el.querySelector('.dc-deck');
+    if (deck) deck.textContent = deck.textContent.replace(/::/g, ' › ');
+    var card = readCard(el);
+    var prompt = el.querySelector('.dc-prompt-text');
+    if (prompt) prompt.textContent = card.side === 'w' ? 'White to move' : 'Black to move';
+    el.classList.toggle('dc-side-b', card.side === 'b');
+    var board = buildBoard(el.querySelector('.dc-board'), card.side === 'b');
+    if (card.face === 'back') mountBack(el, card, board);
+    else mountFront(el, card, board);
+  }
+
+  var api = {
+    version: VERSION,
+    mount: mount,
+    core: {
+      startPosition: startPosition, applyMove: applyMove, playMoves: playMoves,
+      placement: placement, parseMoves: parseMoves, findPunishment: findPunishment
+    }
+  };
+  root.DerpChess = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

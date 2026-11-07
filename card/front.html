@@ -1,0 +1,40 @@
+<div id="dc" class="dc" data-face="front">
+  <div class="dc-deck">{{Deck}}</div>
+  <div class="dc-head">
+    <div class="dc-prompt"><span class="dc-dot"></span><span class="dc-prompt-text"></span></div>
+    <div class="dc-strip"><span class="dc-strip-text">{{Strip}}</span><span class="dc-next">{{Next}}</span></div>
+  </div>
+  <div class="dc-board" aria-label="Chess board"></div>
+  <div class="dc-banner">
+    <span class="dc-icon" aria-hidden="true"></span>
+    <div class="dc-banner-text">
+      <div class="dc-banner-title">Loading the board…</div>
+      <div class="dc-banner-sub"></div>
+    </div>
+  </div>
+  <div class="dc-buttons">
+    <button type="button" data-act="hint" aria-pressed="false">Hint</button>
+    <button type="button" data-act="line">Show line</button>
+    <button type="button" data-act="reset">Reset</button>
+  </div>
+  <div class="dc-data" hidden>
+    <div data-f="Side">{{Side}}</div>
+    <div data-f="Line">{{Line}}</div>
+    <div data-f="Answer">{{Answer}}</div>
+    <div data-f="AnswerSAN">{{AnswerSAN}}</div>
+    <div data-f="FullLine">{{FullLine}}</div>
+    <div data-f="Punishments">{{Punishments}}</div>
+  </div>
+</div>
+<script>
+(function () {
+  var el = document.getElementById('dc');
+  function go() { window.DerpChess.mount(el); }
+  if (window.DerpChess && window.DerpChess.version === 1) { go(); return; }
+  var s = document.createElement('script');
+  s.src = '_derp_chess_v1.js';
+  s.onload = go;
+  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v1.js (re-run install_card.py).'; };
+  document.head.appendChild(s);
+})();
+</script>

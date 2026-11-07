@@ -1,0 +1,103 @@
+/* Derp Chess note type, version 1. License: GPL-3.0-or-later. */
+.card {
+  margin: 0;
+  background: #15171a;
+  color: #e8e6e3;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  text-align: left;
+}
+.dc {
+  box-sizing: border-box;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 12px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.dc-data { display: none; }
+.dc-deck { font-size: 13px; color: #a3abb4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-muted { font-size: 14px; color: #a3abb4; }
+
+/* prompt row */
+.dc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; flex-wrap: wrap; }
+.dc-prompt { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
+.dc-dot { width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 1px solid #8b949e; background: #f8f7f4; }
+.dc-side-b .dc-dot { background: #15171a; }
+.dc-strip { display: flex; align-items: center; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.dc-strip-text { color: #a3abb4; }
+.dc-next { padding: 2px 8px; border-radius: 6px; background: #2b3138; font-weight: 600; }
+
+/* board */
+.dc-board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.dc-squares { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); }
+.dc-sq { position: relative; }
+.dc-light { background: #b6c1cb; }
+.dc-dark { background: #5f7388; }
+.dc-light.dc-last { background: #d8c27c; }
+.dc-dark.dc-last { background: #a8904a; }
+.dc-sel { box-shadow: inset 0 0 0 3px #5aa9f0; }
+.dc-hint { box-shadow: inset 0 0 0 4px #f2a93b; }
+.dc-rank, .dc-file { position: absolute; font-size: 9px; font-weight: 600; line-height: 1; }
+.dc-rank { left: 3px; top: 3px; }
+.dc-file { right: 3px; bottom: 2px; }
+.dc-light .dc-rank, .dc-light .dc-file { color: #3f4f60; }
+.dc-dark .dc-rank, .dc-dark .dc-file { color: #dde4ea; }
+.dc-pieces { position: absolute; inset: 0; pointer-events: none; }
+.dc-piece {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 12.5%;
+  height: 12.5%;
+  transition: transform 260ms ease, opacity 200ms ease;
+  will-change: transform;
+}
+.dc-piece.dc-still { transition: none; }
+.dc-piece.dc-gone { opacity: 0; }
+
+/* banner */
+.dc-banner { display: flex; gap: 10px; align-items: flex-start; min-height: 64px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; background: #1f2328; }
+.dc-icon { display: none; width: 22px; height: 22px; flex-shrink: 0; }
+.dc-icon svg { width: 22px; height: 22px; display: block; }
+.dc-icon-check { display: block; color: #5aa9f0; }
+.dc-icon-x { display: block; color: #f0954b; }
+.dc-banner-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dc-banner-title { font-size: 15px; font-weight: 600; }
+.dc-banner-sub { font-size: 13px; color: #a3abb4; }
+
+/* buttons */
+.dc-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.dc-buttons button {
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid #3a4047;
+  background: #22262b;
+  color: #e8e6e3;
+  font: 600 14px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dc-buttons button[aria-pressed="true"] { background: #3a3220; }
+
+/* back */
+.dc-answer { display: flex; flex-direction: column; gap: 10px; }
+.dc-answer-row { display: flex; align-items: baseline; gap: 10px; }
+.dc-answer-san { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dc-opening { font-size: 17px; font-weight: 600; }
+.dc-line { font-size: 14px; color: #a3abb4; font-variant-numeric: tabular-nums; }
+.dc-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.dc-tags:empty { display: none; }
+.dc-chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: #22303d; color: #b9d8f5; }
+.dc-reached { font-size: 13px; }
