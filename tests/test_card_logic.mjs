@@ -9,8 +9,8 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const { core } = require(path.join(here, '..', 'card', '_derp_chess_v4.js'));
-const { startPosition, applyMove, playMoves, placement, parseMoves, findPunishment } = core;
+const { core } = require(path.join(here, '..', 'card', '_derp_chess_v5.js'));
+const { startPosition, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
 const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, '..', 'card', 'prototype_notes.json');
 const notes = JSON.parse(readFileSync(notesPath, 'utf8')).notes;
 
@@ -74,3 +74,54 @@ for (const n of notes) {
     assert.equal(findPunishment(start, f.Punishments, target), null);
   });
 }
+
+// ---------------------------------------------------------------- term cards: the front's move names, the back's grades
+
+const sansAlong = (line) => {
+  const ucis = line.split(' ');
+  return ucis.map((u, i) => sanOf(playMoves(ucis.slice(0, i)), u));
+};
+
+test('sanOf: pawn moves, piece moves, captures', () => {
+  assert.deepEqual(sansAlong('e2e4 d7d5 e4d5 d8d5 b1c3 d5a5 g1f3 c8g4 f1b5 c7c6 b5c6'),
+    ['e4', 'd5', 'exd5', 'Qxd5', 'Nc3', 'Qa5', 'Nf3', 'Bg4', 'Bb5', 'c6', 'Bxc6']);
+});
+
+test('sanOf: castling both ways, both sides', () => {
+  const p = playMoves('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5'.split(' '));
+  assert.equal(sanOf(p, 'e1g1'), 'O-O');
+  const q = playMoves('d2d4 d7d5 b1c3 b8c6 c1f4 c8f5 d1d2 d8d7'.split(' '));
+  assert.equal(sanOf(q, 'e1c1'), 'O-O-O');
+  assert.equal(sanOf(applyMove(q, 'e1c1'), 'e8c8'), 'O-O-O');
+});
+
+test('sanOf: a second piece that could also go there adds its file, else its rank', () => {
+  // QGD: knights on b8 and f6 can both reach d7
+  assert.equal(sanOf(playMoves('d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5'.split(' ')), 'b8d7'), 'Nbd7');
+  // rooks on a1 and a5: same file, so the rank
+  const r = { a1: { id: 'r1', pc: 'wR' }, a5: { id: 'r2', pc: 'wR' }, h1: { id: 'k', pc: 'wK' } };
+  assert.equal(sanOf(r, 'a1a3'), 'R1a3');
+  // a rook blocked by a piece in between does not count
+  const b = { a1: { id: 'r1', pc: 'wR' }, h1: { id: 'r2', pc: 'wR' }, e1: { id: 'k', pc: 'wK' } };
+  assert.equal(sanOf(b, 'a1c1'), 'Rc1');
+});
+
+test('sanOf matches every term fixture\'s Strip (check signs aside)', () => {
+  const terms = JSON.parse(readFileSync(path.join(here, 'fixtures', 'term_notes.json'), 'utf8')).notes;
+  for (const { fields } of terms) {
+    const want = fields.Strip.split(' ').map((s) => s.replace(/^\d+\./, '').replace(/[+#]$/, ''));
+    assert.deepEqual(sansAlong(fields.Line), want, fields.Name);
+  }
+});
+
+test('gradeMoves: right where the move at that point matches, wrong elsewhere, nothing when unplayed', () => {
+  const name = 'e2e4 e7e5 g1f3 b8c6 f1c4 f8c5'.split(' ');
+  assert.deepEqual(gradeMoves(name, []), []);
+  assert.deepEqual(gradeMoves(name, name), Array(6).fill('right'));
+  // a transposition reaches the same position but the order differs: those two are wrong
+  assert.deepEqual(gradeMoves(name, 'e2e4 e7e5 f1c4 b8c6 g1f3 f8c5'.split(' ')),
+    ['right', 'right', 'wrong', 'right', 'wrong', 'right']);
+  // stopped after three: the rest are wrong
+  assert.deepEqual(gradeMoves(name, 'e2e4 e7e5 g1f3'.split(' ')),
+    ['right', 'right', 'right', 'wrong', 'wrong', 'wrong']);
+});

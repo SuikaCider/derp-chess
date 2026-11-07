@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 4.
+ * Derp Chess card script, note type version 5.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 4;
+  var VERSION = 5;
   var FILES = 'abcdefgh';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
   var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
@@ -474,16 +474,62 @@
 
   // ---------------------------------------------------------------- a term card: the name's moves
 
+  // A move written the short way, for the term front's bubbles (the user's own moves): piece letter,
+  // x for a capture, the square; when a second piece of the same kind could also go there, its file
+  // (or rank) is added. No check sign: the card knows no checks.
+  function reaches(pos, from, to, type) {
+    var f0 = FILES.indexOf(from.charAt(0)), r0 = Number(from.charAt(1));
+    var df = FILES.indexOf(to.charAt(0)) - f0, dr = Number(to.charAt(1)) - r0;
+    var adf = Math.abs(df), adr = Math.abs(dr);
+    if (type === 'N') return adf * adr === 2;
+    if (type === 'K') return adf <= 1 && adr <= 1;
+    var straight = df === 0 || dr === 0, diag = adf === adr;
+    if (type === 'R' ? !straight : type === 'B' ? !diag : !(straight || diag)) return false;
+    var sf = df > 0 ? 1 : df < 0 ? -1 : 0, sr = dr > 0 ? 1 : dr < 0 ? -1 : 0;
+    for (var k = 1; k < Math.max(adf, adr); k++) {
+      if (pos[FILES.charAt(f0 + sf * k) + (r0 + sr * k)]) return false;
+    }
+    return true;
+  }
+
+  function sanOf(pos, uci) {
+    var from = uci.slice(0, 2), to = uci.slice(2, 4), m = pos[from];
+    if (!m) return uci;
+    var type = m.pc.charAt(1);
+    var capture = !!pos[to] || (type === 'P' && from.charAt(0) !== to.charAt(0));
+    if (type === 'K' && Math.abs(FILES.indexOf(from.charAt(0)) - FILES.indexOf(to.charAt(0))) === 2) {
+      return to.charAt(0) === 'g' ? 'O-O' : 'O-O-O';
+    }
+    if (type === 'P') {
+      var p = (capture ? from.charAt(0) + 'x' : '') + to;
+      if (to.charAt(1) === '8' || to.charAt(1) === '1') p += '=' + (uci.charAt(4) || 'q').toUpperCase();
+      return p;
+    }
+    var others = [];
+    for (var sq in pos) {
+      if (Object.prototype.hasOwnProperty.call(pos, sq) && sq !== from && pos[sq].pc === m.pc && reaches(pos, sq, to, type)) others.push(sq);
+    }
+    var dis = '';
+    if (others.length) {
+      var sameFile = others.some(function (o) { return o.charAt(0) === from.charAt(0); });
+      var sameRank = others.some(function (o) { return o.charAt(1) === from.charAt(1); });
+      dis = !sameFile ? from.charAt(0) : !sameRank ? from.charAt(1) : from;
+    }
+    return type + dis + (capture ? 'x' : '') + to;
+  }
+
   // The move bubbles: one per half-move. Empty ones show only the move number ("1.", blank for Black's
-  // reply); a played one shows its move. The front gets empty bubbles from the Line field alone (it
-  // has no move names), so it says how many moves the name takes without giving them away.
+  // reply); a played one shows its move. The front has no move names (it would give them away), so
+  // its bubbles take the user's own moves as they are played.
+  function plyLabel(i, san) { return (i % 2 === 0 ? (i / 2 + 1) + '.' : '') + san; }
+
   function buildBubbles(stripEl, count, sans) {
     stripEl.innerHTML = '';
     var out = [];
     for (var i = 0; i < count; i++) {
       var b = document.createElement('span');
       b.className = 'dc-ply';
-      b.setAttribute('data-empty', i % 2 === 0 ? (i / 2 + 1) + '.' : '\u00a0');
+      b.setAttribute('data-empty', i % 2 === 0 ? (i / 2 + 1) + '.' : ' ');
       b.setAttribute('data-move', sans[i] || '');
       stripEl.appendChild(b);
       out.push(b);
@@ -491,48 +537,25 @@
     return out;
   }
 
-  // Front: the name, the starting position (dimmed) and empty bubbles. Back: the same layout; the
-  // board plays the name's moves from the start and the bubbles fill in, stopping on the position the
-  // name stands for; ◀ ▶ step through it, Replay starts over.
-  function mountTerm(el) {
-    var back = el.getAttribute('data-face') === 'back';
-    var moves = parseMoves(field(el, 'Line'));
-    var board = buildBoard(el.querySelector('.dc-board'), field(el, 'Side') === 'b');
-    var stripEl = el.querySelector('.dc-term-strip');
-    var bubbles = stripEl ? buildBubbles(stripEl, moves.length, back ? parseMoves(field(el, 'Strip')) : []) : [];
-    var at = 0;
+  function paintBubbles(bubbles, at, grade) {
+    bubbles.forEach(function (b, i) {
+      var done = i < at;
+      b.textContent = done ? b.getAttribute('data-move') : b.getAttribute('data-empty');
+      b.classList.toggle('dc-ply-done', done);
+      b.classList.toggle('dc-ply-now', i === at - 1);
+      b.classList.toggle('dc-ply-right', done && grade[i] === 'right');
+      b.classList.toggle('dc-ply-wrong', done && grade[i] === 'wrong');
+    });
+  }
 
-    function show(n, animate) {
-      at = Math.max(0, Math.min(moves.length, n));
-      var last = at ? moves[at - 1] : null;
-      markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
-      drawPieces(board, playMoves(moves.slice(0, at)), animate);
-      bubbles.forEach(function (b, i) {
-        var done = i < at;
-        b.textContent = done ? b.getAttribute('data-move') : b.getAttribute('data-empty');
-        b.classList.toggle('dc-ply-done', done);
-        b.classList.toggle('dc-ply-now', i === at - 1);
-      });
-    }
+  // Per bubble: 'right' where the user's move at that point is the name's move, 'wrong' anywhere else
+  // (a different move, or none played); no grades at all when nothing was played.
+  function gradeMoves(moves, played) {
+    if (!played.length) return [];
+    return moves.map(function (mv, i) { return played[i] === mv ? 'right' : 'wrong'; });
+  }
 
-    show(0, false);
-    if (!back) return;
-
-    function stop() { clearTimers(); token++; }
-
-    function play() {
-      stop();
-      show(0, false);
-      moves.forEach(function (mv, i) {
-        later(400 + STEP_MS * i, function () { show(i + 1, true); });
-      });
-    }
-
-    var acts = {
-      prev: function () { stop(); show(at - 1, true); },
-      next: function () { stop(); show(at + 1, true); },
-      replay: play
-    };
+  function wireButtons(el, acts) {
     var buttons = el.querySelectorAll('[data-act]');
     for (var i = 0; i < buttons.length; i++) {
       (function (b) {
@@ -544,6 +567,92 @@
         });
       })(buttons[i]);
     }
+  }
+
+  // Front: the name, the starting position and empty bubbles. The user plays the name's moves, both
+  // sides, from move 1; each move fills the next bubble. Nothing is judged here: the moves go to the
+  // back, which colours each bubble green (the name's move at that point) or orange (anything else,
+  // or not played).
+  function termFront(el, key, moves, board, bubbles) {
+    var played = [], sel = null;
+
+    function paint(animate) {
+      var last = played[played.length - 1] || null;
+      markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null, sel: sel });
+      drawPieces(board, playMoves(played), animate);
+      paintBubbles(bubbles, played.length, []);
+      remember(key, played.join(' '));
+      var t = el.querySelector('.dc-term-ask-title'), s = el.querySelector('.dc-term-ask-sub');
+      var full = played.length >= moves.length;
+      if (t) t.textContent = full ? 'All ' + moves.length + ' moves played' : 'Play the moves that make this opening';
+      if (s) s.textContent = full ? 'Show the answer to see which ones match.' : 'Both sides, from move 1.';
+    }
+
+    function tap(sq) {
+      if (played.length >= moves.length) return;
+      var pos = playMoves(played);
+      var turn = played.length % 2 === 0 ? 'w' : 'b';
+      var m = pos[sq];
+      if (m && m.pc.charAt(0) === turn) { sel = sel === sq ? null : sq; paint(true); return; }
+      if (!sel) return;
+      var uci = sel + sq;
+      bubbles[played.length].setAttribute('data-move', plyLabel(played.length, sanOf(pos, uci)));
+      played.push(uci);
+      sel = null;
+      paint(true);
+    }
+
+    paint(false);
+    board.el.addEventListener('click', function (ev) {
+      var sq = squareFromEvent(ev);
+      if (sq) tap(sq);
+    });
+    wireButtons(el, {
+      undo: function () { if (played.length) played.pop(); sel = null; paint(true); },
+      restart: function () { played = []; sel = null; paint(true); }
+    });
+  }
+
+  // Back: the same layout; the board plays the name's moves from the start and the bubbles fill in,
+  // stopping on the position the name stands for; ◀ ▶ step through it, Replay starts over. When the
+  // front was played, each bubble is green where the user's move at that point was the name's move and
+  // orange where it was not (or was never played); a front left unplayed leaves the bubbles plain.
+  function mountTerm(el) {
+    var back = el.getAttribute('data-face') === 'back';
+    var key = field(el, 'Key');
+    var moves = parseMoves(field(el, 'Line'));
+    var board = buildBoard(el.querySelector('.dc-board'), field(el, 'Side') === 'b');
+    var stripEl = el.querySelector('.dc-term-strip');
+    var bubbles = stripEl ? buildBubbles(stripEl, moves.length, back ? parseMoves(field(el, 'Strip')) : []) : [];
+
+    if (!back) { termFront(el, key, moves, board, bubbles); return; }
+
+    var grade = gradeMoves(moves, parseMoves(recall(key)));
+    var at = 0;
+
+    function show(n, animate) {
+      at = Math.max(0, Math.min(moves.length, n));
+      var last = at ? moves[at - 1] : null;
+      markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
+      drawPieces(board, playMoves(moves.slice(0, at)), animate);
+      paintBubbles(bubbles, at, grade);
+    }
+
+    function stop() { clearTimers(); token++; }
+
+    function play() {
+      stop();
+      show(0, false);
+      moves.forEach(function (mv, i) {
+        later(400 + STEP_MS * i, function () { show(i + 1, true); });
+      });
+    }
+
+    wireButtons(el, {
+      prev: function () { stop(); show(at - 1, true); },
+      next: function () { stop(); show(at + 1, true); },
+      replay: play
+    });
     play();
   }
 
@@ -571,7 +680,8 @@
     mount: mount,
     core: {
       startPosition: startPosition, applyMove: applyMove, playMoves: playMoves,
-      placement: placement, parseMoves: parseMoves, findPunishment: findPunishment
+      placement: placement, parseMoves: parseMoves, findPunishment: findPunishment,
+      sanOf: sanOf, gradeMoves: gradeMoves
     }
   };
   root.DerpChess = api;

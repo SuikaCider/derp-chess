@@ -53,8 +53,9 @@ taking turns. Cards you have studied keep their place.
 Piano") gets a card of its own in `0 Terminology`: the front asks for the name's moves, the back plays
 them on the board. Names come from lichess's open list (`derp_chess/openings/`). A name's card waits
 (suspended) until you have reviewed an opening card that meets it, then opens at the next sync,
-broader names first. The front shows the name and one empty bubble per move; the back plays the
-moves on the board and fills the bubbles in.
+broader names first. On the front you play the name's moves on the board, both sides, each filling
+a bubble; the back plays the right moves and colours each bubble green where yours matched at that
+point, orange where it did not.
 
 **Where the cards go.** Under the parent deck in your settings (`[anki] parent_deck`):
 

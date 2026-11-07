@@ -173,14 +173,18 @@
 .dc-term-family { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #a3abb4; }
 .dc-term-family:only-child { font-size: 24px; letter-spacing: 0; text-transform: none; color: #e8e6e3; line-height: 1.2; }
 .dc-term-variation { font-size: 22px; font-weight: 700; line-height: 1.2; }
-.dc-term[data-face="front"] .dc-board { opacity: .35; }
-.dc-term .dc-board { cursor: default; }
+.dc-term[data-face="back"] .dc-board { cursor: default; }
 .dc-term-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .dc-ply { min-width: 34px; box-sizing: border-box; padding: 4px 9px; border-radius: 999px; text-align: center;
   border: 1px dashed #3b4450; color: #6f7780; }
 .dc-ply.dc-ply-done { border: 1px solid transparent; background: #1f2328; color: #e8e6e3; }
 .dc-ply.dc-ply-now { background: #3b4450; color: #fff; font-weight: 600; }
+.dc-ply.dc-ply-right { background: #1e3d2a; color: #cdebd6; }
+.dc-ply.dc-ply-wrong { background: #4a2f1c; color: #f7d2b3; }
+.dc-ply.dc-ply-now.dc-ply-right { background: #2c6a43; color: #fff; }
+.dc-ply.dc-ply-now.dc-ply-wrong { background: #8a4f22; color: #fff; }
 .dc-term-ask { text-align: center; padding-top: 6px; }
 .dc-term-ask-title { font-size: 17px; font-weight: 600; }
 .dc-term-ask-sub { font-size: 13px; color: #a3abb4; margin-top: 4px; }
+.dc-buttons.dc-buttons-2 { grid-template-columns: repeat(2, 1fr); }
 .dc.dc-term .dc-buttons button, .dc.dc-term .dc-buttons button:hover, .dc.dc-term .dc-buttons button:active { height: 38px !important; }

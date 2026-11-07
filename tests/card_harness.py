@@ -37,7 +37,7 @@ DRIVER = """<script>
 function clickSq(sq){document.querySelector('[data-sq='+sq+']').click();}
 const steps=(location.hash.slice(1)||'').split(',').filter(Boolean);
 const cm=steps.find(s=>s.startsWith('carry:'));
-if(cm)window.__dcCarry={key:document.querySelector('[data-f=Key]').textContent.trim(),outcome:cm.slice(6)};
+if(cm)window.__dcCarry={key:document.querySelector('[data-f=Key]').textContent.trim(),outcome:decodeURIComponent(cm.slice(6))};
 const acts=steps.filter(s=>!s.startsWith('carry:'));
 setTimeout(()=>acts.forEach((a,i)=>setTimeout(()=>{
   if(a==='w')return;

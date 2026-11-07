@@ -5,10 +5,14 @@
     {{#Variation}}<div class="dc-term-variation">{{Variation}}</div>{{/Variation}}
   </div>
   <div class="dc-board" aria-label="Chess board"></div>
-  <div class="dc-term-strip" aria-label="How many moves it takes"></div>
+  <div class="dc-term-strip" aria-label="Your moves"></div>
   <div class="dc-term-ask">
-    <div class="dc-term-ask-title">Which moves make this opening?</div>
-    <div class="dc-term-ask-sub">Say them to yourself, then show the answer.</div>
+    <div class="dc-term-ask-title">Play the moves that make this opening</div>
+    <div class="dc-term-ask-sub">Both sides, from move 1.</div>
+  </div>
+  <div class="dc-buttons dc-buttons-2">
+    <button type="button" data-act="undo">Undo</button>
+    <button type="button" data-act="restart">Start over</button>
   </div>
   <div class="dc-data" hidden>
     <div data-f="Key">{{Key}}</div>
@@ -20,11 +24,11 @@
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 4) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 5) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v4.js';
+  s.src = '_derp_chess_v5.js';
   s.onload = go;
-  s.onerror = function () { el.querySelector('.dc-term-ask-title').textContent = 'Card script missing: _derp_chess_v4.js (re-run sync.py).'; };
+  s.onerror = function () { el.querySelector('.dc-term-ask-title').textContent = 'Card script missing: _derp_chess_v5.js (re-run sync.py).'; };
   document.head.appendChild(s);
 })();
 </script>
