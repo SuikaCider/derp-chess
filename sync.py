@@ -4,16 +4,19 @@
     .venv/bin/python sync.py --dry-run    # read-only: what would change in Anki
     .venv/bin/python sync.py              # apply, then read every write back
 
-Today (ledger row 5) the unlocked cards are the first White wave: the move-2 cards after 1.e4. Black's
-cards (row 6) and the unlock gate (row 7) come later. What it writes, each read back afterwards (an
-open Anki editor can silently undo a write):
+Today the unlocked cards are each side's first wave: White's move-2 cards after 1.e4; Black's five
+first-move cards and its move-2 cards after 1.e4 e5. The unlock gate (ledger row 7) comes later.
+Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
+it writes, each read back afterwards (an open Anki editor can silently undo a write):
   - the "Derp Chess" note type and its media (card/install_card.py)
   - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
   - three presets of its own, copied from the parent deck's preset the first time, so no other deck's
     options ever change: new cards a day 5 (parent) · 1 (1 Openings and its subdecks) · 1 (0 Terminology),
     new cards shown by ascending position
   - one note per card, matched by its Key (the position): a re-run updates, never duplicates; sync
-    never deletes a note. Notes are added in the order they should be learned.
+    never deletes a note.
+  - the order new cards come up in: the cards never studied swap the positions they hold so they come
+    in learning order (shallowest first, White and Black alternating); studied cards are never touched
 
 Needs Anki open with AnkiConnect. Every lichess / Stockfish answer comes from the cache when saved.
 """
@@ -131,7 +134,6 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report) -> dict:
     for info in anki("notesInfo", notes=ids) if ids else []:
         existing[info["fields"]["Key"]["value"]] = info
     counts = {"added": 0, "updated": 0, "current": 0, "moved": 0}
-    added: list[int] = []
     for n in notes:
         old = existing.get(n["fields"]["Key"])
         if old is None:
@@ -140,7 +142,6 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report) -> dict:
                 nid = anki("addNote", note={"deckName": n["deck"], "modelName": MODEL, "fields": n["fields"],
                                             "tags": n["tags"], "options": {"allowDuplicate": False}})
                 existing[n["fields"]["Key"]] = {"noteId": nid}
-                added.append(nid)
             continue
         same = all(old["fields"][f]["value"] == v for f, v in n["fields"].items()) and sorted(old["tags"]) == n["tags"]
         if same:
@@ -163,17 +164,56 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report) -> dict:
             for c in anki("cardsInfo", cards=info["cards"]):
                 if c["deckName"] != n["deck"]:
                     r.fail(f"note {n['fields']['FullLine']}: card in {c['deckName']}, not {n['deck']}")
-        # the notes added now must come up in the order they were added (Anki: ascending position)
-        if added:
-            infos = anki("notesInfo", notes=added)
-            dues = [anki("cardsInfo", cards=i["cards"])[0]["due"] for i in infos]
-            if dues != sorted(dues) or len(set(dues)) != len(dues):
-                r.fail(f"new-card order: positions {dues} are not ascending in the order added")
     verb = (lambda a, b: a) if dry_run else (lambda a, b: b)
     r.out(f"  NOTES      {len(notes)} · {verb('to add', 'added')} {counts['added']} · "
           f"{verb('to update', 'updated')} {counts['updated']} · already current {counts['current']} · "
           f"cards {verb('to move', 'moved')} {counts['moved']}")
     return counts
+
+
+def sync_order(anki, notes: list[dict], dry_run: bool, r: Report) -> dict:
+    """Put the new (never studied) cards in learning order, the order of `notes` (PRD §6: shallowest
+    first, White and Black alternating). Anki shows new cards by ascending position, so the cards swap
+    the positions they already hold: no other card's place changes, and a studied card is never touched.
+    A dry run counts a note not yet in Anki as added last, as Anki would add it."""
+    ids = anki("findNotes", query=f'"note:{MODEL}"') if MODEL in anki("modelNames") else []
+    by_key = {i["fields"]["Key"]["value"]: i for i in anki("notesInfo", notes=ids)} if ids else {}
+    cards, missing = [], 0
+    for n in notes:
+        info = by_key.get(n["fields"]["Key"])
+        if info is None:
+            missing += 1
+            cards.append({"cardId": None, "type": 0, "due": 10**12 + missing})   # dry run: not added yet
+        else:
+            cards.append(anki("cardsInfo", cards=info["cards"])[0])
+    new = [c for c in cards if c["type"] == 0]
+    want = sorted(c["due"] for c in new)
+    moves = [(c["cardId"], pos) for c, pos in zip(new, want) if c["due"] != pos]
+    if not dry_run:
+        if missing:
+            r.fail(f"new-card order: {missing} note(s) not found in Anki after adding them")
+        for cid, pos in moves:
+            anki("setSpecificValueOfCard", card=cid, keys=["due"], newValues=[pos])
+        got = [c["due"] for c in anki("cardsInfo", cards=[c["cardId"] for c in new])] if new else []
+        if got != want or len(set(got)) != len(got):
+            r.fail(f"new-card order: positions read back {got}, wanted {want} (strictly ascending)")
+    r.out(f"  ORDER      new cards {len(new)} · {'to re-position' if dry_run else 're-positioned'} {len(moves)}"
+          f" · studied cards untouched {len(cards) - len(new)}")
+    return {"new": len(new), "moved": len(moves), "studied": len(cards) - len(new)}
+
+
+def pull_ankiweb(anki, out=print) -> str | None:
+    """Sync with AnkiWeb before any write, so a card studied on another device is never taken for a new
+    one (re-ordering it here would undo that review at the next sync). Returns a reason to stop, or None."""
+    try:
+        anki("sync")
+    except RuntimeError as e:
+        if "auth not configured" in str(e):
+            out("  ANKIWEB    not signed in: one device, nothing to pull")
+            return None
+        return f"AnkiWeb sync failed: {e}"
+    out("  ANKIWEB    synced first: reviews from other devices are in")
+    return None
 
 
 def main() -> int:
@@ -200,15 +240,17 @@ def main() -> int:
     engine = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], base / "cache" / "stockfish")
     try:
         white, _ = build("White", s, cut, explorer, engine)
+        black, _ = build("Black", s, cut, explorer, engine)
     finally:
         engine.close()
-    wave = notes_mod.ordered(notes_mod.first_wave(white), [])        # Black: ledger row 6
+    ww, bw = notes_mod.first_wave(white), notes_mod.first_wave(black)
+    wave = notes_mod.ordered(ww, bw)
     notes = [notes_mod.note(card, parent) for card in wave]
-    print(f"  TREE       White {len(white)} cards · lichess requests {explorer.fetched} · Stockfish searches "
-          f"{engine.searched} (rest saved) · {time.time() - t0:.0f}s")
-    print(f"  UNLOCKED   first White wave: {len(wave)} cards, in the order Anki will show them")
+    print(f"  TREE       White {len(white)} · Black {len(black)} cards · lichess requests {explorer.fetched} · "
+          f"Stockfish searches {engine.searched} (rest saved) · {time.time() - t0:.0f}s")
+    print(f"  UNLOCKED   first waves: White {len(ww)} · Black {len(bw)}, in the order Anki will show them")
     for card, n in zip(wave, notes):
-        print(f"    {n['fields']['Strip']:<14} → {n['fields']['AnswerSAN']:<8} {card.how:<9} "
+        print(f"    {card.side[0]}  {n['fields']['Strip']:<14} → {n['fields']['AnswerSAN']:<8} {card.how:<9} "
               f"{card.reach:5.1f}%  {card.line}")
 
     anki = install_card.Anki(url)
@@ -218,11 +260,18 @@ def main() -> int:
         print(f"  STOP AnkiConnect not reachable at {url}: {e}")
         print("\nNext: open Anki (with AnkiConnect installed), then re-run: .venv/bin/python sync.py --dry-run")
         return 1
+    if not args.dry_run:
+        stop = pull_ankiweb(anki)
+        if stop:
+            print(f"  STOP {stop}")
+            print("\nNext: in Anki, press Sync and fix what it reports, then re-run: .venv/bin/python sync.py")
+            return 1
     if install_card.install_note_type(anki, args.dry_run) is None:
         return 1
     r = Report()
     sync_decks(anki, parent, limits, args.dry_run, r)
     counts = sync_notes(anki, notes, args.dry_run, r)
+    order = sync_order(anki, notes, args.dry_run, r)
     failures = install_card.failures + r.failures
 
     print()
@@ -233,10 +282,12 @@ def main() -> int:
         print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
         return 1
     if args.dry_run:
-        print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} · decks and presets: lines above")
+        print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} · new cards re-positioned {order['moved']}"
+              " · decks and presets: lines above")
         print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
     else:
-        print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} · all writes read back")
+        print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} and ::Black · "
+              f"{order['new']} new cards in learning order · all writes read back")
         print("\nNext: in Anki, study from the parent deck; Sync to see the cards on the phone   (README \"sync\")")
     return 0
 

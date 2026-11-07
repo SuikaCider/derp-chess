@@ -118,6 +118,11 @@ def test_order() -> None:
     out = [(c.side, " ".join(c.path)) for c in N.ordered(cs[1:3], bl)]
     check("order: White and Black alternate",
           out == [("White", "e4 e5"), ("Black", "e4"), ("White", "e4 c5"), ("Black", "d4")], str(out))
+    bt = bl + [card("Black", "e4 e5 Nf3", "Nc6", 62), card("Black", "e4 e5 Bc4", "Nf6", 11),
+               card("Black", "e4 e5 Nf3 Nc6 Bc4", "Bc5", 40)]
+    got = sorted(" ".join(c.path) for c in N.first_wave(bt))
+    check("Black first wave = the first-move cards + the shallowest tree cards",
+          got == ["d4", "e4", "e4 e5 Bc4", "e4 e5 Nf3"], str(got))
 
 
 # ---------------------------------------------------------------------------- a stand-in Anki
@@ -132,6 +137,7 @@ class FakeAnki:
         self.cards: dict[int, dict] = {}
         self.next_id, self.next_pos = 1000, 1
         self.writes: list[str] = []
+        self.sync_error = ""
 
     @staticmethod
     def _conf(i, name, per_day):
@@ -139,7 +145,7 @@ class FakeAnki:
 
     def __call__(self, action, **p):
         if action in ("createDeck", "cloneDeckConfigId", "setDeckConfigId", "saveDeckConfig", "addNote",
-                      "updateNote", "changeDeck"):
+                      "updateNote", "changeDeck", "setSpecificValueOfCard"):
             self.writes.append(action)
             if action in self.drop:
                 return 1 if action in ("createDeck", "addNote", "cloneDeckConfigId") else None
@@ -188,7 +194,8 @@ class FakeAnki:
         nid = self.next_id
         self.next_id += 10
         self.notes[nid] = {"fields": dict(note["fields"]), "tags": list(note["tags"])}
-        self.cards[nid + 1] = {"deckName": note["deckName"], "due": -self.next_pos if self.reverse_due else self.next_pos}
+        self.cards[nid + 1] = {"deckName": note["deckName"], "type": 0,
+                               "due": -self.next_pos if self.reverse_due else self.next_pos}
         self.next_pos += 1
         return nid
 
@@ -198,6 +205,16 @@ class FakeAnki:
     def a_changeDeck(self, cards, deck):
         for c in cards:
             self.cards[c]["deckName"] = deck
+
+    def a_setSpecificValueOfCard(self, card, keys, newValues, warning_check=False):
+        for k, v in zip(keys, newValues):
+            self.cards[card][k] = v
+        return [True]
+
+    def a_sync(self):
+        if self.sync_error:
+            raise RuntimeError(self.sync_error)
+        self.writes.append("sync")
 
 
 LIMITS = {"parent": 5, "openings": 1, "terminology": 1}
@@ -213,7 +230,14 @@ def run(anki, notes, dry_run=False) -> sync.Report:
     r = sync.Report(out=lambda *_: None)
     sync.sync_decks(anki, "Chess", LIMITS, dry_run, r)
     sync.sync_notes(anki, notes, dry_run, r)
+    sync.sync_order(anki, notes, dry_run, r)
     return r
+
+
+def strips_in_anki_order(a) -> list[str]:
+    """Anki's new-card queue: never-studied cards by ascending position."""
+    new = [i for i in a.notes if a.cards[i + 1]["type"] == 0]
+    return [a.notes[i]["fields"]["Strip"] for i in sorted(new, key=lambda i: a.cards[i + 1]["due"])]
 
 
 def test_anki() -> None:
@@ -272,8 +296,46 @@ def test_anki() -> None:
                   (m["name"], m["new"]["perDay"], m["newGatherPriority"]) == ("Chess", 1, 0), str(m))
     b = FakeAnki(reverse_due=True)
     r = run(b, wave_notes())
-    check("new cards coming up in the wrong order are reported as a FAIL",
-          any("order" in f for f in r.failures), str(r.failures))
+    check("cards Anki added in the wrong order are put in learning order",
+          not r.failures and strips_in_anki_order(b) == ["1.e4 e5", "1.e4 c5", "1.e4 e6"],
+          str((r.failures, strips_in_anki_order(b))))
+    b = FakeAnki(reverse_due=True, drop={"setSpecificValueOfCard"})
+    r = run(b, wave_notes())
+    check("a lost re-position is reported as a FAIL", any("order" in f for f in r.failures), str(r.failures))
+
+    # row 6: Black's wave arrives after White's is in Anki and one White card is studied
+    c = FakeAnki()
+    run(c, wave_notes())
+    first = min(c.notes)
+    c.cards[first + 1].update(type=2, due=900)          # studied: due is now a day number, not a position
+    whites = [card("White", "e4 e5", "Nf3", 62.5, "King's Pawn Game"), card("White", "e4 c5", "Nf3", 8, "Sicilian Defense"),
+              card("White", "e4 e6", "d4", 6.2, "French Defense")]
+    blacks = [card("Black", "e4", "e5", 68, group="first moves"), card("Black", "d4", "Nf6", 20, group="first moves"),
+              card("Black", "e4 e5 Nf3", "Nc6", 62)]
+    both = [N.note(x, "Chess") for x in N.ordered(whites, blacks)]
+    c.writes.clear()
+    r = run(c, both, dry_run=True)
+    check("dry run with Black's wave writes nothing", c.writes == [] and not r.failures, str(c.writes))
+    r = run(c, both)
+    check("Black's wave: new cards alternate with White's in Anki's queue",
+          not r.failures and strips_in_anki_order(c) == ["1.e4", "1.e4 c5", "1.d4", "1.e4 e6", "1.e4 e5 2.Nf3"],
+          str((r.failures, strips_in_anki_order(c))))
+    check("a studied card is never re-positioned", c.cards[first + 1]["due"] == 900, str(c.cards[first + 1]))
+    check("Black's cards in 1 Openings::Black",
+          sorted(c.cards[i + 1]["deckName"] for i in c.notes if c.notes[i]["fields"]["Side"] == "b")
+          == ["Chess::1 Openings::Black"] * 3)
+    c.writes.clear()
+    r = run(c, both)
+    check("re-run: order already right, nothing re-positioned", "setSpecificValueOfCard" not in c.writes
+          and not r.failures, str(c.writes))
+
+    # AnkiWeb first
+    d = FakeAnki()
+    check("AnkiWeb synced before writing", sync.pull_ankiweb(d, out=lambda *_: None) is None and d.writes == ["sync"])
+    d.sync_error = "sync: auth not configured"
+    check("not signed in to AnkiWeb: carry on (one device)", sync.pull_ankiweb(d, out=lambda *_: None) is None)
+    d.sync_error = "Sync status 2 not one of [0, 1]"
+    check("any other AnkiWeb failure stops the sync", bool(sync.pull_ankiweb(d, out=lambda *_: None)))
 
 
 def main() -> int:

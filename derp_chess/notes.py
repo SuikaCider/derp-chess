@@ -83,12 +83,14 @@ def note(card: Card, parent: str) -> dict:
 
 
 def first_wave(cards: list[Card]) -> list[Card]:
-    """The tree cards at the shallowest depth: the ones unlocked before anything is reviewed."""
+    """The cards unlocked before anything is reviewed: Black's first-move cards (PRD §4) and the tree
+    cards at the shallowest depth."""
+    first = [c for c in cards if c.group == "first moves"]
     tree = [c for c in cards if c.group == "tree"]
     if not tree:
-        return []
+        return first
     depth = min(len(c.path) for c in tree)
-    return [c for c in tree if len(c.path) == depth]
+    return first + [c for c in tree if len(c.path) == depth]
 
 
 def ordered(white: list[Card], black: list[Card]) -> list[Card]:

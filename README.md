@@ -35,9 +35,14 @@ With Anki open (and AnkiConnect installed), from this folder:
 .venv/bin/python sync.py              # apply; every write is read back
 ```
 
-Sync builds the card tree and adds the cards you have unlocked (so far: your answers to Black's five
-most common replies to 1.e4). Running it again updates cards in place; it never duplicates or deletes
-one. Close any open Anki editor first: it can undo a write.
+Sync builds the card tree and adds the cards you have unlocked (so far, as White: your answers to
+Black's five most common replies to 1.e4; as Black: your answers to White's five most common first
+moves, then to White's common second moves after 1.e4 e5). Running it again updates cards in place; it
+never duplicates or deletes one. Close any open Anki editor first: it can undo a write.
+
+Before it writes anything, sync syncs Anki with AnkiWeb, so cards you studied on your phone count as
+studied. It then lines up the cards you have not studied yet: shallowest first, White and Black
+taking turns. Cards you have studied keep their place.
 
 **Where the cards go.** Under the parent deck in your settings (`[anki] parent_deck`):
 
