@@ -1,4 +1,4 @@
-/* Derp Chess note type, version 2. License: GPL-3.0-or-later. */
+/* Derp Chess note type, version 3. License: GPL-3.0-or-later. */
 .card {
   margin: 0;
   background: #15171a;
@@ -115,11 +115,50 @@
 
 /* back */
 .dc-answer { display: flex; flex-direction: column; gap: 10px; }
-.dc-answer-row { display: flex; align-items: baseline; gap: 10px; }
-.dc-answer-san { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .dc-opening { font-size: 17px; font-weight: 600; }
-.dc-line { font-size: 14px; color: #a3abb4; font-variant-numeric: tabular-nums; }
 .dc-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .dc-tags:empty { display: none; }
 .dc-chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: #22303d; color: #b9d8f5; }
 .dc-reached { font-size: 13px; }
+
+/* Anki's own stylesheet (desktop night mode, its button styles) outranks plain class rules, so the
+   colours and button shapes the card depends on are pinned here. */
+.card, .card.nightMode, .card.night_mode { background: #15171a !important; }
+.card.dc-feel-right { background: #14291c !important; }
+.card.dc-feel-wrong { background: #33200f !important; }
+.dc .dc-board button.dc-sq,
+.dc .dc-board button.dc-sq:hover,
+.dc .dc-board button.dc-sq:active,
+.dc .dc-board button.dc-sq:focus {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  box-shadow: none !important;
+  background-image: none !important;
+  outline: none !important;
+}
+.dc .dc-board button.dc-light { background-color: #b6c1cb !important; }
+.dc .dc-board button.dc-dark { background-color: #5f7388 !important; }
+.dc .dc-board button.dc-light.dc-last { background-color: #d8c27c !important; }
+.dc .dc-board button.dc-dark.dc-last { background-color: #a8904a !important; }
+.dc .dc-board button.dc-sq.dc-sel { box-shadow: inset 0 0 0 3px #5aa9f0 !important; }
+.dc .dc-board button.dc-sq.dc-hint { box-shadow: inset 0 0 0 4px #f2a93b !important; }
+.dc .dc-buttons button,
+.dc .dc-buttons button:hover,
+.dc .dc-buttons button:active {
+  margin: 0 !important;
+  padding: 0 !important;
+  min-width: 0 !important;
+  height: 44px !important;
+  border: 1px solid #3a4047 !important;
+  border-radius: 10px !important;
+  background: #22262b !important;
+  box-shadow: none !important;
+  color: #e8e6e3 !important;
+}
+.dc .dc-buttons button[aria-pressed="true"] { background: #3a3220 !important; }

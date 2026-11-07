@@ -25,7 +25,7 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 2
+MODEL_VERSION = 3
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
           "Opening", "FullLine", "Reached", "Punishments"]
@@ -81,10 +81,13 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="read only; print what would change")
     ap.add_argument("--notes", type=Path, default=CARD_DIR / "prototype_notes.json")
     ap.add_argument("--url", default=DEFAULT_URL, help="AnkiConnect address (env DERP_CHESS_ANKICONNECT)")
+    ap.add_argument("--parent", default="", help='parent deck to file the notes under, e.g. "Chess"')
     args = ap.parse_args()
     mode = "dry-run" if args.dry_run else "apply"
 
     deck, notes = load_notes(args.notes)
+    if args.parent:
+        deck = f"{args.parent}::{deck}"
     front = (CARD_DIR / "front.html").read_text(encoding="utf-8")
     back = (CARD_DIR / "back.html").read_text(encoding="utf-8")
     css = (CARD_DIR / "style.css").read_text(encoding="utf-8")
@@ -189,6 +192,16 @@ def main() -> int:
         updated += 1
         if not args.dry_run:
             anki("updateNote", note={"id": old["noteId"], "fields": n["fields"], "tags": n["tags"]})
+    # cards of existing notes that sit in another deck move to this one (a re-run with --parent)
+    to_move = []
+    known = [existing[n["fields"]["Key"]]["noteId"] for n in notes if "cards" in existing.get(n["fields"]["Key"], {})]
+    for info in anki("notesInfo", notes=known) if known else []:
+        to_move += [c["cardId"] for c in anki("cardsInfo", cards=info["cards"]) if c["deckName"] != deck]
+    if not args.dry_run and to_move:
+        anki("changeDeck", cards=to_move, deck=deck)
+        wrong = [c["cardId"] for c in anki("cardsInfo", cards=to_move) if c["deckName"] != deck]
+        if wrong:
+            fail(f"{len(wrong)} card(s) still outside {deck} after the move")
     if not args.dry_run:
         back_ids = [existing[n["fields"]["Key"]]["noteId"] for n in notes]
         for n, info in zip(notes, anki("notesInfo", notes=back_ids)):
@@ -197,7 +210,7 @@ def main() -> int:
                 fail(f"note {n['fields']['Key']}: read back differs in {bad or 'tags'}")
     verb = "to add" if args.dry_run else "added"
     print(f"  NOTES      {len(notes)} · {verb} {added} · {'to update' if args.dry_run else 'updated'} {updated}"
-          f" · already current {current}")
+          f" · already current {current} · cards {'to move' if args.dry_run else 'moved'} {len(to_move)}")
 
     print()
     print("─" * 24 + " what you need to know " + "─" * 29)

@@ -17,12 +17,13 @@ out on the board; anything else → "Not this card's move").
 With Anki open and the AnkiConnect add-on installed, from the `app/` folder:
 
 ```
-python3 card/install_card.py --dry-run
-python3 card/install_card.py
+python3 card/install_card.py --parent "Chess" --dry-run
+python3 card/install_card.py --parent "Chess"
 ```
 
 The first command only reads and shows what would change; the second writes, then reads every write
-back. Re-running updates in place: notes are matched by their `Key` field (the position and side to
+back. `--parent` files the deck under one of yours (leave it out for a top-level deck); a re-run
+with a new parent moves the cards. Re-running updates in place: notes are matched by their `Key` field (the position and side to
 move), so nothing is duplicated. Close any open Anki editor first: it can undo a write.
 
 To review on a phone, sync Anki afterwards; the script and pieces travel with the media.

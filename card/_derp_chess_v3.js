@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 2.
+ * Derp Chess card script, note type version 3.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 2;
+  var VERSION = 3;
   var FILES = 'abcdefgh';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
   var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
@@ -112,6 +112,7 @@
   function readCard(el) {
     var card = {
       face: el.getAttribute('data-face') === 'back' ? 'back' : 'front',
+      key: field(el, 'Key'),
       side: field(el, 'Side') === 'b' ? 'b' : 'w',
       line: parseMoves(field(el, 'Line')),
       answer: field(el, 'Answer'),
@@ -234,6 +235,25 @@
     return t && t.getAttribute ? t.getAttribute('data-sq') : null;
   }
 
+  // How the front went, handed to the back of the same card: 'right' (first try), 'missed' (any
+  // wrong move), 'shown' (watched the line) or null (no move). Desktop Anki keeps one page for both
+  // sides (window survives); sessionStorage covers a reader that reloads between them.
+  var CARRY = 'derp-chess-carry';
+
+  function remember(key, outcome) {
+    var v = { key: key, outcome: outcome };
+    root.__dcCarry = v;
+    try { root.sessionStorage.setItem(CARRY, JSON.stringify(v)); } catch (e) { /* storage off */ }
+  }
+
+  function recall(key) {
+    var v = root.__dcCarry;
+    if (!v) {
+      try { v = JSON.parse(root.sessionStorage.getItem(CARRY) || 'null'); } catch (e) { v = null; }
+    }
+    return v && v.key === key ? v.outcome : null;
+  }
+
   // Whole-card colour after a move: 'right' (green), 'wrong' (orange) or '' (neutral).
   function setFeel(feel) {
     var b = document.body;
@@ -313,11 +333,13 @@
         st.result = 'right';
         paint(true);
         setFeel('right');
+        remember(card.key, missed ? 'missed' : 'right');
         setBanner(el, 'check', card.answerSan + ' — correct',
           missed ? 'You missed first, so this one is an Again.' : 'Show the answer, then grade yourself.');
         return;
       }
       missed = true;
+      remember(card.key, 'missed');
       st.busy = true;
       setFeel('wrong');
       var pun = findPunishment(card.start, card.punishments, st.pos);
@@ -364,6 +386,7 @@
       clearTimers();
       token++;
       setFeel('');
+      if (!missed) remember(card.key, 'shown');
       st = fresh();
       st.pos = startPosition();
       st.last = null;
@@ -385,6 +408,7 @@
     }
 
     st = fresh();
+    remember(card.key, null);   // a new showing of this card starts clean
     paint(false);
     idleBanner();
 
@@ -408,14 +432,33 @@
 
   // ---------------------------------------------------------------- the back: the answer, played once
 
+  // The back keeps the front's layout and colour: the board stays where it was, the strip's chip now
+  // holds the answer, and the banner says how the front went.
+  var BACK_BANNER = {
+    right: ['check', 'right', 'Correct, first try', ''],
+    missed: ['x', 'wrong', 'Missed first', 'Grade this one Again.'],
+    shown: ['', 'wrong', 'Line watched', 'Grade this one Again.']
+  };
+
   function mountBack(el, card, board) {
-    var last = card.line[card.line.length - 1] || null;
-    markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
-    drawPieces(board, card.start, false);
-    later(350, function () {
-      markSquares(board, { lastFrom: card.answer.slice(0, 2), lastTo: card.answer.slice(2, 4) });
-      drawPieces(board, card.target, true);
-    });
+    var outcome = recall(card.key);
+    var b = BACK_BANNER[outcome] || ['', '', 'No move tried', 'The card’s move: ' + card.answerSan];
+    setFeel(b[1]);
+    setBanner(el, b[0], b[2], b[3]);
+    var answerMarks = { lastFrom: card.answer.slice(0, 2), lastTo: card.answer.slice(2, 4) };
+    if (outcome === 'right') {
+      // the user just played it: show it as it stands, no replay
+      markSquares(board, answerMarks);
+      drawPieces(board, card.target, false);
+    } else {
+      var last = card.line[card.line.length - 1] || null;
+      markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
+      drawPieces(board, card.start, false);
+      later(350, function () {
+        markSquares(board, answerMarks);
+        drawPieces(board, card.target, true);
+      });
+    }
     var tagsEl = el.querySelector('.dc-tags');
     if (tagsEl) {
       var tags = field(el, 'Tags').split(/\s+/).filter(function (t) { return t && t !== 'prototype'; });
