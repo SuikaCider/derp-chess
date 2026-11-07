@@ -17,6 +17,8 @@ The URL hash scripts taps, 300 ms apart:  w-front.html#d2,d4   (tap d2, then d4)
 Screenshot with headless Chrome (it will not go narrower than 500 px; the card stays 390 px):
   chrome --headless=new --window-size=390,780 --virtual-time-budget=2000 --screenshot=out.png "file://OUT_DIR/w-front.html#d2,d4"
 --virtual-time-budget is how long the page runs before the shot, in ms (taps start at 500).
+Headless shots catch pieces mid-slide (the page is right, the picture is not: check with --dump-dom), so
+for stills add `<style>.dc-piece,.dc-ply{transition:none!important}</style>` before </head> of a copy.
 """
 from __future__ import annotations
 
