@@ -28,6 +28,8 @@ class Cut:
     top_after: int     # … at every later move; 0 = no limit (the reach floor alone decides;
                        #   the explorer lists at most 12 replies)
     min_reach: float   # percent: positions the user faces less often than this get no card
+    own_share: float = 3.0   # percent: a reply met in the user's own games gets a card at this share,
+                             #   whatever its rank or reach (PRD §4)
 
 
 @dataclass
@@ -74,8 +76,12 @@ def answer(board: chess.Board, path: list[str], pins: list[str], engine, explore
     return san, "near-tie", cp
 
 
-def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None) -> tuple[list[Card], dict]:
-    """Every card for one side under one set of cut-offs, shallowest first. Returns (cards, stats)."""
+def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None,
+          own: dict[str, set[str]] | None = None) -> tuple[list[Card], dict]:
+    """Every card for one side under one set of cut-offs, shallowest first. Returns (cards, stats).
+    `own` = {position key: opponent moves met in the user's own games} (games.met); such a reply also
+    gets a card when its share there reaches cut.own_share (card.extra["own_game"] = True)."""
+    own = own or {}
     band = s["band"]["ratings"]
     strong = s["band"]["strong_ratings"]
     tie_cp = round(s["cards"]["near_tie_pawns"] * 100)
@@ -124,9 +130,12 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None) -> tupl
             stats["no band games"] += 1
             continue
         n = cut.top_first if board.fullmove_number == 1 else cut.top_after
-        for m in moves[:n or None]:
+        mine = own.get(key(board), set())
+        for i, m in enumerate(moves):
             r = reach * m["games"] / total
-            if r * 100 < cut.min_reach:
+            by_rule = (not n or i < n) and r * 100 >= cut.min_reach
+            by_own = m["san"] in mine and m["games"] / total * 100 >= cut.own_share
+            if not (by_rule or by_own):
                 continue
             b = board.copy()
             b.push_san(m["san"])
@@ -134,5 +143,7 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None) -> tupl
                 continue        # two move orders reaching one position share one card
             seen.add(key(b))
             nxt = add(b, path + [m["san"]], r, m["games"], m["opening"] or line, "tree")
+            if by_own and not by_rule:
+                cards[-1].extra["own_game"] = True
             queue.append((nxt, path + [m["san"], cards[-1].answer], r, cards[-1].line))
     return cards, stats

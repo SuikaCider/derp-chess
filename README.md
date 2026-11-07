@@ -35,10 +35,14 @@ With Anki open (and AnkiConnect installed), from this folder:
 .venv/bin/python sync.py              # apply; every write is read back
 ```
 
-Sync builds the card tree and adds the cards you have unlocked (so far, as White: your answers to
-Black's five most common replies to 1.e4; as Black: your answers to White's five most common first
-moves, then to White's common second moves after 1.e4 e5). Running it again updates cards in place; it
-never duplicates or deletes one. Close any open Anki editor first: it can undo a write.
+Sync builds the card tree and adds the cards you have unlocked. You start with, as White, your answers
+to Black's five most common replies to 1.e4; as Black, your answers to White's five most common first
+moves, then to White's common second moves after 1.e4 e5. A card's follow-ups (the opponent's replies
+to your answer) unlock once Anki has grown that card's interval to 7 days (`gate_days`), so run sync
+every day or so. Replies you met in your own lichess games (`games_speeds`, `games_since`) get cards
+too when at least 3% of players at your level play them. When a line runs out of replies, sync says
+"LINE DONE": go deeper (lower `min_reach_percent`) or pick a new opening. Running it again updates
+cards in place; it never duplicates or deletes one. Close any open Anki editor first: it can undo a write.
 
 Before it writes anything, sync syncs Anki with AnkiWeb, so cards you studied on your phone count as
 studied. It then lines up the cards you have not studied yet: shallowest first, White and Black

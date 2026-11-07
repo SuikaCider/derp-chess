@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 import chess  # noqa: E402
 
 from derp_chess.explorer import Explorer, key  # noqa: E402
+from derp_chess.games import met  # noqa: E402
 from derp_chess.tree import Cut, build  # noqa: E402
 
 results: list[tuple[str, bool]] = []
@@ -147,6 +148,40 @@ def main() -> int:
     p0 = {" ".join(c.path) for c in cards0}
     check("White: no reply limit (0) keeps every reply above the floor (2...d6 at 24% joins)",
           "e4 e5 Nf3 d6" in p0 and "e4 e5 Nf3 Nf6" not in p0, str(sorted(p0)))
+
+    # own games (PRD §4): a reply met in the user's games gets a card at >= own_share, whatever rank or reach
+    own = {pos("e4"): {"e6"}, pos("e4", "c5", "Nf3"): {"d6", "d5"}}
+    cards1, _ = build("White", settings(), Cut(top_first=2, top_after=1, min_reach=10, own_share=9), *white_case(),
+                      own=own)
+    p1 = {" ".join(c.path): c for c in cards1}
+    check("own games: 1...e6 (3rd at move 1, 10% share) gets a card", "e4 e6" in p1, str(sorted(p1)))
+    check("own games: 2...d6 (reach 6% < 10%, share 20%) gets a card, marked own_game",
+          lambda: p1["e4 c5 Nf3 d6"].extra.get("own_game") is True)
+    check("own games: 2...d5 (share 10%, beyond the top 1) gets a card at own_share 9", "e4 c5 Nf3 d5" in p1, str(sorted(p1)))
+    check("own games: a card the rule already gives is not marked own_game",
+          lambda: "own_game" not in p1["e4 c5"].extra)
+    cards2, _ = build("White", settings(), Cut(top_first=2, top_after=1, min_reach=10, own_share=21), *white_case(),
+                      own=own)
+    p2 = {" ".join(c.path) for c in cards2}
+    check("own games: under own_share (20% < 21%) no card", "e4 c5 Nf3 d6" not in p2, str(sorted(p2)))
+    check("own games: none given → the same 4 cards as before", len(build("White", settings(), cut, *white_case())[0]) == 4)
+
+    # own games read from lichess's export: the opponent's moves, by position, for the side the user played
+    games = [{"players": {"white": {"user": {"id": "me"}}, "black": {"user": {"id": "x"}}}, "createdAt": 2 * 10**12,
+              "moves": "e4 c5 Nf3 d6 d4", "variant": "standard"},
+             {"players": {"white": {"user": {"id": "x"}}, "black": {"user": {"id": "me"}}}, "createdAt": 2 * 10**12,
+              "moves": "d4 d5 c4", "variant": "standard"},
+             {"players": {"white": {"user": {"id": "me"}}, "black": {"aiLevel": 3}}, "createdAt": 2 * 10**12,
+              "moves": "e4 e6", "variant": "standard"},
+             {"players": {"white": {"user": {"id": "me"}}, "black": {"user": {"id": "x"}}}, "createdAt": 10**12,
+              "moves": "e4 b6", "variant": "standard"}]
+    mw = met(games, "Me", "White", "2030-01-01")
+    check("games: White games → Black's replies by position",
+          mw == {pos("e4"): {"c5", "e6"}, pos("e4", "c5", "Nf3"): {"d6"}}, str(mw))
+    mb = met(games, "me", "Black", "")
+    check("games: Black games → White's moves by position", mb == {pos(): {"d4"}, pos("d4", "d5"): {"c4"}}, str(mb))
+    check("games: a game before games_since is left out", "b6" not in met(games, "me", "White", "2030-01-01").get(pos("e4"), set())
+          and "b6" in met(games, "me", "White", "").get(pos("e4"), set()))
 
     try:
         cards, _ = build("Black", settings(), Cut(top_first=5, top_after=2, min_reach=1), *black_case())

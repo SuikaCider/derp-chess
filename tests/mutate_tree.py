@@ -17,10 +17,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 MUTANTS = [  # (label, old line, new line) in derp_chess/tree.py
-    ("top-N ignored", "for m in moves[:n or None]:", "for m in moves:"),
+    ("top-N ignored", "by_rule = (not n or i < n) and", "by_rule ="),
+    ("own games ignored", "if not (by_rule or by_own):", "if not by_rule:"),
+    ("own-games share floor ignored", 'by_own = m["san"] in mine and m["games"] / total * 100 >= cut.own_share',
+     'by_own = m["san"] in mine'),
     ("move-1 count used everywhere", "n = cut.top_first if board.fullmove_number == 1 else cut.top_after",
      "n = cut.top_first"),
-    ("reach floor ignored", "if r * 100 < cut.min_reach:", "if False:"),
+    ("reach floor ignored", "and r * 100 >= cut.min_reach", ""),
     ("reach not multiplied", 'r = reach * m["games"] / total', 'r = m["games"] / total'),
     ("pins ignored", "return pins[len(path)]", "return None"),
     ("near-tie ignored", "if len(tied) == 1:", "if True:"),

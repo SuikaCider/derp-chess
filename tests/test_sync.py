@@ -125,6 +125,36 @@ def test_order() -> None:
           got == ["d4", "e4", "e4 e5 Bc4", "e4 e5 Nf3"], str(got))
 
 
+def test_gate() -> None:
+    """PRD §6: follow-ups unlock once their parent card's interval reaches the gate."""
+    w = [card("White", "e4 e5", "Nf3", 60), card("White", "e4 c5", "Nf3", 30),
+         card("White", "e4 e5 Nf3 Nc6", "Bc4", 30), card("White", "e4 e5 Nf3 d6", "d4", 20),
+         card("White", "e4 e5 Nf3 Nc6 Bc4 Bc5", "c3", 20), card("White", "e4 c5 Nf3 d6", "d4", 10)]
+    k = {" ".join(c.path): N.card_key(c) for c in w}
+    paths = lambda cs: sorted(" ".join(c.path) for c in cs)     # noqa: E731
+    check("gate: nothing in Anki → only the first wave", paths(N.unlocked(w, {}, 7)) == ["e4 c5", "e4 e5"],
+          paths(N.unlocked(w, {}, 7)))
+    iv = {k["e4 e5"]: 6, k["e4 c5"]: 0}
+    check("gate: interval 6 < 7 → still locked", paths(N.unlocked(w, iv, 7)) == ["e4 c5", "e4 e5"])
+    iv = {k["e4 e5"]: 7, k["e4 c5"]: 3}
+    got = paths(N.unlocked(w, iv, 7))
+    check("gate: interval 7 → that card's follow-ups unlock, one level only",
+          got == ["e4 c5", "e4 e5", "e4 e5 Nf3 Nc6", "e4 e5 Nf3 d6"], str(got))
+    iv = {k["e4 e5"]: 0, k["e4 c5"]: 0, k["e4 e5 Nf3 Nc6"]: 0}
+    check("gate: a card already in Anki stays, even when its parent dropped below the gate",
+          "e4 e5 Nf3 Nc6" in paths(N.unlocked(w, iv, 7)))
+    b = [card("Black", "e4", "e5", 70, group="first moves"), card("Black", "d4", "Nf6", 20, group="first moves"),
+         card("Black", "e4 e5 Nf3", "Nc6", 60), card("Black", "e4 e5 Nf3 Nc6 Bc4", "Bc5", 50)]
+    kb = {" ".join(c.path): N.card_key(c) for c in b}
+    check("gate: Black's 2...Nc6 card unlocks 3.Bc4 Bc5 at the gate",
+          "e4 e5 Nf3 Nc6 Bc4" in paths(N.unlocked(b, {kb["e4 e5 Nf3"]: 9}, 7)))
+    check("gate: a follow-up never unlocks from a different answer",
+          N.parent(card("White", "e4 e5 Bc4 Nc6", "Nf3"), {tuple(c.path): c for c in w}) is None)
+    done = N.lines_done(w, {k["e4 c5"]: 8, k["e4 e5"]: 8, k["e4 c5 Nf3 d6"]: 8}, 7)
+    check("line done: past the gate with no card after it", paths(done) == ["e4 c5 Nf3 d6"], paths(done))
+    check("line done: nothing reported under the gate", N.lines_done(w, {k["e4 c5 Nf3 d6"]: 6}, 7) == [])
+
+
 # ---------------------------------------------------------------------------- a stand-in Anki
 class FakeAnki:
     """Just enough AnkiConnect, in memory. `drop` names actions whose writes are silently lost."""
@@ -194,7 +224,7 @@ class FakeAnki:
         nid = self.next_id
         self.next_id += 10
         self.notes[nid] = {"fields": dict(note["fields"]), "tags": list(note["tags"])}
-        self.cards[nid + 1] = {"deckName": note["deckName"], "type": 0,
+        self.cards[nid + 1] = {"deckName": note["deckName"], "type": 0, "interval": 0,
                                "due": -self.next_pos if self.reverse_due else self.next_pos}
         self.next_pos += 1
         return nid
@@ -329,6 +359,12 @@ def test_anki() -> None:
     check("re-run: order already right, nothing re-positioned", "setSpecificValueOfCard" not in c.writes
           and not r.failures, str(c.writes))
 
+    iv = sync.read_intervals(c)
+    check("read_intervals: every note's Key → its card's interval",
+          len(iv) == 6 and iv[c.notes[first]["fields"]["Key"]] == 0, str(iv))
+    c.cards[first + 1]["interval"] = 12
+    check("read_intervals: a studied card's interval is read", sync.read_intervals(c)[c.notes[first]["fields"]["Key"]] == 12)
+
     # AnkiWeb first
     d = FakeAnki()
     check("AnkiWeb synced before writing", sync.pull_ankiweb(d, out=lambda *_: None) is None and d.writes == ["sync"])
@@ -340,7 +376,7 @@ def test_anki() -> None:
 
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
-    for t in (test_notes, test_order, test_anki):
+    for t in (test_notes, test_order, test_gate, test_anki):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

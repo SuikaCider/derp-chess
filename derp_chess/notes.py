@@ -64,7 +64,7 @@ def note(card: Card, parent: str) -> dict:
     answer = board.parse_san(card.answer)
     plies = len(card.path)
     fields = {
-        "Key": key(board),
+        "Key": key(board),     # = card_key(card)
         "Side": "w" if card.side == "White" else "b",
         "Line": " ".join(line),
         "Answer": answer.uci(),
@@ -91,6 +91,43 @@ def first_wave(cards: list[Card]) -> list[Card]:
         return first
     depth = min(len(c.path) for c in tree)
     return first + [c for c in tree if len(c.path) == depth]
+
+
+def card_key(card: Card) -> str:
+    """The card's position, as its note's Key field holds it."""
+    board = chess.Board()
+    for san in card.path:
+        board.push_san(san)
+    return key(board)
+
+
+def parent(card: Card, by_path: dict[tuple, Card]) -> Card | None:
+    """The card whose answer led here: path minus the opponent's move and the user's answer."""
+    p = by_path.get(tuple(card.path[:-2])) if card.group == "tree" and len(card.path) >= 2 else None
+    return p if p is not None and p.answer == card.path[-2] else None
+
+
+def unlocked(cards: list[Card], intervals: dict[str, int], gate_days: int) -> list[Card]:
+    """The cards sync puts in Anki (PRD §6): the first wave, every card already in Anki (sync never
+    removes one), and each card whose parent card is in Anki with an interval of at least `gate_days`.
+    `intervals` = {note Key: interval in days} for the notes in Anki."""
+    by_path = {tuple(c.path): c for c in cards}
+    first = {id(c) for c in first_wave(cards)}
+    out: list[Card] = []
+    for c in sorted(cards, key=lambda c: len(c.path)):
+        p = parent(c, by_path)
+        if id(c) in first or card_key(c) in intervals or \
+                (p is not None and intervals.get(card_key(p), 0) >= gate_days):
+            out.append(c)
+    return out
+
+
+def lines_done(cards: list[Card], intervals: dict[str, int], gate_days: int) -> list[Card]:
+    """Tree cards past the gate whose line has no card after them (PRD §6 "line done")."""
+    by_path = {tuple(c.path): c for c in cards}
+    has_child = {id(p) for c in cards if (p := parent(c, by_path)) is not None}
+    return [c for c in cards if c.group == "tree" and id(c) not in has_child
+            and intervals.get(card_key(c), 0) >= gate_days]
 
 
 def ordered(white: list[Card], black: list[Card]) -> list[Card]:

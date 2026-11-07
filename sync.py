@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "card"))
 import install_card  # noqa: E402  (card/install_card.py: AnkiConnect client + note type install)
 
+from derp_chess import games as games_mod  # noqa: E402
 from derp_chess import notes as notes_mod  # noqa: E402
 from derp_chess import settings as settings_mod  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
@@ -202,6 +203,15 @@ def sync_order(anki, notes: list[dict], dry_run: bool, r: Report) -> dict:
     return {"new": len(new), "moved": len(moves), "studied": len(cards) - len(new)}
 
 
+def read_intervals(anki) -> dict[str, int]:
+    """{note Key: its card's interval in days} for every Derp Chess note in Anki (new card = 0)."""
+    ids = anki("findNotes", query=f'"note:{MODEL}"') if MODEL in anki("modelNames") else []
+    infos = anki("notesInfo", notes=ids) if ids else []
+    cards = anki("cardsInfo", cards=[i["cards"][0] for i in infos]) if infos else []
+    by_id = {c["cardId"]: c for c in cards}
+    return {i["fields"]["Key"]["value"]: max(0, by_id[i["cards"][0]]["interval"]) for i in infos}
+
+
 def pull_ankiweb(anki, out=print) -> str | None:
     """Sync with AnkiWeb before any write, so a card studied on another device is never taken for a new
     one (re-ordering it here would undo that review at the next sync). Returns a reason to stop, or None."""
@@ -227,7 +237,11 @@ def main() -> int:
     parent = a["parent_deck"].strip()
     url = a.get("ankiconnect_url", install_card.DEFAULT_URL)
     limits = {k: int(a.get(f"new_per_day_{k}", v)) for k, v in DEFAULT_LIMITS.items()}
-    cut = Cut(c["top_replies_first_move"], c["top_replies_after"], c["min_reach_percent"])
+    cut = Cut(c["top_replies_first_move"], c["top_replies_after"], c["min_reach_percent"],
+              float(c.get("own_games_min_share_percent", 3.0)))
+    gate = int(c.get("gate_days", 7))
+    li = s["lichess"]
+    user, since = li.get("username", "").strip(), li.get("games_since", "").strip()
     assert notes_mod.FIELDS == install_card.FIELDS, "notes.FIELDS and install_card.FIELDS differ"
 
     print(RULE)
@@ -235,24 +249,7 @@ def main() -> int:
           f"{limits['openings']} · {limits['terminology']} · AnkiConnect {url}")
     print(RULE)
 
-    t0 = time.time()
-    explorer = Explorer(s["lichess"]["token"].strip(), s["band"]["speeds"], base / "cache" / "explorer")
-    engine = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], base / "cache" / "stockfish")
-    try:
-        white, _ = build("White", s, cut, explorer, engine)
-        black, _ = build("Black", s, cut, explorer, engine)
-    finally:
-        engine.close()
-    ww, bw = notes_mod.first_wave(white), notes_mod.first_wave(black)
-    wave = notes_mod.ordered(ww, bw)
-    notes = [notes_mod.note(card, parent) for card in wave]
-    print(f"  TREE       White {len(white)} · Black {len(black)} cards · lichess requests {explorer.fetched} · "
-          f"Stockfish searches {engine.searched} (rest saved) · {time.time() - t0:.0f}s")
-    print(f"  UNLOCKED   first waves: White {len(ww)} · Black {len(bw)}, in the order Anki will show them")
-    for card, n in zip(wave, notes):
-        print(f"    {card.side[0]}  {n['fields']['Strip']:<14} → {n['fields']['AnswerSAN']:<8} {card.how:<9} "
-              f"{card.reach:5.1f}%  {card.line}")
-
+    # Anki first: which cards are already there, and their intervals, decide what unlocks (PRD §6)
     anki = install_card.Anki(url)
     try:
         anki("version")
@@ -266,6 +263,41 @@ def main() -> int:
             print(f"  STOP {stop}")
             print("\nNext: in Anki, press Sync and fix what it reports, then re-run: .venv/bin/python sync.py")
             return 1
+    intervals = read_intervals(anki)
+
+    own = {"White": {}, "Black": {}}
+    if user:
+        games, where = games_mod.fetch(user, since, li.get("games_speeds", ["rapid"]), li.get("token", "").strip(),
+                                       base / "games")
+        own = {side: games_mod.met(games, user, side, since) for side in own}
+        print(f"  GAMES      {user}: {len(games)} {'/'.join(li.get('games_speeds', ['rapid']))} game(s)"
+              f"{' since ' + since if since else ''} · {where}")
+    else:
+        print("  GAMES      no lichess username in settings: no own-games moves")
+
+    t0 = time.time()
+    explorer = Explorer(li["token"].strip(), s["band"]["speeds"], base / "cache" / "explorer")
+    engine = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], base / "cache" / "stockfish")
+    try:
+        white, _ = build("White", s, cut, explorer, engine, own=own["White"])
+        black, _ = build("Black", s, cut, explorer, engine, own=own["Black"])
+    finally:
+        engine.close()
+    uw, ub = notes_mod.unlocked(white, intervals, gate), notes_mod.unlocked(black, intervals, gate)
+    wave = notes_mod.ordered(uw, ub)
+    notes = [notes_mod.note(card, parent) for card in wave]
+    owned = sum(1 for cd in white + black if cd.extra.get("own_game"))
+    print(f"  TREE       White {len(white)} · Black {len(black)} cards ({owned} from your own games) · lichess "
+          f"requests {explorer.fetched} · Stockfish searches {engine.searched} (rest saved) · {time.time() - t0:.0f}s")
+    fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] not in intervals]
+    print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} (in Anki {len(intervals)}) · new to add {len(fresh)}"
+          f" · gate: a card's interval >= {gate} days")
+    for card, n in fresh:
+        print(f"    {card.side[0]}  {n['fields']['Strip']:<20} → {n['fields']['AnswerSAN']:<8} {card.how:<9} "
+              f"{card.reach:5.1f}%  {card.line}{'  (own game)' if card.extra.get('own_game') else ''}")
+    done = notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate)
+    for card in done:
+        print(f"  LINE DONE  {card.side} {notes_mod.numbered(card.path + [card.answer])}: no more replies qualify")
     if install_card.install_note_type(anki, args.dry_run) is None:
         return 1
     r = Report()
@@ -285,9 +317,15 @@ def main() -> int:
         print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} · new cards re-positioned {order['moved']}"
               " · decks and presets: lines above")
         print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
+        if done:
+            print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
+                  " or pick a new opening")
     else:
         print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} and ::Black · "
               f"{order['new']} new cards in learning order · all writes read back")
+        if done:
+            print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
+                  " or pick a new opening")
         print("\nNext: in Anki, study from the parent deck; Sync to see the cards on the phone   (README \"sync\")")
     return 0
 
