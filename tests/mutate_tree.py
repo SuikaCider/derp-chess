@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Mutation check for tests/test_tree.py: plant one defect at a time in derp_chess/tree.py and confirm
+the tests FAIL on each (and PASS on the untouched copy).
+
+    .venv/bin/python tests/mutate_tree.py
+
+Works on copies in a temporary folder; the real files are never touched.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+MUTANTS = [  # (label, old line, new line) in derp_chess/tree.py
+    ("top-N ignored", "for m in moves[:n]:", "for m in moves:"),
+    ("move-1 count used everywhere", "n = cut.top_first if board.fullmove_number == 1 else cut.top_after",
+     "n = cut.top_first"),
+    ("reach floor ignored", "if r * 100 < cut.min_reach:", "if False:"),
+    ("reach not multiplied", 'r = reach * m["games"] / total', 'r = m["games"] / total'),
+    ("pins ignored", "return pins[len(path)]", "return None"),
+    ("near-tie ignored", "if len(tied) == 1:", "if True:"),
+    ("transpositions duplicated", "if key(b) in seen or b.is_game_over():", "if b.is_game_over():"),
+    ("first-move count ignored", 'for m in moves[: s["cards"]["black_first_moves"]]:', "for m in moves:"),
+]
+
+
+def run(tree_text: str) -> tuple[int, str]:
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        shutil.copytree(ROOT / "derp_chess", root / "derp_chess")
+        shutil.copytree(ROOT / "tests", root / "tests")
+        (root / "derp_chess" / "tree.py").write_text(tree_text)
+        p = subprocess.run([sys.executable, str(root / "tests" / "test_tree.py")], capture_output=True, text=True)
+        verdict = next((ln for ln in p.stdout.splitlines() if ln.startswith("➡️")), "")
+        return p.returncode, verdict or (p.stderr.strip().splitlines() or ["(no output)"])[-1]
+
+
+def main() -> int:
+    print("mutate_tree  one planted defect per run, on copies")
+    original = (ROOT / "derp_chess" / "tree.py").read_text()
+    code, verdict = run(original)
+    control_ok = code == 0 and "ALL PASS" in verdict
+    print(f"  {'pass' if control_ok else 'FAIL'}  control (no mutation) passes   {verdict}")
+    missed = []
+    for label, old, new in MUTANTS:
+        assert original.count(old) == 1, f"anchor missing or repeated: {old}"
+        code, verdict = run(original.replace(old, new))
+        caught = code == 1 and "FAILED" in verdict      # the test's own FAIL summary, never a crash
+        print(f"  {'pass' if caught else 'FAIL'}  {label}: {'caught' if caught else 'MISSED'}   {verdict[:110]}")
+        if not caught:
+            missed.append(label)
+    print(f"\n{'─' * 24} what you need to know {'─' * 29}")
+    if not control_ok or missed:
+        print(f"➡️ mutation check FAILED: {'control broken; ' if not control_ok else ''}"
+              f"{len(missed)} of {len(MUTANTS)} missed {missed}")
+        print("\nNext: add a test that catches each missed defect")
+        return 1
+    print(f"➡️ ALL PASS: control clean, {len(MUTANTS)} of {len(MUTANTS)} planted defects caught")
+    print("\nNext: .venv/bin/python measure_tree.py --limit 6")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

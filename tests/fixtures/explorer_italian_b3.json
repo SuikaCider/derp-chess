@@ -1,0 +1,140 @@
+{
+ "white": 11935530,
+ "draws": 920095,
+ "black": 10321712,
+ "moves": [
+  {
+   "uci": "g8f6",
+   "san": "Nf6",
+   "averageRating": 1225,
+   "white": 4385695,
+   "draws": 314693,
+   "black": 3538657,
+   "opening": {
+    "eco": "C55",
+    "name": "Italian Game: Two Knights Defense"
+   }
+  },
+  {
+   "uci": "f8c5",
+   "san": "Bc5",
+   "averageRating": 1240,
+   "white": 2930841,
+   "draws": 246868,
+   "black": 2789936,
+   "opening": {
+    "eco": "C50",
+    "name": "Italian Game: Giuoco Piano"
+   }
+  },
+  {
+   "uci": "h7h6",
+   "san": "h6",
+   "averageRating": 1263,
+   "white": 1827579,
+   "draws": 157667,
+   "black": 1662134,
+   "opening": {
+    "eco": "C50",
+    "name": "Italian Game: Anti-Fried Liver Defense"
+   }
+  },
+  {
+   "uci": "d7d6",
+   "san": "d6",
+   "averageRating": 1229,
+   "white": 705719,
+   "draws": 58066,
+   "black": 580694,
+   "opening": {
+    "eco": "C50",
+    "name": "Italian Game: Paris Defense"
+   }
+  },
+  {
+   "uci": "c6d4",
+   "san": "Nd4",
+   "averageRating": 1252,
+   "white": 484793,
+   "draws": 35291,
+   "black": 577110,
+   "opening": {
+    "eco": "C50",
+    "name": "Italian Game: Blackburne-Kosti\u0107 Gambit"
+   }
+  },
+  {
+   "uci": "f7f6",
+   "san": "f6",
+   "averageRating": 1222,
+   "white": 325678,
+   "draws": 22603,
+   "black": 213012,
+   "opening": null
+  },
+  {
+   "uci": "g8h6",
+   "san": "Nh6",
+   "averageRating": 1189,
+   "white": 188389,
+   "draws": 12392,
+   "black": 132235,
+   "opening": null
+  },
+  {
+   "uci": "a7a6",
+   "san": "a6",
+   "averageRating": 1225,
+   "white": 176872,
+   "draws": 11651,
+   "black": 129782,
+   "opening": null
+  },
+  {
+   "uci": "f7f5",
+   "san": "f5",
+   "averageRating": 1254,
+   "white": 136502,
+   "draws": 8886,
+   "black": 150070,
+   "opening": {
+    "eco": "C50",
+    "name": "Italian Game: Rousseau Gambit"
+   }
+  },
+  {
+   "uci": "f8e7",
+   "san": "Be7",
+   "averageRating": 1270,
+   "white": 115072,
+   "draws": 10710,
+   "black": 122466,
+   "opening": {
+    "eco": "C50",
+    "name": "Italian Game: Hungarian Defense"
+   }
+  },
+  {
+   "uci": "d8f6",
+   "san": "Qf6",
+   "averageRating": 1225,
+   "white": 102198,
+   "draws": 6905,
+   "black": 80153,
+   "opening": null
+  },
+  {
+   "uci": "d7d5",
+   "san": "d5",
+   "averageRating": 1180,
+   "white": 99261,
+   "draws": 5537,
+   "black": 55567,
+   "opening": null
+  }
+ ],
+ "opening": {
+  "eco": "C50",
+  "name": "Italian Game"
+ }
+}
