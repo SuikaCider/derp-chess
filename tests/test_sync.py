@@ -134,22 +134,24 @@ def test_gate() -> None:
          card("White", "e4 e5 Nf3 Nc6 Bc4 Bc5", "c3", 20), card("White", "e4 c5 Nf3 d6", "d4", 10)]
     k = {" ".join(c.path): N.card_key(c) for c in w}
     paths = lambda cs: sorted(" ".join(c.path) for c in cs)     # noqa: E731
-    check("gate: nothing in Anki → only the first wave", paths(N.unlocked(w, {}, 7)) == ["e4 c5", "e4 e5"],
-          paths(N.unlocked(w, {}, 7)))
+    check("gate: nothing in Anki → only the first wave", paths(N.unlocked(w, {}, 7, set())) == ["e4 c5", "e4 e5"],
+          paths(N.unlocked(w, {}, 7, set())))
     iv = {k["e4 e5"]: 6, k["e4 c5"]: 0}
-    check("gate: interval 6 < 7 → still locked", paths(N.unlocked(w, iv, 7)) == ["e4 c5", "e4 e5"])
+    check("gate: interval 6 < 7 → still locked", paths(N.unlocked(w, iv, 7, set(iv))) == ["e4 c5", "e4 e5"])
     iv = {k["e4 e5"]: 7, k["e4 c5"]: 3}
-    got = paths(N.unlocked(w, iv, 7))
+    got = paths(N.unlocked(w, iv, 7, set(iv)))
     check("gate: interval 7 → that card's follow-ups unlock, one level only",
           got == ["e4 c5", "e4 e5", "e4 e5 Nf3 Nc6", "e4 e5 Nf3 d6"], str(got))
     iv = {k["e4 e5"]: 0, k["e4 c5"]: 0, k["e4 e5 Nf3 Nc6"]: 0}
-    check("gate: a card already in Anki stays, even when its parent dropped below the gate",
-          "e4 e5 Nf3 Nc6" in paths(N.unlocked(w, iv, 7)))
+    check("gate: an open card stays open, even when its parent dropped below the gate",
+          "e4 e5 Nf3 Nc6" in paths(N.unlocked(w, iv, 7, set(iv))))
+    check("gate: a card in Anki but still suspended (locked) does not count as open",
+          "e4 e5 Nf3 Nc6" not in paths(N.unlocked(w, iv, 7, set(iv) - {k["e4 e5 Nf3 Nc6"]})))
     b = [card("Black", "e4", "e5", 70, group="first moves"), card("Black", "d4", "Nf6", 20, group="first moves"),
          card("Black", "e4 e5 Nf3", "Nc6", 60), card("Black", "e4 e5 Nf3 Nc6 Bc4", "Bc5", 50)]
     kb = {" ".join(c.path): N.card_key(c) for c in b}
     check("gate: Black's 2...Nc6 card unlocks 3.Bc4 Bc5 at the gate",
-          "e4 e5 Nf3 Nc6 Bc4" in paths(N.unlocked(b, {kb["e4 e5 Nf3"]: 9}, 7)))
+          "e4 e5 Nf3 Nc6 Bc4" in paths(N.unlocked(b, {kb["e4 e5 Nf3"]: 9}, 7, {kb["e4 e5 Nf3"]})))
     check("gate: a follow-up never unlocks from a different answer",
           N.parent(card("White", "e4 e5 Bc4 Nc6", "Nf3"), {tuple(c.path): c for c in w}) is None)
     done = N.lines_done(w, {k["e4 c5"]: 8, k["e4 e5"]: 8, k["e4 c5 Nf3 d6"]: 8}, 7)
@@ -551,9 +553,69 @@ def test_term_sync() -> None:
           and susp["opened"] == 4, str((st, susp)))
 
 
+def run_all(anki, cards, dry_run=False):
+    """What sync.main does for opening cards: every card into Anki, the locked ones suspended."""
+    iv, opened = sync.read_intervals(anki), sync.read_open(anki)
+    w = [c for c in cards if c.side == "White"]
+    b = [c for c in cards if c.side == "Black"]
+    open_cards = {N.card_key(c) for c in N.unlocked(w, iv, 7, opened) + N.unlocked(b, iv, 7, opened)}
+    notes = [N.note(c, "Chess") for c in N.ordered(w, b)]
+    r = sync.Report(out=lambda *_: None)
+    known = sync.note_keys(anki, sync.MODEL)
+    sync.sync_notes(anki, notes, dry_run, r)
+    susp = sync.sync_suspension(anki, notes, open_cards, known, dry_run, r, model=sync.MODEL, label="OPEN")
+    sync.sync_order(anki, notes, dry_run, r)
+    return r, susp
+
+
+def opening_state(a) -> dict[str, str]:
+    out = {}
+    for i, n in a.notes.items():
+        if n["model"] == sync.MODEL:
+            c = a.cards[i + 1]
+            out[n["fields"]["FullLine"]] = "studied" if c["type"] else "suspended" if c["queue"] == -1 else "open"
+    return out
+
+
+def test_all_cards() -> None:
+    """Sami S6: every card goes into Anki now; the gate still decides when each one opens."""
+    cs = [card("White", "e4 e5", "Nf3", 60), card("White", "e4 c5", "Nf3", 30),
+          card("White", "e4 e5 Nf3 Nc6", "Bc4", 30), card("White", "e4 e5 Nf3 Nc6 Bc4 Bc5", "c3", 20),
+          card("Black", "e4", "e5", 70, group="first moves")]
+    a = FakeAnki()
+    r, susp = run_all(a, cs, dry_run=True)
+    check("all cards: dry run writes nothing", a.writes == [] and not r.failures and susp["suspended"] == 2,
+          str((a.writes, susp)))
+    r, susp = run_all(a, cs)
+    st = opening_state(a)
+    check("all cards: every card is in Anki; the first wave open, the rest suspended",
+          not r.failures and st == {"1.e4 e5 2.Nf3": "open", "1.e4 c5 2.Nf3": "open", "1.e4 e5": "open",
+                                    "1.e4 e5 2.Nf3 Nc6 3.Bc4": "suspended", "1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3": "suspended"},
+          str((r.failures, st)))
+    check("all cards: the learning order covers the suspended cards too",
+          strips_in_anki_order(a)[:3] == ["1.e4 e5", "1.e4", "1.e4 c5"], str(strips_in_anki_order(a)))
+    check("read_open: the open Keys only", len(sync.read_open(a)) == 3)
+    a.writes.clear()
+    r, susp = run_all(a, cs)
+    check("all cards: re-run writes nothing", a.writes == [] and not r.failures, str(a.writes))
+    parent = next(i for i, n in a.notes.items() if n["fields"]["FullLine"] == "1.e4 e5 2.Nf3")
+    a.cards[parent + 1].update(type=2, queue=2, interval=7, due=900)
+    r, susp = run_all(a, cs)
+    st = opening_state(a)
+    check("all cards: the parent reaches 7 days → its follow-up opens, the next level waits",
+          not r.failures and st["1.e4 e5 2.Nf3 Nc6 3.Bc4"] == "open"
+          and st["1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3"] == "suspended" and susp["opened"] == 1, str((st, susp)))
+    a.cards[parent + 1]["interval"] = 2                  # a lapse: the parent's interval drops
+    r, susp = run_all(a, cs)
+    check("all cards: an opened card is never suspended again", opening_state(a)["1.e4 e5 2.Nf3 Nc6 3.Bc4"] == "open")
+    b = FakeAnki(drop={"suspend"})
+    r, susp = run_all(b, cs)
+    check("all cards: a lost suspend is reported as a FAIL", any("suspension" in f for f in r.failures), str(r.failures))
+
+
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
-    for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync):
+    for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync, test_all_cards):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

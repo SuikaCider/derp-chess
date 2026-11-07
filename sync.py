@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Sync: build the card tree and put the unlocked cards into Anki (PRD §3).
+"""Sync: build the card tree and put its cards into Anki, the locked ones suspended (PRD §3).
 
     .venv/bin/python sync.py --dry-run    # read-only: what would change in Anki
     .venv/bin/python sync.py              # apply, then read every write back
 
-The unlocked cards (derp_chess/notes.py unlocked()): each side's first wave, every card already in
-Anki, and the follow-ups of a card whose interval has reached gate_days. Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
+Every card in the tree goes into Anki; the locked ones wait suspended until they open (derp_chess/
+notes.py unlocked()): each side's first wave, every card already open, and the follow-ups of a card
+whose interval has reached gate_days. Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
 it writes, each read back afterwards (an open Anki editor can silently undo a write):
   - the "Derp Chess" and "Derp Chess Term" note types and their media (card/install_card.py)
   - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
@@ -219,13 +220,22 @@ def read_intervals(anki) -> dict[str, int]:
     return {i["fields"]["Key"]["value"]: max(0, by_id[i["cards"][0]]["interval"]) for i in infos}
 
 
-def read_reviewed(anki) -> set[str]:
-    """The Keys of the opening notes whose card has been studied at least once (no longer new)."""
-    ids = anki("findNotes", query=f'"note:{MODEL}"') if MODEL in anki("modelNames") else []
+def _card_states(anki, model: str) -> list[tuple[str, dict]]:
+    ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     infos = anki("notesInfo", notes=ids) if ids else []
     cards = anki("cardsInfo", cards=[i["cards"][0] for i in infos]) if infos else []
     by_id = {c["cardId"]: c for c in cards}
-    return {i["fields"]["Key"]["value"] for i in infos if by_id[i["cards"][0]]["type"] != 0}
+    return [(i["fields"]["Key"]["value"], by_id[i["cards"][0]]) for i in infos]
+
+
+def read_reviewed(anki) -> set[str]:
+    """The Keys of the opening notes whose card has been studied at least once (no longer new)."""
+    return {k for k, c in _card_states(anki, MODEL) if c["type"] != 0}
+
+
+def read_open(anki) -> set[str]:
+    """The Keys of the opening notes whose card is open: studied, or never studied and not suspended."""
+    return {k for k, c in _card_states(anki, MODEL) if c["type"] != 0 or c["queue"] != -1}
 
 
 def note_keys(anki, model: str) -> set[str]:
@@ -233,12 +243,13 @@ def note_keys(anki, model: str) -> set[str]:
     return {i["fields"]["Key"]["value"] for i in anki("notesInfo", notes=ids)} if ids else set()
 
 
-def sync_suspension(anki, notes: list[dict], open_keys: set[str], known: set[str], dry_run: bool, r: Report) -> dict:
-    """PRD §7: a term card stays suspended until an opening card that meets its name has been
-    reviewed. A never-studied term card is suspended exactly when its Key is not in `open_keys`; a
-    studied term card is never touched. Every change is read back. `known` = the term Keys in Anki
-    before this sync (an open term not among them is reported as opening)."""
-    ids = anki("findNotes", query=f'"note:{terms_mod.MODEL}"') if terms_mod.MODEL in anki("modelNames") else []
+def sync_suspension(anki, notes: list[dict], open_keys: set[str], known: set[str], dry_run: bool, r: Report,
+                    model: str = terms_mod.MODEL, label: str = "TERM OPEN") -> dict:
+    """Every card is in Anki; a locked one waits suspended (PRD §6 opening cards, §7 term cards). A
+    never-studied card is suspended exactly when its Key is not in `open_keys`; a studied card is never
+    touched. Every change is read back. `known` = the Keys in Anki before this sync (an open card not
+    among them is reported as opening)."""
+    ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     by_key = {i["fields"]["Key"]["value"]: i for i in anki("notesInfo", notes=ids)} if ids else {}
     plan: dict[str, list] = {"suspend": [], "unsuspend": []}
     opened: list[dict] = []
@@ -271,12 +282,14 @@ def sync_suspension(anki, notes: list[dict], open_keys: set[str], known: set[str
             got = anki("areSuspended", cards=[cid for cid, _ in check])
             bad = [cid for (cid, want), g in zip(check, got) if g != want]
             if bad:
-                r.fail(f"term suspension: {len(bad)} card(s) read back in the wrong state")
+                r.fail(f"{label.lower()} suspension: {len(bad)} card(s) read back in the wrong state")
     verb = (lambda a, b: a) if dry_run else (lambda a, b: b)
-    r.out(f"  SUSPEND    term cards open {counts['open']} · suspended {counts['suspended']} · studied {counts['studied']}"
-          f" · {verb('to open', 'opened')} {len(opened)} · {verb('to suspend', 'suspended')} {len(plan['suspend'])}")
+    r.out(f"  {label:<10} new cards open {counts['open']} · suspended (locked) {counts['suspended']} · studied "
+          f"{counts['studied']} · {verb('to open', 'opened')} {len(opened)} · {verb('to suspend', 'suspended')} "
+          f"{len(plan['suspend'])}")
     for n in opened:
-        r.out(f"    opens    {n['fields']['Name']:<52} {n['fields']['Strip']}")
+        name = n["fields"].get("Name")
+        r.out(f"    opens    {name:<52} {n['fields']['Strip']}" if name else f"    opens    {label_of(n)}")
     return dict(counts, opened=len(opened), suspended_now=len(plan["suspend"]))
 
 
@@ -333,7 +346,7 @@ def main() -> int:
             print(f"  STOP {stop}")
             print("\nNext: in Anki, press Sync and fix what it reports, then re-run: .venv/bin/python sync.py")
             return 1
-    intervals = read_intervals(anki)
+    intervals, opened = read_intervals(anki), read_open(anki)
 
     own = {"White": {}, "Black": {}}
     if user:
@@ -353,22 +366,23 @@ def main() -> int:
         black, _ = build("Black", s, cut, explorer, engine, own=own["Black"])
     finally:
         engine.close()
-    uw, ub = notes_mod.unlocked(white, intervals, gate), notes_mod.unlocked(black, intervals, gate)
-    wave = notes_mod.ordered(uw, ub)
+    uw, ub = notes_mod.unlocked(white, intervals, gate, opened), notes_mod.unlocked(black, intervals, gate, opened)
+    open_cards = {notes_mod.card_key(c) for c in uw + ub}
+    wave = notes_mod.ordered(white, black)        # every card goes into Anki; the locked ones wait suspended
     notes = [notes_mod.note(card, parent) for card in wave]
     owned = sum(1 for cd in white + black if cd.extra.get("own_game"))
     print(f"  TREE       White {len(white)} · Black {len(black)} cards ({owned} from your own games) · lichess "
           f"requests {explorer.fetched} · Stockfish searches {engine.searched} (rest saved) · {time.time() - t0:.0f}s")
-    fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] not in intervals]
-    print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} (in Anki {len(intervals)}) · new to add {len(fresh)}"
-          f" · gate: a card's interval >= {gate} days")
+    fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] in open_cards - opened]
+    print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} of {len(wave)} cards (in Anki {len(intervals)}, open "
+          f"{len(opened)}) · opening now {len(fresh)} · gate: a card's interval >= {gate} days")
     for card, n in fresh:
         print(f"    {card.side[0]}  {n['fields']['Strip']:<20} → {n['fields']['AnswerSAN']:<8} {card.how:<9} "
               f"{card.reach:5.1f}%  {card.line}{'  (own game)' if card.extra.get('own_game') else ''}")
     done = notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate)
     for card in done:
         print(f"  LINE DONE  {card.side} {notes_mod.numbered(card.path + [card.answer])}: no more replies qualify")
-    # terminology (PRD §7): a card per opening name the cards in Anki meet; open once one is reviewed
+    # terminology (PRD §7): a card per opening name the cards meet; open once one is reviewed
     term_list, unknown = terms_mod.met(wave, terms_mod.load())
     reviewed = read_reviewed(anki)
     term_notes = [terms_mod.note(t, parent) for t in term_list]
@@ -381,7 +395,9 @@ def main() -> int:
         return 1
     r = Report()
     sync_decks(anki, parent, limits, args.dry_run, r)
+    known_cards = note_keys(anki, MODEL)
     counts = sync_notes(anki, notes, args.dry_run, r)
+    osusp = sync_suspension(anki, notes, open_cards, known_cards, args.dry_run, r, model=MODEL, label="OPEN")
     order = sync_order(anki, notes, args.dry_run, r)
     known = note_keys(anki, terms_mod.MODEL)
     tcounts = sync_notes(anki, term_notes, args.dry_run, r, model=terms_mod.MODEL, label="TERMS")
@@ -397,16 +413,18 @@ def main() -> int:
         print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
         return 1
     if args.dry_run:
-        print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} · new cards re-positioned {order['moved']}"
+        print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} ({osusp['opened']} to open, "
+              f"{osusp['suspended']} waiting suspended) · new cards re-positioned {order['moved']}"
               f" · term cards +{tcounts['added']} ~{tcounts['updated']}, {susp['opened']} to open · decks and presets: lines above")
         print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
         if done:
             print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
                   " or pick a new opening")
     else:
-        print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} and ::Black · "
-              f"{order['new']} new cards in learning order · {len(term_notes)} term cards ({susp['open']} open, "
-              f"{susp['opened']} opened now) · all writes read back")
+        print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} and ::Black "
+              f"({osusp['opened']} opened now, {osusp['suspended']} waiting suspended) · {order['new']} new cards in "
+              f"learning order · {len(term_notes)} term cards ({susp['open']} open, {susp['opened']} opened now) · "
+              f"all writes read back")
         if done:
             print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
                   " or pick a new opening")

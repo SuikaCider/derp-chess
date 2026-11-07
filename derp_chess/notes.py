@@ -107,16 +107,18 @@ def parent(card: Card, by_path: dict[tuple, Card]) -> Card | None:
     return p if p is not None and p.answer == card.path[-2] else None
 
 
-def unlocked(cards: list[Card], intervals: dict[str, int], gate_days: int) -> list[Card]:
-    """The cards sync puts in Anki (PRD §6): the first wave, every card already in Anki (sync never
-    removes one), and each card whose parent card is in Anki with an interval of at least `gate_days`.
-    `intervals` = {note Key: interval in days} for the notes in Anki."""
+def unlocked(cards: list[Card], intervals: dict[str, int], gate_days: int, opened: set[str]) -> list[Card]:
+    """The cards open for study (PRD §6); sync puts every card in Anki and suspends the rest. Open:
+    the first wave, every card already open in Anki (an open card is never locked again), and each card
+    whose parent card has an interval of at least `gate_days`. `intervals` = {note Key: interval in
+    days} for the notes in Anki; `opened` = the Keys of the cards in Anki that are studied or not
+    suspended."""
     by_path = {tuple(c.path): c for c in cards}
     first = {id(c) for c in first_wave(cards)}
     out: list[Card] = []
     for c in sorted(cards, key=lambda c: len(c.path)):
         p = parent(c, by_path)
-        if id(c) in first or card_key(c) in intervals or \
+        if id(c) in first or card_key(c) in opened or \
                 (p is not None and intervals.get(card_key(p), 0) >= gate_days):
             out.append(c)
     return out

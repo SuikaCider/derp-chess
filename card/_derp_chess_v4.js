@@ -474,29 +474,32 @@
 
   // ---------------------------------------------------------------- a term card: the name's moves
 
-  // The strip "1.e4 e5 2.Nf3" → one span per half-move, so the move on the board can be lit.
-  function splitStrip(stripEl) {
-    var tokens = parseMoves(stripEl.textContent);
+  // The move bubbles: one per half-move. Empty ones show only the move number ("1.", blank for Black's
+  // reply); a played one shows its move. The front gets empty bubbles from the Line field alone (it
+  // has no move names), so it says how many moves the name takes without giving them away.
+  function buildBubbles(stripEl, count, sans) {
     stripEl.innerHTML = '';
-    return tokens.map(function (t, i) {
-      var s = document.createElement('span');
-      s.className = 'dc-ply';
-      s.textContent = t;
-      stripEl.appendChild(s);
-      if (i < tokens.length - 1) stripEl.appendChild(document.createTextNode(' '));
-      return s;
-    });
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var b = document.createElement('span');
+      b.className = 'dc-ply';
+      b.setAttribute('data-empty', i % 2 === 0 ? (i / 2 + 1) + '.' : '\u00a0');
+      b.setAttribute('data-move', sans[i] || '');
+      stripEl.appendChild(b);
+      out.push(b);
+    }
+    return out;
   }
 
-  // Front: just the name (no board). Back: the board plays the name's moves from the start, one at a
-  // time, and stops on the position the name stands for; ◀ ▶ step through it, Replay starts over.
+  // Front: the name, the starting position (dimmed) and empty bubbles. Back: the same layout; the
+  // board plays the name's moves from the start and the bubbles fill in, stopping on the position the
+  // name stands for; ◀ ▶ step through it, Replay starts over.
   function mountTerm(el) {
-    if (el.getAttribute('data-face') !== 'back') return;
+    var back = el.getAttribute('data-face') === 'back';
     var moves = parseMoves(field(el, 'Line'));
-    var flipped = field(el, 'Side') === 'b';
-    var board = buildBoard(el.querySelector('.dc-board'), flipped);
+    var board = buildBoard(el.querySelector('.dc-board'), field(el, 'Side') === 'b');
     var stripEl = el.querySelector('.dc-term-strip');
-    var plies = stripEl ? splitStrip(stripEl) : [];
+    var bubbles = stripEl ? buildBubbles(stripEl, moves.length, back ? parseMoves(field(el, 'Strip')) : []) : [];
     var at = 0;
 
     function show(n, animate) {
@@ -504,11 +507,16 @@
       var last = at ? moves[at - 1] : null;
       markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
       drawPieces(board, playMoves(moves.slice(0, at)), animate);
-      plies.forEach(function (p, i) {
-        p.classList.toggle('dc-ply-done', i < at);
-        p.classList.toggle('dc-ply-now', i === at - 1);
+      bubbles.forEach(function (b, i) {
+        var done = i < at;
+        b.textContent = done ? b.getAttribute('data-move') : b.getAttribute('data-empty');
+        b.classList.toggle('dc-ply-done', done);
+        b.classList.toggle('dc-ply-now', i === at - 1);
       });
     }
+
+    show(0, false);
+    if (!back) return;
 
     function stop() { clearTimers(); token++; }
 

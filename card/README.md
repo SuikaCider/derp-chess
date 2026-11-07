@@ -1,8 +1,9 @@
 # The Anki card
 
 Two note types share one script and stylesheet. "Derp Chess Term" (the opening-name cards,
-`term_front.html` / `term_back.html`): the front shows a name, the back plays its moves, with ◀ ▶ to
-step through and Replay. The rest of this page is about the opening card.
+`term_front.html` / `term_back.html`): the front shows a name, the starting position dimmed and one
+empty bubble per move; the back plays the moves and fills the bubbles in, with ◀ ▶ to step through and
+Replay. The rest of this page is about the opening card.
 
 The "Derp Chess" note type: tap a piece, then a square. The card knows no chess rules; it judges a
 move only by the position it produces (the card's answer → ✓; a known mistake → the punishment plays

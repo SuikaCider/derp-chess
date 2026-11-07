@@ -35,7 +35,8 @@ With Anki open (and AnkiConnect installed), from this folder:
 .venv/bin/python sync.py              # apply; every write is read back
 ```
 
-Sync builds the card tree and adds the cards you have unlocked. You start with, as White, your answers
+Sync builds the card tree and puts every card into Anki; the ones you have not unlocked yet wait
+suspended (hidden from study) and open at a later sync. You start with, as White, your answers
 to Black's five most common replies to 1.e4; as Black, your answers to White's five most common first
 moves, then to White's common second moves after 1.e4 e5. A card's follow-ups (the opponent's replies
 to your answer) unlock once Anki has grown that card's interval to 7 days (`gate_days`), so run sync
@@ -51,8 +52,9 @@ taking turns. Cards you have studied keep their place.
 **Opening names.** Every opening name your cards pass through ("Italian Game", "Italian Game: Giuoco
 Piano") gets a card of its own in `0 Terminology`: the front asks for the name's moves, the back plays
 them on the board. Names come from lichess's open list (`derp_chess/openings/`). A name's card waits
-(suspended) until you have reviewed an opening card that meets it, then comes at the next sync,
-broader names first.
+(suspended) until you have reviewed an opening card that meets it, then opens at the next sync,
+broader names first. The front shows the name and one empty bubble per move; the back plays the
+moves on the board and fills the bubbles in.
 
 **Where the cards go.** Under the parent deck in your settings (`[anki] parent_deck`):
 
