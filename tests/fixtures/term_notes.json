@@ -1,0 +1,66 @@
+{
+ "deck": "Chess::0 Terminology",
+ "note": "real term notes from derp_chess/terms.py, for card_harness.py",
+ "notes": [
+  {
+   "fields": {
+    "Key": "term e2e4",
+    "Name": "King's Pawn Game",
+    "Family": "King's Pawn Game",
+    "Variation": "",
+    "Side": "w",
+    "Line": "e2e4",
+    "Strip": "1.e4"
+   },
+   "tags": [
+    "opening::King's_Pawn_Game",
+    "term"
+   ]
+  },
+  {
+   "fields": {
+    "Key": "term e2e4 e7e5 g1f3 b8c6 f1c4 f8c5",
+    "Name": "Italian Game: Giuoco Piano",
+    "Family": "Italian Game",
+    "Variation": "Giuoco Piano",
+    "Side": "w",
+    "Line": "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5",
+    "Strip": "1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5"
+   },
+   "tags": [
+    "opening::Italian_Game::Giuoco_Piano",
+    "term"
+   ]
+  },
+  {
+   "fields": {
+    "Key": "term e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d4",
+    "Name": "Italian Game: Classical Variation, Center Attack",
+    "Family": "Italian Game",
+    "Variation": "Classical Variation, Center Attack",
+    "Side": "w",
+    "Line": "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d4",
+    "Strip": "1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3 Nf6 5.d4"
+   },
+   "tags": [
+    "opening::Italian_Game::Classical_Variation::Center_Attack",
+    "term"
+   ]
+  },
+  {
+   "fields": {
+    "Key": "term e2e4 c7c5 g1f3 b8c6",
+    "Name": "Sicilian Defense: Old Sicilian",
+    "Family": "Sicilian Defense",
+    "Variation": "Old Sicilian",
+    "Side": "b",
+    "Line": "e2e4 c7c5 g1f3 b8c6",
+    "Strip": "1.e4 c5 2.Nf3 Nc6"
+   },
+   "tags": [
+    "opening::Sicilian_Defense::Old_Sicilian",
+    "term"
+   ]
+  }
+ ]
+}

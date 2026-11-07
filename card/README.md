@@ -1,12 +1,17 @@
 # The Anki card
 
+Two note types share one script and stylesheet. "Derp Chess Term" (the opening-name cards,
+`term_front.html` / `term_back.html`): the front shows a name, the back plays its moves, with ◀ ▶ to
+step through and Replay. The rest of this page is about the opening card.
+
 The "Derp Chess" note type: tap a piece, then a square. The card knows no chess rules; it judges a
 move only by the position it produces (the card's answer → ✓; a known mistake → the punishment plays
 out on the board; anything else → "Not this card's move").
 
 | File | What it is |
 |---|---|
-| `front.html`, `back.html`, `style.css` | The note type's templates and styling |
+| `front.html`, `back.html`, `style.css` | The note type's templates and styling (the stylesheet serves both note types) |
+| `term_front.html`, `term_back.html` | The "Derp Chess Term" templates (fields: `derp_chess/terms.py` FIELDS) |
 | `_derp_chess_vN.js` | The board script, stored in Anki's media folder (the `_` keeps it safe from Check Media) |
 | `pieces/cburnett/` | Piece images by Colin M.L. Burnett, GPL-2.0-or-later (via lichess) |
 | `prototype_notes.json` | Two hand-made cards for trying the note type (`sync.py` writes the real cards) |

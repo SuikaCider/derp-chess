@@ -3,7 +3,8 @@
 
     python3 tests/card_harness.py OUT_DIR
 
-Writes, per prototype note, `<w|b>-front.html` and `<w|b>-back.html` into OUT_DIR, plus the card script
+Writes, per prototype note, `<w|b>-front.html` and `<w|b>-back.html` into OUT_DIR (and per term note in
+tests/fixtures/term_notes.json, `term<N>-front.html` / `term<N>-back.html`), plus the card script
 and piece images under their Anki media names. The page imitates Anki's reviewer: the card is 390 px
 wide (an iPhone), the body has Anki's `card nightMode` classes, and a hostile button style (rounded,
 padded, grey) stands in for Anki's own CSS, so a card style that loses to Anki shows up here.
@@ -45,7 +46,7 @@ setTimeout(()=>acts.forEach((a,i)=>setTimeout(()=>{
 
 def render(template: str, fields: dict, deck: str, tags: list[str]) -> str:
     f = dict(fields, Deck=deck, Tags=" ".join(tags))
-    if not isinstance(f["Punishments"], str):
+    if "Punishments" in f and not isinstance(f["Punishments"], str):
         f["Punishments"] = json.dumps(f["Punishments"], ensure_ascii=False)
     template = re.sub(r"\{\{#(\w+)\}\}(.*?)\{\{/\1\}\}",
                       lambda m: m.group(2) if f.get(m.group(1)) else "", template, flags=re.S)
@@ -73,6 +74,15 @@ def main() -> int:
                     f'<body class="card nightMode" style="width:390px">{body}{DRIVER}</body></html>')
             (out / f"{side}-{face}.html").write_text(page, encoding="utf-8")
             print(f"  💾 {out / f'{side}-{face}.html'}")
+    terms = json.loads((Path(__file__).resolve().parent / "fixtures" / "term_notes.json").read_text(encoding="utf-8"))
+    for i, note in enumerate(terms["notes"], 1):
+        for face in ("front", "back"):
+            body = render((CARD / f"term_{face}.html").read_text(encoding="utf-8"), note["fields"], terms["deck"], note["tags"])
+            page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+                    f"<style>{HOSTILE}</style><style>{css}</style></head>"
+                    f'<body class="card nightMode" style="width:390px">{body}{DRIVER}</body></html>')
+            (out / f"term{i}-{face}.html").write_text(page, encoding="utf-8")
+            print(f"  💾 {out / f'term{i}-{face}.html'}  ({note['fields']['Name']})")
     return 0
 
 

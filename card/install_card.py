@@ -7,7 +7,8 @@
 What it writes (all read back afterwards, since an open Anki editor can silently undo a write):
   - media: the card script and the piece images, `_`-prefixed so Anki's Check Media keeps them
     (an older card script, _derp_chess_v<N>.js, is removed)
-  - the note type "Derp Chess": created, or its templates and styling updated in place
+  - the note types "Derp Chess" and "Derp Chess Term" (terminology cards): created, or their
+    templates and styling updated in place
   - the notes in --notes (default: card/prototype_notes.json), matched by their Key field:
     a re-run updates a note, never duplicates it
 
@@ -25,11 +26,14 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 3
+MODEL_VERSION = 4
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
           "Opening", "FullLine", "Reached", "Punishments"]
 SCRIPT = f"_derp_chess_v{MODEL_VERSION}.js"
+TERM_MODEL = "Derp Chess Term"     # terminology cards (sync.py); same media and styling
+TERM_FIELDS = ["Key", "Name", "Family", "Variation", "Side", "Line", "Strip"]
+MODELS = [(MODEL, FIELDS, "front.html", "back.html"), (TERM_MODEL, TERM_FIELDS, "term_front.html", "term_back.html")]
 PIECE_SET = "cburnett"
 DEFAULT_URL = os.environ.get("DERP_CHESS_ANKICONNECT", "http://127.0.0.1:8765")
 
@@ -109,10 +113,8 @@ def main() -> int:
 
 
 def install_note_type(anki: Anki, dry_run: bool) -> str | None:
-    """Media + the note type, each write read back (failures go to `failures`). Returns the note
-    type's action (create / update / current), or None on a STOP."""
-    front = (CARD_DIR / "front.html").read_text(encoding="utf-8")
-    back = (CARD_DIR / "back.html").read_text(encoding="utf-8")
+    """Media + both note types, each write read back (failures go to `failures`). Returns the
+    "Derp Chess" note type's action (create / update / current), or None on a STOP."""
     css = (CARD_DIR / "style.css").read_text(encoding="utf-8")
     media = media_files()
     media_bytes = sum(len(b) for _, b in media)
@@ -143,39 +145,46 @@ def install_note_type(anki: Anki, dry_run: bool) -> str | None:
           f"{len(media) - len(to_upload)} already current · "
           f"{len(stale)} old script(s) {'to remove' if dry_run else 'removed'}")
 
-    # ---- note type
-    exists = MODEL in anki("modelNames")
+    actions = [install_model(anki, name, fields, front, back, css, dry_run) for name, fields, front, back in MODELS]
+    return None if None in actions else actions[0]
+
+
+def install_model(anki: Anki, model: str, fields: list[str], front_file: str, back_file: str, css: str,
+                  dry_run: bool) -> str | None:
+    front = (CARD_DIR / front_file).read_text(encoding="utf-8")
+    back = (CARD_DIR / back_file).read_text(encoding="utf-8")
+    exists = model in anki("modelNames")
     if exists:
-        have = anki("modelFieldNames", modelName=MODEL)
-        if have != FIELDS:
-            print(f"  STOP note type \"{MODEL}\" has fields {have}; this version expects {FIELDS}")
+        have = anki("modelFieldNames", modelName=model)
+        if have != fields:
+            print(f"  STOP note type \"{model}\" has fields {have}; this version expects {fields}")
             print("\nNext: rename or migrate the old note type in Anki, then re-run")
             return None
-        tpl = anki("modelTemplates", modelName=MODEL).get(TEMPLATE, {})
+        tpl = anki("modelTemplates", modelName=model).get(TEMPLATE, {})
         same_tpl = tpl.get("Front") == front and tpl.get("Back") == back
-        same_css = anki("modelStyling", modelName=MODEL).get("css") == css
+        same_css = anki("modelStyling", modelName=model).get("css") == css
         action = "current" if same_tpl and same_css else "update"
     else:
         same_tpl = same_css = False
         action = "create"
     if not dry_run:
         if action == "create":
-            anki("createModel", modelName=MODEL, inOrderFields=FIELDS, css=css, isCloze=False,
+            anki("createModel", modelName=model, inOrderFields=fields, css=css, isCloze=False,
                  cardTemplates=[{"Name": TEMPLATE, "Front": front, "Back": back}])
         elif action == "update":
             if not same_tpl:
-                anki("updateModelTemplates", model={"name": MODEL, "templates": {TEMPLATE: {"Front": front, "Back": back}}})
+                anki("updateModelTemplates", model={"name": model, "templates": {TEMPLATE: {"Front": front, "Back": back}}})
             if not same_css:
-                anki("updateModelStyling", model={"name": MODEL, "css": css})
-        tpl = anki("modelTemplates", modelName=MODEL).get(TEMPLATE, {})
+                anki("updateModelStyling", model={"name": model, "css": css})
+        tpl = anki("modelTemplates", modelName=model).get(TEMPLATE, {})
         if tpl.get("Front") != front or tpl.get("Back") != back:
-            fail("note type templates: read back differs from front.html / back.html")
-        if anki("modelStyling", modelName=MODEL).get("css") != css:
-            fail("note type styling: read back differs from style.css")
-        if anki("modelFieldNames", modelName=MODEL) != FIELDS:
-            fail("note type fields: read back differs from FIELDS")
-    print(f"  NOTE TYPE  {action if dry_run else action + ('d' if action.endswith('e') else '')}"
-          f" · {len(FIELDS)} fields · 1 template")
+            fail(f"note type {model} templates: read back differs from {front_file} / {back_file}")
+        if anki("modelStyling", modelName=model).get("css") != css:
+            fail(f"note type {model} styling: read back differs from style.css")
+        if anki("modelFieldNames", modelName=model) != fields:
+            fail(f"note type {model} fields: read back differs from {fields}")
+    print(f"  NOTE TYPE  {model:<16} {action if dry_run else action + ('d' if action.endswith('e') else '')}"
+          f" · {len(fields)} fields · 1 template")
     return action
 
 

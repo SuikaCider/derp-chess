@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 3.
+ * Derp Chess card script, note type version 4.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 3;
+  var VERSION = 4;
   var FILES = 'abcdefgh';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
   var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
@@ -472,6 +472,73 @@
     }
   }
 
+  // ---------------------------------------------------------------- a term card: the name's moves
+
+  // The strip "1.e4 e5 2.Nf3" → one span per half-move, so the move on the board can be lit.
+  function splitStrip(stripEl) {
+    var tokens = parseMoves(stripEl.textContent);
+    stripEl.innerHTML = '';
+    return tokens.map(function (t, i) {
+      var s = document.createElement('span');
+      s.className = 'dc-ply';
+      s.textContent = t;
+      stripEl.appendChild(s);
+      if (i < tokens.length - 1) stripEl.appendChild(document.createTextNode(' '));
+      return s;
+    });
+  }
+
+  // Front: just the name (no board). Back: the board plays the name's moves from the start, one at a
+  // time, and stops on the position the name stands for; ◀ ▶ step through it, Replay starts over.
+  function mountTerm(el) {
+    if (el.getAttribute('data-face') !== 'back') return;
+    var moves = parseMoves(field(el, 'Line'));
+    var flipped = field(el, 'Side') === 'b';
+    var board = buildBoard(el.querySelector('.dc-board'), flipped);
+    var stripEl = el.querySelector('.dc-term-strip');
+    var plies = stripEl ? splitStrip(stripEl) : [];
+    var at = 0;
+
+    function show(n, animate) {
+      at = Math.max(0, Math.min(moves.length, n));
+      var last = at ? moves[at - 1] : null;
+      markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
+      drawPieces(board, playMoves(moves.slice(0, at)), animate);
+      plies.forEach(function (p, i) {
+        p.classList.toggle('dc-ply-done', i < at);
+        p.classList.toggle('dc-ply-now', i === at - 1);
+      });
+    }
+
+    function stop() { clearTimers(); token++; }
+
+    function play() {
+      stop();
+      show(0, false);
+      moves.forEach(function (mv, i) {
+        later(400 + STEP_MS * i, function () { show(i + 1, true); });
+      });
+    }
+
+    var acts = {
+      prev: function () { stop(); show(at - 1, true); },
+      next: function () { stop(); show(at + 1, true); },
+      replay: play
+    };
+    var buttons = el.querySelectorAll('[data-act]');
+    for (var i = 0; i < buttons.length; i++) {
+      (function (b) {
+        b.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var fn = acts[b.getAttribute('data-act')];
+          if (fn) fn();
+        });
+      })(buttons[i]);
+    }
+    play();
+  }
+
   // ---------------------------------------------------------------- entry point
 
   function mount(el) {
@@ -479,6 +546,7 @@
     clearTimers();
     token++;
     setFeel('');            // the page body outlives the card on desktop Anki
+    if (el.getAttribute('data-kind') === 'term') { mountTerm(el); return; }
     var deck = el.querySelector('.dc-deck');
     if (deck) deck.textContent = deck.textContent.replace(/::/g, ' › ');
     var card = readCard(el);

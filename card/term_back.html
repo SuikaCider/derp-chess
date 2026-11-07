@@ -1,0 +1,31 @@
+<div id="dc" class="dc dc-term" data-face="back" data-kind="term">
+  <div class="dc-deck dc-deck-term">Terminology</div>
+  <div class="dc-term-name">
+    {{#Family}}<div class="dc-term-family">{{Family}}</div>{{/Family}}
+    {{#Variation}}<div class="dc-term-variation">{{Variation}}</div>{{/Variation}}
+  </div>
+  <div class="dc-term-strip" aria-label="Moves">{{Strip}}</div>
+  <div class="dc-board" aria-label="Chess board"></div>
+  <div class="dc-buttons">
+    <button type="button" data-act="prev" aria-label="Back one move">◀</button>
+    <button type="button" data-act="replay">Replay</button>
+    <button type="button" data-act="next" aria-label="Forward one move">▶</button>
+  </div>
+  <div class="dc-data" hidden>
+    <div data-f="Key">{{Key}}</div>
+    <div data-f="Side">{{Side}}</div>
+    <div data-f="Line">{{Line}}</div>
+  </div>
+</div>
+<script>
+(function () {
+  var el = document.getElementById('dc');
+  function go() { window.DerpChess.mount(el); }
+  if (window.DerpChess && window.DerpChess.version === 4) { go(); return; }
+  var s = document.createElement('script');
+  s.src = '_derp_chess_v4.js';
+  s.onload = go;
+  s.onerror = function () { el.querySelector('.dc-term-strip').textContent = 'Card script missing: _derp_chess_v4.js (re-run sync.py).'; };
+  document.head.appendChild(s);
+})();
+</script>

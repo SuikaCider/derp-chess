@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for the card → note mapping (derp_chess/notes.py) and sync's Anki writes (sync.py).
+"""Tests for the card → note mapping (derp_chess/notes.py), the term cards (derp_chess/terms.py) and
+sync's Anki writes (sync.py).
 
     .venv/bin/python tests/test_sync.py
 
@@ -19,6 +20,7 @@ import chess  # noqa: E402
 
 import sync  # noqa: E402
 from derp_chess import notes as N  # noqa: E402
+from derp_chess import terms as T  # noqa: E402
 from derp_chess.explorer import key  # noqa: E402
 from derp_chess.tree import Card  # noqa: E402
 
@@ -175,7 +177,7 @@ class FakeAnki:
 
     def __call__(self, action, **p):
         if action in ("createDeck", "cloneDeckConfigId", "setDeckConfigId", "saveDeckConfig", "addNote",
-                      "updateNote", "changeDeck", "setSpecificValueOfCard"):
+                      "updateNote", "changeDeck", "setSpecificValueOfCard", "suspend", "unsuspend"):
             self.writes.append(action)
             if action in self.drop:
                 return 1 if action in ("createDeck", "addNote", "cloneDeckConfigId") else None
@@ -208,10 +210,11 @@ class FakeAnki:
         return True
 
     def a_modelNames(self):
-        return [sync.MODEL]
+        return [sync.MODEL, T.MODEL]
 
     def a_findNotes(self, query):
-        return sorted(self.notes)
+        model = query.strip('"').removeprefix("note:")
+        return sorted(i for i, n in self.notes.items() if n["model"] == model)
 
     def a_notesInfo(self, notes):
         return [{"noteId": i, "fields": {k: {"value": v} for k, v in self.notes[i]["fields"].items()},
@@ -223,14 +226,27 @@ class FakeAnki:
     def a_addNote(self, note):
         nid = self.next_id
         self.next_id += 10
-        self.notes[nid] = {"fields": dict(note["fields"]), "tags": list(note["tags"])}
-        self.cards[nid + 1] = {"deckName": note["deckName"], "type": 0, "interval": 0,
+        self.notes[nid] = {"fields": dict(note["fields"]), "tags": list(note["tags"]), "model": note["modelName"]}
+        self.cards[nid + 1] = {"deckName": note["deckName"], "type": 0, "queue": 0, "interval": 0,
                                "due": -self.next_pos if self.reverse_due else self.next_pos}
         self.next_pos += 1
         return nid
 
     def a_updateNote(self, note):
-        self.notes[note["id"]] = {"fields": dict(note["fields"]), "tags": list(note["tags"])}
+        self.notes[note["id"]].update(fields=dict(note["fields"]), tags=list(note["tags"]))
+
+    def a_suspend(self, cards):
+        for c in cards:
+            self.cards[c]["queue"] = -1
+        return True
+
+    def a_unsuspend(self, cards):
+        for c in cards:
+            self.cards[c]["queue"] = self.cards[c]["type"]
+        return True
+
+    def a_areSuspended(self, cards):
+        return [self.cards[c]["queue"] == -1 for c in cards]
 
     def a_changeDeck(self, cards, deck):
         for c in cards:
@@ -266,7 +282,7 @@ def run(anki, notes, dry_run=False) -> sync.Report:
 
 def strips_in_anki_order(a) -> list[str]:
     """Anki's new-card queue: never-studied cards by ascending position."""
-    new = [i for i in a.notes if a.cards[i + 1]["type"] == 0]
+    new = [i for i in a.notes if a.cards[i + 1]["type"] == 0 and a.notes[i]["model"] == sync.MODEL]
     return [a.notes[i]["fields"]["Strip"] for i in sorted(new, key=lambda i: a.cards[i + 1]["due"])]
 
 
@@ -374,9 +390,170 @@ def test_anki() -> None:
     check("any other AnkiWeb failure stops the sync", bool(sync.pull_ankiweb(d, out=lambda *_: None)))
 
 
+# ---------------------------------------------------------------------------- terminology (PRD §7)
+NAMES = T.load()
+
+
+def test_terms() -> None:
+    check("list: a name listed twice keeps its shortest sequence (French Defense = 1.e4 e6)",
+          NAMES.shortest["French Defense"] == ("e4", "e6"), str(NAMES.shortest.get("French Defense")))
+    check("list: the longer listing still carries the name",
+          "French Defense" in NAMES.by_seq.get(("e4", "e6", "d4", "d5"), []))
+    italian = card("White", "e4 e5 Nf3 Nc6", "Bc4", 40, "Italian Game")
+    got = T.names_met(italian, NAMES)
+    check("a card meets every name along its moves, its own answer included",
+          {"King's Pawn Game", "King's Knight Opening", "King's Knight Opening: Normal Variation", "Italian Game"} <= got,
+          str(sorted(got)))
+    check("a card does not meet a name further down the line",
+          "Italian Game: Giuoco Piano" not in got)
+    by_pos = card("Black", "e4 e5 Bc4 Nf6 Nc3", "Bc5", 5, "Vienna Game: Stanley Variation")   # a real tree card
+    check("a card meets its own name even when lichess named the position, not the move order",
+          "Vienna Game: Stanley Variation" in T.names_met(by_pos, NAMES)
+          and ("e4", "e5", "Bc4", "Nf6", "Nc3") != NAMES.shortest["Vienna Game: Stanley Variation"][:5])
+    giuoco = card("White", "e4 e5 Nf3 Nc6 Bc4 Bc5", "c3", 20, "Italian Game: Giuoco Piano")
+    black = card("Black", "e4 e5 Nf3", "Nc6", 60, "King's Knight Opening: Normal Variation")
+    odd = card("White", "e4 c5", "Nf3", 8, "Sicilian Defense: Not A Real Name")
+    terms, unknown = T.met([giuoco, italian, black, odd], NAMES)
+    names = [t.names[0] for t in terms]
+    check("broader names first: King's Pawn Game … Italian Game before Italian Game: Giuoco Piano",
+          names.index("King's Pawn Game") == 0
+          and names.index("Italian Game") < names.index("Italian Game: Giuoco Piano"), str(names))
+    check("a card's own name missing from the list is reported, never given a card",
+          unknown == ["Sicilian Defense: Not A Real Name"] and "Sicilian Defense: Not A Real Name" not in names,
+          str(unknown))
+    t = {x.names[0]: x for x in terms}
+    check("a term knows every card that meets it",
+          t["Italian Game"].keys == {N.card_key(giuoco), N.card_key(italian)}
+          and t["King's Pawn Game"].keys == {N.card_key(c) for c in (giuoco, italian, black, odd)})
+    check("a term opens when one of its cards is reviewed, not before",
+          not T.unlocked(t["Italian Game"], {N.card_key(black)})
+          and T.unlocked(t["Italian Game"], {N.card_key(giuoco)}))
+    f = T.note(t["Italian Game: Giuoco Piano"], "Chess")
+    check("term note: fields", f["fields"] == {
+        "Key": "term e2e4 e7e5 g1f3 b8c6 f1c4 f8c5", "Name": "Italian Game: Giuoco Piano", "Family": "Italian Game",
+        "Variation": "Giuoco Piano", "Side": "w", "Line": "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5",
+        "Strip": "1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5"}, str(f["fields"]))
+    check("term note: deck 0 Terminology under the parent, tags term + opening",
+          f["deck"] == "Chess::0 Terminology" and f["tags"] == ["opening::Italian_Game::Giuoco_Piano", "term"],
+          str((f["deck"], f["tags"])))
+    check("term note: every field named in FIELDS", set(f["fields"]) == set(T.FIELDS))
+    only_b, _ = T.met([card("Black", "d4", "Nf6", 20, "Indian Defense", "first moves")], NAMES)
+    nb = T.note(only_b[-1], "")["fields"]
+    check("term note: a name only Black's cards meet shows Black's side",
+          (nb["Name"], nb["Side"]) == ("Indian Defense", "b"), str(nb))
+    nw = T.note(t["King's Knight Opening: Normal Variation"], "")["fields"]
+    check("term note: a name both sides meet shows White's side; split at ':'",
+          nw["Side"] == "w" and (nw["Family"], nw["Variation"]) == ("King's Knight Opening", "Normal Variation"), str(nw))
+    check("term note: a name without ':' is all Family",
+          (T.note(t["King's Pawn Game"], "")["fields"]["Family"], T.note(t["King's Pawn Game"], "")["fields"]["Variation"])
+          == ("King's Pawn Game", ""))
+    twin = T.Names({"A": ("e4",), "B": ("e4",), "C": ("e4", "e5")}, {("e4",): ["A", "B"], ("e4", "e5"): ["C"]})
+    tw, _ = T.met([card("Black", "e4", "e5", 50, group="first moves")], twin)
+    check("names with the same shortest sequence share one card",
+          [x.names for x in tw] == [["A", "B"], ["C"]], str([x.names for x in tw]))
+    check("a shared card names both", T.note(tw[0], "")["fields"]["Name"] == "A / B")
+    check(f"every name in the list replays legally from the start ({len(NAMES.shortest)} names)",
+          lambda: all(T.uci(seq) for seq in NAMES.shortest.values()))
+
+
+def term_wave() -> tuple[list[Card], list[dict]]:
+    cs = [card("White", "e4 e5 Nf3 Nc6", "Bc4", 40, "Italian Game"), card("White", "e4 c5", "Nf3", 8, "Sicilian Defense")]
+    return cs, [N.note(c, "Chess") for c in cs]
+
+
+def run_terms(anki, cards, dry_run=False):
+    terms, _ = T.met(cards, NAMES)
+    tnotes = [T.note(t, "Chess") for t in terms]
+    open_keys = {t.key for t in terms if T.unlocked(t, sync.read_reviewed(anki))}
+    r = sync.Report(out=lambda *_: None)
+    known = sync.note_keys(anki, T.MODEL)
+    sync.sync_notes(anki, tnotes, dry_run, r, model=T.MODEL, label="TERMS")
+    susp = sync.sync_suspension(anki, tnotes, open_keys, known, dry_run, r)
+    sync.sync_order(anki, tnotes, dry_run, r, model=T.MODEL, label="TERM ORDER")
+    return r, susp, tnotes
+
+
+def term_state(a) -> dict[str, str]:
+    """{term name: suspended / open / studied} for every term card in the stand-in Anki."""
+    out = {}
+    for i, n in a.notes.items():
+        if n["model"] == T.MODEL:
+            c = a.cards[i + 1]
+            out[n["fields"]["Name"]] = "studied" if c["type"] else "suspended" if c["queue"] == -1 else "open"
+    return out
+
+
+def test_term_sync() -> None:
+    a = FakeAnki()
+    cards, onotes = term_wave()
+    run(a, onotes)
+    a.writes.clear()
+    r, susp, tnotes = run_terms(a, cards, dry_run=True)
+    check("terms dry run writes nothing", a.writes == [] and not r.failures, str(a.writes))
+    r, susp, tnotes = run_terms(a, cards)
+    st = term_state(a)
+    check("terms: one card per name met, all suspended while no opening card is reviewed",
+          not r.failures and len(st) == len(tnotes) == 5 and set(st.values()) == {"suspended"}, str((r.failures, st)))
+    check("terms: in 0 Terminology, never in the openings decks",
+          all(a.cards[i + 1]["deckName"] == "Chess::0 Terminology" for i, n in a.notes.items() if n["model"] == T.MODEL))
+    check("terms: opening notes untouched by the term pass",
+          sum(1 for n in a.notes.values() if n["model"] == sync.MODEL) == 2)
+    order = [a.notes[i]["fields"]["Name"] for i in sorted((i for i, n in a.notes.items() if n["model"] == T.MODEL),
+                                                         key=lambda i: a.cards[i + 1]["due"])]
+    check("terms: broader names come first in Anki's new-card order",
+          order[0] == "King's Pawn Game" and order.index("King's Knight Opening") < order.index("Italian Game"), str(order))
+    check("read_reviewed: nothing reviewed yet", sync.read_reviewed(a) == set())
+
+    sicilian = next(i for i, n in a.notes.items() if n["model"] == sync.MODEL and n["fields"]["Strip"] == "1.e4 c5")
+    a.cards[sicilian + 1].update(type=2, queue=2, due=900)      # studied the 1.e4 c5 card
+    check("read_reviewed: a studied opening card's Key", sync.read_reviewed(a) == {a.notes[sicilian]["fields"]["Key"]})
+    a.writes.clear()
+    r, susp, _ = run_terms(a, cards)
+    st = term_state(a)
+    check("terms: the names a reviewed card meets open; the rest stay suspended",
+          not r.failures and st["Sicilian Defense"] == "open" and st["King's Pawn Game"] == "open"
+          and st["Italian Game"] == "suspended" and susp["opened"] == 2, str((r.failures, st, susp)))
+    a.writes.clear()
+    r, susp, _ = run_terms(a, cards)
+    check("terms re-run: nothing written, nothing opened again",
+          a.writes == [] and susp["opened"] == 0 and not r.failures, str(a.writes))
+
+    kpg = next(i for i, n in a.notes.items() if n["fields"].get("Name") == "King's Pawn Game")
+    a.cards[kpg + 1].update(type=2, queue=2, due=950)           # the user studied a term card
+    a.cards[sicilian + 1].update(type=0, queue=0, due=3)         # and reset the opening card (Forget)
+    r, susp, _ = run_terms(a, cards)
+    st = term_state(a)
+    check("terms: a studied term card is never suspended again",
+          st["King's Pawn Game"] == "studied" and susp["studied"] == 1, str(st))
+    check("terms: a never-studied term card follows its cards (locked again after Forget)",
+          st["Sicilian Defense"] == "suspended", str(st))
+
+    b = FakeAnki()
+    run(b, onotes)
+    run_terms(b, cards)                        # all added and suspended: nothing reviewed yet
+    first = next(i for i, n in b.notes.items() if n["fields"]["Strip"] == "1.e4 e5 2.Nf3 Nc6")
+    b.cards[first + 1].update(type=1, queue=1)
+    b.drop = {"unsuspend"}
+    r, susp, _ = run_terms(b, cards)
+    check("a lost unsuspend is reported as a FAIL", any("suspension" in f for f in r.failures), str(r.failures))
+    c = FakeAnki(drop={"suspend"})
+    run(c, onotes)
+    r, susp, _ = run_terms(c, cards)
+    check("a lost suspend is reported as a FAIL", any("suspension" in f for f in r.failures), str(r.failures))
+    d = FakeAnki()
+    run(d, onotes)
+    first = next(i for i, n in d.notes.items() if n["fields"]["Strip"] == "1.e4 e5 2.Nf3 Nc6")
+    d.cards[first + 1].update(type=2, queue=2)
+    r, susp, _ = run_terms(d, cards)
+    st = term_state(d)
+    check("first sync after this layer: terms met by cards already reviewed open at once, reported as opening",
+          not r.failures and st["Italian Game"] == "open" and st["Sicilian Defense"] == "suspended"
+          and susp["opened"] == 4, str((st, susp)))
+
+
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
-    for t in (test_notes, test_order, test_gate, test_anki):
+    for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

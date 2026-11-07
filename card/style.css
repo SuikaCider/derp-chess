@@ -1,4 +1,4 @@
-/* Derp Chess note type, version 3. License: GPL-3.0-or-later. */
+/* Derp Chess note type, version 4. License: GPL-3.0-or-later. */
 .card {
   margin: 0;
   background: #15171a;
@@ -164,3 +164,15 @@
   color: #e8e6e3 !important;
 }
 .dc .dc-buttons button[aria-pressed="true"] { background: #3a3220 !important; }
+
+/* term cards (0 Terminology): the name, then on the back its moves played out */
+.dc-term-name { display: flex; flex-direction: column; gap: 4px; padding: 18px 0 6px; }
+.dc-term-family { font-size: 17px; font-weight: 600; color: #a3abb4; }
+.dc-term-family:only-child { font-size: 26px; color: #e8e6e3; line-height: 1.2; }
+.dc-term-variation { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.dc-term[data-face="front"] .dc-term-name { padding-top: 48px; }
+.dc-term-strip { font-size: 15px; line-height: 1.7; font-variant-numeric: tabular-nums; color: #6f7780; }
+.dc-ply { padding: 1px 3px; border-radius: 5px; transition: background-color 200ms ease, color 200ms ease; }
+.dc-ply.dc-ply-done { color: #e8e6e3; }
+.dc-ply.dc-ply-now { background: #2b3138; font-weight: 600; }
+.dc-term .dc-board { cursor: default; }

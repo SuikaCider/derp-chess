@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation check for tests/test_sync.py: plant one defect at a time in derp_chess/notes.py or sync.py
+"""Mutation check for tests/test_sync.py: plant one defect at a time in derp_chess/notes.py, terms.py or sync.py
 and confirm the tests FAIL on each (and PASS on the untouched copy).
 
     .venv/bin/python tests/mutate_sync.py
@@ -44,6 +44,28 @@ MUTANTS = [  # (label, file, old text, new text)
     ("AnkiWeb failure ignored", "sync.py", 'return f"AnkiWeb sync failed: {e}"', "return None"),
     ("dry run adds notes", "sync.py", 'if not dry_run:\n                nid = anki("addNote"', 'if True:\n                nid = anki("addNote"'),
     ("deck not read back", "sync.py", "if d not in now:", "if False:"),
+    # terminology (row 8)
+    ("a name keeps its last listing, not its shortest", "derp_chess/terms.py",
+     "if name not in shortest or len(sans) < len(shortest[name]):", "if True:"),
+    ("the card's own answer not counted", "derp_chess/terms.py", "full = list(card.path) + [card.answer]",
+     "full = list(card.path)"),
+    ("the card's own (by-position) name ignored", "derp_chess/terms.py", "if card.line in names.shortest:\n        met.add",
+     "if False:\n        met.add"),
+    ("names in alphabetical order, not broader first", "derp_chess/terms.py",
+     "key=lambda t: (len(t.sans), -len(t.keys), t.names[0])", "key=lambda t: t.names[0]"),
+    ("unknown names not reported", "derp_chess/terms.py", "unknown.add(c.line)", "pass"),
+    ("terms open without a review", "derp_chess/terms.py", "return bool(term.keys & reviewed)", "return True"),
+    ("term side always Black", "derp_chess/terms.py", '"w" if "White" in term.sides or not term.sides else "b"', '"b"'),
+    ("same-sequence names split", "derp_chess/terms.py", "t = terms.setdefault(seq, Term([], seq))",
+     "t = terms.setdefault((name,) + seq, Term([], seq))"),
+    ("suspension not read back", "sync.py", "if bad:\n                r.fail(f\"term suspension", "if False:\n                r.fail(f\"term suspension"),
+    ("suspension never applied", "sync.py", "anki(action, cards=cards)", "pass"),
+    ("studied term card re-suspended", "sync.py",
+     'if c["type"] != 0:\n            counts["studied"] += 1\n            continue', "pass"),
+    ("new cards counted as reviewed", "sync.py", 'by_id[i["cards"][0]]["type"] != 0}', "True}"),
+    ("term cards added as opening notes", "sync.py", '"modelName": model,', '"modelName": MODEL,'),
+    ("a newly added open term not reported", "sync.py", "if not want and (is_susp or k not in known):",
+     "if not want and is_susp:"),
 ]
 
 

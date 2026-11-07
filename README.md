@@ -48,11 +48,17 @@ Before it writes anything, sync syncs Anki with AnkiWeb, so cards you studied on
 studied. It then lines up the cards you have not studied yet: shallowest first, White and Black
 taking turns. Cards you have studied keep their place.
 
+**Opening names.** Every opening name your cards pass through ("Italian Game", "Italian Game: Giuoco
+Piano") gets a card of its own in `0 Terminology`: the front asks for the name's moves, the back plays
+them on the board. Names come from lichess's open list (`derp_chess/openings/`). A name's card waits
+(suspended) until you have reviewed an opening card that meets it, then comes at the next sync,
+broader names first.
+
 **Where the cards go.** Under the parent deck in your settings (`[anki] parent_deck`):
 
 ```
 <parent>                 new cards a day: 5 (room for later card kinds)
-├── 0 Terminology        1   opening names (coming later)
+├── 0 Terminology        1   opening names
 └── 1 Openings           1   shared by White and Black
     ├── White
     └── Black
