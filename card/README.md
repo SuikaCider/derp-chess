@@ -41,4 +41,7 @@ flip it. If tapping still shows the answer, turn off the tap gestures in AnkiMob
 
 ```
 node --test tests/test_card_logic.mjs
+python3 tests/card_harness.py /tmp/derp-card    # the card as web pages, to look at without Anki
 ```
+
+`card_harness.py`'s header says how to script taps and screenshot each state.
