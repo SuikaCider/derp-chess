@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Personal settings never live in the repo (they go in ~/DerpChess/), but guard against a stray copy
+settings.toml
+
+# macOS
+.DS_Store
