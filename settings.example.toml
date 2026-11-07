@@ -1,0 +1,39 @@
+# Derp Chess settings.
+# Copy this file to ~/DerpChess/settings.toml, then fill in the two lichess lines.
+# Every other value is a working default; change one only when you mean to.
+
+[lichess]
+username = ""   # your lichess username
+# A free personal token: https://lichess.org/account/oauth/token/create
+# Give it any name and tick NO boxes (the opening explorer only needs a valid token).
+token = ""
+
+[band]
+# Whose games decide which replies get cards (the lichess opening explorer).
+speeds = ["rapid"]        # 10+0 counts as rapid on lichess
+ratings = [1000, 1200]    # lichess rating groups: 1000 = 1000-1199, 1200 = 1200-1399
+strong_ratings = [2000, 2200, 2500]   # "strong players": break near-ties between engine moves
+
+[repertoire]
+white_opening = "Italian"     # White side, from 1.e4
+black_defence = "1.e4 e5"     # Black side, after Black's first-move cards
+
+[cards]
+# Which replies get a card (all cut-offs are tunable; raising one never deletes cards).
+top_replies_first_move = 5    # most common replies at move 1
+top_replies_after = 3         # most common replies at every later move
+min_reach_percent = 1.0       # the position must come up in at least this % of the band's games
+own_games_min_share_percent = 3.0   # a reply from your own games counts if it has at least this share
+black_first_moves = 5         # Black's answers to White's N most common first moves
+near_tie_pawns = 0.3          # engine moves this close count as a tie
+gate_days = 7                 # follow-up cards unlock once a card's interval reaches this many days
+
+[anki]
+parent_deck = "Chess"                     # your existing deck to file the cards under ("" = top level)
+ankiconnect_url = "http://127.0.0.1:8765"
+
+[stockfish]
+path = "stockfish"   # the command name, or the full path to the program
+version = "19"       # pinned, so two people with the same settings get the same deck
+threads = 1          # one thread: same answer every run
+depth = 20           # placeholder; tuned when the engine step is built
