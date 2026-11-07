@@ -88,12 +88,6 @@ def main() -> int:
     deck, notes = load_notes(args.notes)
     if args.parent:
         deck = f"{args.parent}::{deck}"
-    front = (CARD_DIR / "front.html").read_text(encoding="utf-8")
-    back = (CARD_DIR / "back.html").read_text(encoding="utf-8")
-    css = (CARD_DIR / "style.css").read_text(encoding="utf-8")
-    media = media_files()
-    media_bytes = sum(len(b) for _, b in media)
-
     print(RULE)
     print(f"install_card  {mode}   note type \"{MODEL}\" v{MODEL_VERSION} · deck {deck} · "
           f"{args.notes.name} · AnkiConnect {args.url}")
@@ -107,13 +101,29 @@ def main() -> int:
         print("\nNext: open Anki (with AnkiConnect installed), then re-run this command")
         return 1
 
+    if install_note_type(anki, args.dry_run) is None:
+        return 1
+    exists = MODEL in anki("modelNames")
+    media_bytes = sum(len(b) for _, b in media_files())
+    return install_notes(anki, args, deck, notes, exists, media_bytes)
+
+
+def install_note_type(anki: Anki, dry_run: bool) -> str | None:
+    """Media + the note type, each write read back (failures go to `failures`). Returns the note
+    type's action (create / update / current), or None on a STOP."""
+    front = (CARD_DIR / "front.html").read_text(encoding="utf-8")
+    back = (CARD_DIR / "back.html").read_text(encoding="utf-8")
+    css = (CARD_DIR / "style.css").read_text(encoding="utf-8")
+    media = media_files()
+    media_bytes = sum(len(b) for _, b in media)
+
     # ---- media
     to_upload = []
     for name, data in media:
         current = anki("retrieveMediaFile", filename=name)
         if current is False or base64.b64decode(current) != data:
             to_upload.append((name, data))
-    if not args.dry_run:
+    if not dry_run:
         for name, data in to_upload:
             anki("storeMediaFile", filename=name, data=base64.b64encode(data).decode())
         for name, data in media:
@@ -122,16 +132,16 @@ def main() -> int:
                 fail(f"media {name}: read back differs from the file on disk")
     # older card scripts (_derp_chess_v1.js after a bump to v2) are ours and rebuildable from git
     stale = [n for n in anki("getMediaFilesNames", pattern="_derp_chess_v*.js") if n != SCRIPT]
-    if not args.dry_run:
+    if not dry_run:
         for name in stale:
             anki("deleteMediaFile", filename=name)
         left = [n for n in anki("getMediaFilesNames", pattern="_derp_chess_v*.js") if n != SCRIPT]
         if left:
             fail(f"old card scripts still in Anki media: {left}")
     print(f"  MEDIA      {len(media)} files · {media_bytes / 1024:.1f} KB · "
-          f"{len(to_upload)} {'to upload' if args.dry_run else 'uploaded'} · "
+          f"{len(to_upload)} {'to upload' if dry_run else 'uploaded'} · "
           f"{len(media) - len(to_upload)} already current · "
-          f"{len(stale)} old script(s) {'to remove' if args.dry_run else 'removed'}")
+          f"{len(stale)} old script(s) {'to remove' if dry_run else 'removed'}")
 
     # ---- note type
     exists = MODEL in anki("modelNames")
@@ -140,7 +150,7 @@ def main() -> int:
         if have != FIELDS:
             print(f"  STOP note type \"{MODEL}\" has fields {have}; this version expects {FIELDS}")
             print("\nNext: rename or migrate the old note type in Anki, then re-run")
-            return 1
+            return None
         tpl = anki("modelTemplates", modelName=MODEL).get(TEMPLATE, {})
         same_tpl = tpl.get("Front") == front and tpl.get("Back") == back
         same_css = anki("modelStyling", modelName=MODEL).get("css") == css
@@ -148,7 +158,7 @@ def main() -> int:
     else:
         same_tpl = same_css = False
         action = "create"
-    if not args.dry_run:
+    if not dry_run:
         if action == "create":
             anki("createModel", modelName=MODEL, inOrderFields=FIELDS, css=css, isCloze=False,
                  cardTemplates=[{"Name": TEMPLATE, "Front": front, "Back": back}])
@@ -164,9 +174,12 @@ def main() -> int:
             fail("note type styling: read back differs from style.css")
         if anki("modelFieldNames", modelName=MODEL) != FIELDS:
             fail("note type fields: read back differs from FIELDS")
-    print(f"  NOTE TYPE  {action if args.dry_run else action + ('d' if action.endswith('e') else '')}"
+    print(f"  NOTE TYPE  {action if dry_run else action + ('d' if action.endswith('e') else '')}"
           f" · {len(FIELDS)} fields · 1 template")
+    return action
 
+
+def install_notes(anki: Anki, args, deck: str, notes: list[dict], exists: bool, media_bytes: int) -> int:
     # ---- notes
     existing = {}
     ids = anki("findNotes", query=f'"note:{MODEL}"') if exists else []
@@ -220,7 +233,7 @@ def main() -> int:
         print("\nNext: python3 card/install_card.py   (card/README.md)")
         return 1
     if args.dry_run:
-        print(f"➡️ dry run: media {len(to_upload)} to upload · note type {action} · notes +{added} ~{updated}")
+        print(f"➡️ dry run: notes +{added} ~{updated} (media and note type: lines above)")
         print("\nNext: python3 card/install_card.py   (card/README.md)")
     else:
         print(f"➡️ card READY in Anki: {len(notes)} notes in {deck} · media {media_bytes / 1024:.1f} KB · all writes read back")

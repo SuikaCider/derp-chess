@@ -25,6 +25,9 @@
 }
 .dc-data { display: none; }
 .dc-deck { font-size: 13px; color: #a3abb4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The breadcrumb: "White · Sicilian Defense" (the side from the Side field, the name from Opening). */
+.dc-deck[data-side="w"]::before { content: "White · " !important; }
+.dc-deck[data-side="b"]::before { content: "Black · " !important; }
 .dc-muted { font-size: 14px; color: #a3abb4; }
 
 /* prompt row */
@@ -115,7 +118,6 @@
 
 /* back */
 .dc-answer { display: flex; flex-direction: column; gap: 10px; }
-.dc-opening { font-size: 17px; font-weight: 600; }
 .dc-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .dc-tags:empty { display: none; }
 .dc-chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: #22303d; color: #b9d8f5; }

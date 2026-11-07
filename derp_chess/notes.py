@@ -1,0 +1,103 @@
+"""A card from the tree → an Anki note: its fields (PRD §7), deck and tags (PRD §8), and the order
+new cards are added in (PRD §6). Pure: no Anki, no network.
+
+Decks are few on purpose (Anki's manual: many small decks make related cards show up together, so
+answers get guessed from context): `1 Openings::White` and `1 Openings::Black`. Everything finer is a
+tag: `opening::<name>` (the nearest opening name, nested at its ":" and ","), `side::<side>`,
+`move::<NN>`. Searching `tag:opening::Italian_Game` in Anki also finds every variation under it.
+"""
+from __future__ import annotations
+
+import re
+
+import chess
+
+from .explorer import key
+from .tree import Card
+
+FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
+          "Opening", "FullLine", "Reached", "Punishments"]    # = card/install_card.py FIELDS
+OPENINGS_DECK = "1 Openings"
+TERMINOLOGY_DECK = "0 Terminology"
+
+
+def move_label(plies_before: int, san: str) -> str:
+    """The move after `plies_before` half-moves, numbered: 2.Nf3 (White) or 2…Nc6 (Black)."""
+    n = plies_before // 2 + 1
+    return f"{n}.{san}" if plies_before % 2 == 0 else f"{n}…{san}"
+
+
+def numbered(sans: list[str]) -> str:
+    """1.e4 e5 2.Nf3 — a move strip from the start position."""
+    out = []
+    for i, san in enumerate(sans):
+        out.append(f"{i // 2 + 1}.{san}" if i % 2 == 0 else san)
+    return " ".join(out)
+
+
+def opening_tag(name: str) -> str:
+    """'Italian Game: Two Knights Defense, Fried Liver Attack' → opening::Italian_Game::Two_Knights_Defense::Fried_Liver_Attack"""
+    parts = [p.strip() for p in re.split(r"[:,]", name) if p.strip()]
+    return "opening::" + "::".join(re.sub(r"\s+", "_", p) for p in parts)
+
+
+def reached_text(percent: float) -> str:
+    return f"You face this in {max(1, round(percent))}% of your games"
+
+
+def deck_for(side: str, parent: str) -> str:
+    deck = f"{OPENINGS_DECK}::{side}"
+    return f"{parent}::{deck}" if parent else deck
+
+
+def note(card: Card, parent: str) -> dict:
+    """{fields, tags, deck} for one card. The card's moves are replayed, so an illegal path raises."""
+    board = chess.Board()
+    line = []
+    for san in card.path:
+        move = board.parse_san(san)
+        line.append(move.uci())
+        board.push(move)
+    to_move = "White" if board.turn == chess.WHITE else "Black"
+    if to_move != card.side:
+        raise ValueError(f"card {' '.join(card.path)}: {to_move} to move, but the card is for {card.side}")
+    answer = board.parse_san(card.answer)
+    plies = len(card.path)
+    fields = {
+        "Key": key(board),
+        "Side": "w" if card.side == "White" else "b",
+        "Line": " ".join(line),
+        "Answer": answer.uci(),
+        "AnswerSAN": move_label(plies, card.answer),
+        "Strip": numbered(card.path),
+        "Next": move_label(plies, "?"),
+        "Opening": card.line,
+        "FullLine": numbered(card.path + [card.answer]),
+        "Reached": reached_text(card.reach),
+        "Punishments": "[]",            # row 9 fills these from Stockfish
+    }
+    tags = [f"side::{card.side}", f"move::{card.move_no:02d}"]
+    if card.line:
+        tags.append(opening_tag(card.line))
+    return {"fields": fields, "tags": sorted(tags), "deck": deck_for(card.side, parent)}
+
+
+def first_wave(cards: list[Card]) -> list[Card]:
+    """The tree cards at the shallowest depth: the ones unlocked before anything is reviewed."""
+    tree = [c for c in cards if c.group == "tree"]
+    if not tree:
+        return []
+    depth = min(len(c.path) for c in tree)
+    return [c for c in tree if len(c.path) == depth]
+
+
+def ordered(white: list[Card], black: list[Card]) -> list[Card]:
+    """The order new cards are added in (Anki shows them in that order): shallowest first, most
+    often faced first, White and Black alternating (PRD §6)."""
+    def rank(cs: list[Card]) -> list[Card]:
+        return sorted(cs, key=lambda c: (c.move_no, -c.reach))
+    w, b = rank(white), rank(black)
+    out: list[Card] = []
+    for i in range(max(len(w), len(b))):
+        out += w[i:i + 1] + b[i:i + 1]
+    return out

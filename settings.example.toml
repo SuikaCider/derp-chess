@@ -32,6 +32,10 @@ gate_days = 7                 # follow-up cards unlock once a card's interval re
 [anki]
 parent_deck = "Chess"                     # your existing deck to file the cards under ("" = top level)
 ankiconnect_url = "http://127.0.0.1:8765"
+# New cards a day, each on a preset of its own (your other decks never change):
+new_per_day_parent = 5        # everything under the parent deck
+new_per_day_openings = 1      # 1 Openings (White and Black share it)
+new_per_day_terminology = 1   # 0 Terminology
 
 [stockfish]
 path = "stockfish"   # the command name, or the full path to the program

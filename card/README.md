@@ -9,7 +9,7 @@ out on the board; anything else → "Not this card's move").
 | `front.html`, `back.html`, `style.css` | The note type's templates and styling |
 | `_derp_chess_vN.js` | The board script, stored in Anki's media folder (the `_` keeps it safe from Check Media) |
 | `pieces/cburnett/` | Piece images by Colin M.L. Burnett, GPL-2.0-or-later (via lichess) |
-| `prototype_notes.json` | Two hand-made cards for trying the note type |
+| `prototype_notes.json` | Two hand-made cards for trying the note type (`sync.py` writes the real cards) |
 | `install_card.py` | Installs or updates all of the above in Anki through AnkiConnect |
 
 ## Install
@@ -33,7 +33,7 @@ flip it. If tapping still shows the answer, turn off the tap gestures in AnkiMob
 
 ## A note's fields
 
-`Key` (FEN piece placement + side to move) · `Side` (`w`/`b`) · `Line` (moves so far, UCI) · `Answer`
+`Key` (the position: FEN without move counters, as `derp_chess/explorer.py` `key()`) · `Side` (`w`/`b`) · `Line` (moves so far, UCI) · `Answer`
 (UCI) · `AnswerSAN` · `Strip` / `Next` (the move strip on the front) · `Opening` · `FullLine` ·
 `Reached` · `Punishments` (JSON list: `move` UCI, `san`, `reply` UCI moves played out, `text`).
 

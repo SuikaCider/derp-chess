@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Mutation check for tests/test_sync.py: plant one defect at a time in derp_chess/notes.py or sync.py
+and confirm the tests FAIL on each (and PASS on the untouched copy).
+
+    .venv/bin/python tests/mutate_sync.py
+
+Works on copies in a temporary folder; the real files are never touched.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+MUTANTS = [  # (label, file, old text, new text)
+    ("Black moves numbered with '.'", "derp_chess/notes.py",
+     'return f"{n}.{san}" if plies_before % 2 == 0 else f"{n}…{san}"', 'return f"{n}.{san}"'),
+    ("move numbers off by one", "derp_chess/notes.py", "n = plies_before // 2 + 1", "n = plies_before // 2"),
+    ("least-faced first", "derp_chess/notes.py", "key=lambda c: (c.move_no, -c.reach)", "key=lambda c: (c.move_no, c.reach)"),
+    ("sides not alternated", "derp_chess/notes.py", "out += w[i:i + 1] + b[i:i + 1]", "out = w + b\n        break"),
+    ("no side subdeck", "derp_chess/notes.py", 'deck = f"{OPENINGS_DECK}::{side}"', "deck = OPENINGS_DECK"),
+    ("wrong-side card accepted", "derp_chess/notes.py", "if to_move != card.side:", "if False:"),
+    ("whole tree unlocked", "derp_chess/notes.py", "return [c for c in tree if len(c.path) == depth]", "return tree"),
+    ("other preset edited", "sync.py", 'if conf["name"] != name:            # never edit', "if False:  # never edit"),
+    ("preset not read back", "sync.py",
+     'if got["id"] != pid or got["new"]["perDay"] != per_day or got.get("newGatherPriority") != GATHER_ASCENDING:',
+     "if False:"),
+    ("gather order not set", "sync.py", 'conf["newGatherPriority"] = GATHER_ASCENDING', "pass"),
+    ("note not read back", "sync.py", 'if bad or sorted(info["tags"]) != n["tags"]:', "if False:"),
+    ("order not checked", "sync.py", "if dues != sorted(dues) or len(set(dues)) != len(dues):", "if False:"),
+    ("dry run adds notes", "sync.py", 'if not dry_run:\n                nid = anki("addNote"', 'if True:\n                nid = anki("addNote"'),
+    ("deck not read back", "sync.py", "if d not in now:", "if False:"),
+]
+
+
+def run(changed: dict[str, str]) -> tuple[int, str]:
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        for folder in ("derp_chess", "card", "tests"):
+            shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(ROOT / "sync.py", root / "sync.py")
+        for rel, text in changed.items():
+            (root / rel).write_text(text)
+        p = subprocess.run([sys.executable, str(root / "tests" / "test_sync.py")], capture_output=True, text=True)
+        verdict = next((ln for ln in p.stdout.splitlines() if ln.startswith("➡️")), "")
+        return p.returncode, verdict or (p.stderr.strip().splitlines() or ["(no output)"])[-1]
+
+
+def main() -> int:
+    print("mutate_sync  one planted defect per run, on copies")
+    code, verdict = run({})
+    control_ok = code == 0 and "ALL PASS" in verdict
+    print(f"  {'pass' if control_ok else 'FAIL'}  control (no mutation) passes   {verdict}")
+    missed = []
+    for label, rel, old, new in MUTANTS:
+        original = (ROOT / rel).read_text()
+        assert original.count(old) == 1, f"anchor missing or repeated in {rel}: {old}"
+        code, verdict = run({rel: original.replace(old, new)})
+        caught = code == 1 and "FAILED" in verdict      # the test's own FAIL summary, never a crash
+        print(f"  {'pass' if caught else 'FAIL'}  {label}: {'caught' if caught else 'MISSED'}   {verdict[:110]}")
+        if not caught:
+            missed.append(label)
+    print(f"\n{'─' * 24} what you need to know {'─' * 29}")
+    if not control_ok or missed:
+        print(f"➡️ mutation check FAILED: {'control broken; ' if not control_ok else ''}"
+              f"{len(missed)} of {len(MUTANTS)} missed {missed}")
+        print("\nNext: add a test that catches each missed defect")
+        return 1
+    print(f"➡️ ALL PASS: control clean, {len(MUTANTS)} of {len(MUTANTS)} planted defects caught")
+    print("\nNext: .venv/bin/python sync.py --dry-run")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

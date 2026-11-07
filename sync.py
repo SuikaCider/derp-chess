@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Sync: build the card tree and put the unlocked cards into Anki (PRD §3).
+
+    .venv/bin/python sync.py --dry-run    # read-only: what would change in Anki
+    .venv/bin/python sync.py              # apply, then read every write back
+
+Today (ledger row 5) the unlocked cards are the first White wave: the move-2 cards after 1.e4. Black's
+cards (row 6) and the unlock gate (row 7) come later. What it writes, each read back afterwards (an
+open Anki editor can silently undo a write):
+  - the "Derp Chess" note type and its media (card/install_card.py)
+  - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
+  - three presets of its own, copied from the parent deck's preset the first time, so no other deck's
+    options ever change: new cards a day 5 (parent) · 1 (1 Openings and its subdecks) · 1 (0 Terminology),
+    new cards shown by ascending position
+  - one note per card, matched by its Key (the position): a re-run updates, never duplicates; sync
+    never deletes a note. Notes are added in the order they should be learned.
+
+Needs Anki open with AnkiConnect. Every lichess / Stockfish answer comes from the cache when saved.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "card"))
+import install_card  # noqa: E402  (card/install_card.py: AnkiConnect client + note type install)
+
+from derp_chess import notes as notes_mod  # noqa: E402
+from derp_chess import settings as settings_mod  # noqa: E402
+from derp_chess.engine import Engine  # noqa: E402
+from derp_chess.explorer import Explorer  # noqa: E402
+from derp_chess.tree import Cut, build  # noqa: E402
+
+RULE = "=" * 76
+MODEL = install_card.MODEL
+GATHER_ASCENDING = 1        # Anki deck options: new cards gathered by "ascending position"
+PRESET = {"parent": "Derp Chess", "openings": "Derp Chess · Openings", "terminology": "Derp Chess · Terminology"}
+DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1}
+
+
+class Report:
+    def __init__(self, out=print):
+        self.out = out
+        self.failures: list[str] = []
+
+    def fail(self, msg: str) -> None:
+        self.failures.append(msg)
+        self.out(f"  FAIL {msg}")
+
+
+def under(parent: str, deck: str) -> str:
+    return f"{parent}::{deck}" if parent else deck
+
+
+def preset_plan(parent: str, limits: dict) -> list[tuple[str, int, list[str]]]:
+    """(preset name, new cards a day, decks on it). The first deck is the one the preset is read from."""
+    o = notes_mod.OPENINGS_DECK
+    plan = [(PRESET["parent"], limits["parent"], [parent])] if parent else []
+    plan.append((PRESET["openings"], limits["openings"],
+                 [under(parent, o), under(parent, f"{o}::White"), under(parent, f"{o}::Black")]))
+    plan.append((PRESET["terminology"], limits["terminology"], [under(parent, notes_mod.TERMINOLOGY_DECK)]))
+    return plan
+
+
+def sync_decks(anki, parent: str, limits: dict, dry_run: bool, r: Report) -> None:
+    plan = preset_plan(parent, limits)
+    decks = set(anki("deckNames"))
+    wanted = [d for _, _, ds in plan for d in ds]
+    missing = [d for d in wanted if d not in decks]
+    if not dry_run:
+        for d in missing:
+            anki("createDeck", deck=d)
+        now = set(anki("deckNames"))
+        for d in wanted:
+            if d not in now:
+                r.fail(f"deck {d}: not in Anki after creating it")
+        decks = now
+    r.out(f"  DECKS      {len(wanted)} · {'to create' if dry_run else 'created'} {len(missing)}"
+          f" · already there {len(wanted) - len(missing)}")
+
+    # presets: find ours by name among the presets decks use; copy the parent's the first time
+    by_name: dict[str, int] = {}
+    for d in sorted(decks):
+        c = anki("getDeckConfig", deck=d)
+        if c:
+            by_name.setdefault(c["name"], c["id"])
+    source = anki("getDeckConfig", deck=parent) if parent and parent in decks else None
+    source_id = source["id"] if source else 1          # 1 = Anki's Default preset
+    for name, per_day, targets in plan:
+        pid = by_name.get(name)
+        created = pid is None
+        if created and not dry_run:
+            pid = anki("cloneDeckConfigId", name=name, cloneFrom=source_id)
+            if not pid:
+                r.fail(f"preset {name}: Anki refused to create it")
+                continue
+            by_name[name] = pid
+        current = {d: anki("getDeckConfig", deck=d) if d in decks else None for d in targets}
+        assign = [d for d, c in current.items() if not c or c["id"] != pid]
+        conf = current[targets[0]] if not assign else None
+        change = created or bool(assign) or conf["new"]["perDay"] != per_day \
+            or conf.get("newGatherPriority") != GATHER_ASCENDING
+        if not dry_run:
+            if assign:
+                anki("setDeckConfigId", decks=assign, configId=pid)
+            conf = anki("getDeckConfig", deck=targets[0])
+            if conf["name"] != name:            # never edit a preset that is not ours
+                r.fail(f"preset {name}: {targets[0]} is on {conf['name']!r} after assigning")
+                continue
+            if conf["new"]["perDay"] != per_day or conf.get("newGatherPriority") != GATHER_ASCENDING:
+                conf["new"]["perDay"] = per_day
+                conf["newGatherPriority"] = GATHER_ASCENDING
+                anki("saveDeckConfig", config=conf)
+            for d in targets:
+                got = anki("getDeckConfig", deck=d)
+                if got["id"] != pid or got["new"]["perDay"] != per_day or got.get("newGatherPriority") != GATHER_ASCENDING:
+                    r.fail(f"preset {name} on {d}: read back {got['name']!r} · {got['new']['perDay']}/day · "
+                           f"gather {got.get('newGatherPriority')}")
+        verb = ("to create" if created else "to update" if change else "current") if dry_run else \
+               ("created" if created else "updated" if change else "current")
+        r.out(f"    {name:<26} {per_day}/day · ascending position · {len(targets)} deck(s) · {verb}"
+              + (f" (copied from {source['name']!r})" if created and source else ""))
+
+
+def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report) -> dict:
+    existing = {}
+    ids = anki("findNotes", query=f'"note:{MODEL}"') if MODEL in anki("modelNames") else []
+    for info in anki("notesInfo", notes=ids) if ids else []:
+        existing[info["fields"]["Key"]["value"]] = info
+    counts = {"added": 0, "updated": 0, "current": 0, "moved": 0}
+    added: list[int] = []
+    for n in notes:
+        old = existing.get(n["fields"]["Key"])
+        if old is None:
+            counts["added"] += 1
+            if not dry_run:
+                nid = anki("addNote", note={"deckName": n["deck"], "modelName": MODEL, "fields": n["fields"],
+                                            "tags": n["tags"], "options": {"allowDuplicate": False}})
+                existing[n["fields"]["Key"]] = {"noteId": nid}
+                added.append(nid)
+            continue
+        same = all(old["fields"][f]["value"] == v for f, v in n["fields"].items()) and sorted(old["tags"]) == n["tags"]
+        if same:
+            counts["current"] += 1
+        else:
+            counts["updated"] += 1
+            if not dry_run:
+                anki("updateNote", note={"id": old["noteId"], "fields": n["fields"], "tags": n["tags"]})
+        cards = anki("cardsInfo", cards=old["cards"])
+        stray = [c["cardId"] for c in cards if c["deckName"] != n["deck"]]
+        counts["moved"] += len(stray)
+        if stray and not dry_run:
+            anki("changeDeck", cards=stray, deck=n["deck"])
+    if not dry_run and notes:
+        back = anki("notesInfo", notes=[existing[n["fields"]["Key"]]["noteId"] for n in notes])
+        for n, info in zip(notes, back):
+            bad = [f for f, v in n["fields"].items() if info["fields"][f]["value"] != v]
+            if bad or sorted(info["tags"]) != n["tags"]:
+                r.fail(f"note {n['fields']['FullLine']}: read back differs in {bad or 'tags'}")
+            for c in anki("cardsInfo", cards=info["cards"]):
+                if c["deckName"] != n["deck"]:
+                    r.fail(f"note {n['fields']['FullLine']}: card in {c['deckName']}, not {n['deck']}")
+        # the notes added now must come up in the order they were added (Anki: ascending position)
+        if added:
+            infos = anki("notesInfo", notes=added)
+            dues = [anki("cardsInfo", cards=i["cards"])[0]["due"] for i in infos]
+            if dues != sorted(dues) or len(set(dues)) != len(dues):
+                r.fail(f"new-card order: positions {dues} are not ascending in the order added")
+    verb = (lambda a, b: a) if dry_run else (lambda a, b: b)
+    r.out(f"  NOTES      {len(notes)} · {verb('to add', 'added')} {counts['added']} · "
+          f"{verb('to update', 'updated')} {counts['updated']} · already current {counts['current']} · "
+          f"cards {verb('to move', 'moved')} {counts['moved']}")
+    return counts
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--dry-run", action="store_true", help="read only; print what would change")
+    args = ap.parse_args()
+    mode = "dry-run" if args.dry_run else "apply"
+
+    s = settings_mod.load()
+    base, sf, c, a = s["_dir"], s["stockfish"], s["cards"], s["anki"]
+    parent = a["parent_deck"].strip()
+    url = a.get("ankiconnect_url", install_card.DEFAULT_URL)
+    limits = {k: int(a.get(f"new_per_day_{k}", v)) for k, v in DEFAULT_LIMITS.items()}
+    cut = Cut(c["top_replies_first_move"], c["top_replies_after"], c["min_reach_percent"])
+    assert notes_mod.FIELDS == install_card.FIELDS, "notes.FIELDS and install_card.FIELDS differ"
+
+    print(RULE)
+    print(f"sync  {mode}   parent deck {parent or '(top level)'} · new/day {limits['parent']} · "
+          f"{limits['openings']} · {limits['terminology']} · AnkiConnect {url}")
+    print(RULE)
+
+    t0 = time.time()
+    explorer = Explorer(s["lichess"]["token"].strip(), s["band"]["speeds"], base / "cache" / "explorer")
+    engine = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], base / "cache" / "stockfish")
+    try:
+        white, _ = build("White", s, cut, explorer, engine)
+    finally:
+        engine.close()
+    wave = notes_mod.ordered(notes_mod.first_wave(white), [])        # Black: ledger row 6
+    notes = [notes_mod.note(card, parent) for card in wave]
+    print(f"  TREE       White {len(white)} cards · lichess requests {explorer.fetched} · Stockfish searches "
+          f"{engine.searched} (rest saved) · {time.time() - t0:.0f}s")
+    print(f"  UNLOCKED   first White wave: {len(wave)} cards, in the order Anki will show them")
+    for card, n in zip(wave, notes):
+        print(f"    {n['fields']['Strip']:<14} → {n['fields']['AnswerSAN']:<8} {card.how:<9} "
+              f"{card.reach:5.1f}%  {card.line}")
+
+    anki = install_card.Anki(url)
+    try:
+        anki("version")
+    except Exception as e:  # noqa: BLE001 - any failure here means Anki is unreachable
+        print(f"  STOP AnkiConnect not reachable at {url}: {e}")
+        print("\nNext: open Anki (with AnkiConnect installed), then re-run: .venv/bin/python sync.py --dry-run")
+        return 1
+    if install_card.install_note_type(anki, args.dry_run) is None:
+        return 1
+    r = Report()
+    sync_decks(anki, parent, limits, args.dry_run, r)
+    counts = sync_notes(anki, notes, args.dry_run, r)
+    failures = install_card.failures + r.failures
+
+    print()
+    print("─" * 24 + " what you need to know " + "─" * 29)
+    if failures:
+        print(f"➡️ sync NOT clean: {len(failures)} read-back failure(s) above")
+        print("⚠️ close any open Anki editor or Browse window, then re-run")
+        print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
+        return 1
+    if args.dry_run:
+        print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} · decks and presets: lines above")
+        print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
+    else:
+        print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} · all writes read back")
+        print("\nNext: in Anki, study from the parent deck; Sync to see the cards on the phone   (README \"sync\")")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -26,6 +26,46 @@ handles the rest.
 
 Setup steps arrive with the first working version.
 
+## sync
+
+With Anki open (and AnkiConnect installed), from this folder:
+
+```
+.venv/bin/python sync.py --dry-run    # read only: what would change in Anki
+.venv/bin/python sync.py              # apply; every write is read back
+```
+
+Sync builds the card tree and adds the cards you have unlocked (so far: your answers to Black's five
+most common replies to 1.e4). Running it again updates cards in place; it never duplicates or deletes
+one. Close any open Anki editor first: it can undo a write.
+
+**Where the cards go.** Under the parent deck in your settings (`[anki] parent_deck`):
+
+```
+<parent>                 new cards a day: 5 (room for later card kinds)
+├── 0 Terminology        1   opening names (coming later)
+└── 1 Openings           1   shared by White and Black
+    ├── White
+    └── Black
+```
+
+Each deck gets a preset (deck options) of its own, copied from your parent deck's preset the first
+time, so none of your other decks change. New cards come in the order to learn them: shallowest
+first, most often faced first, White and Black alternating. Study from the parent deck (or
+`1 Openings`) to get that order.
+
+Everything finer than the side is a **tag**, not a deck (Anki's manual advises against many small
+decks: related cards bunch up and give each other away):
+
+| Tag | Example | Find them in Browse |
+|---|---|---|
+| `opening::…` | `opening::Italian_Game::Two_Knights_Defense` (the nearest opening name) | `tag:opening::Italian_Game` also finds every variation under it |
+| `side::…` | `side::White` | |
+| `move::…` | `move::03` | |
+
+To drill one opening, use Custom Study → "Study by card state or tag", or a filtered deck from a tag
+search; its cards return to their home deck afterwards.
+
 ## License
 
 GPL-3.0 — see `LICENSE`.
