@@ -50,7 +50,9 @@ Answer, the default); desktop Anki and AnkiDroid get their show-answer call.
 `Reached` · `Punishments` (JSON list: `move` UCI, `san`, `kind` = `blunder` / `worse` / `close`, `reply` UCI
 moves played out, `text`; a `close` move is still a miss but the card does not turn orange) · `Twin`
 (the back's "Don't confuse with" text, e.g. `after 4.d3 → 4…Nf6`; empty when the card has no
-near-twin) · `Callout` (the sentence under the back's Danger / Opportunity chip; empty otherwise). The
+near-twin) · `Callout` (JSON `{kind, steps: [{text, setup, play, arrows}]}`: the back's numbered steps
+under the Danger / Opportunity chip, each a button — `setup` UCI moves placed at once, `play` animated,
+then `arrows` `[[from, to], …]`; empty otherwise). The
 back shows only the `danger` / `opportunity` tags, as chips; the `side::` / `move::` / `opening::` tags
 stay in Anki's browser. The back's move strip is buttons: a tap replays the line from that move.
 

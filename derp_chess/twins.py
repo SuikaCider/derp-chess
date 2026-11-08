@@ -7,14 +7,11 @@ slip or as good as this card's ("close") is no hazard, so it is not a twin. Each
 twin, the one met most often ("Don't confuse with: after 4.d3 → 4…Nf6."); the new-card order keeps
 twins apart (notes.ordered).
 
-Danger / Opportunity: a card whose position comes from an opponent's move that is itself a pawn or more
-worse for them than the position before it (Stockfish: the user's score after the reply minus the user's
-score after their own move before it; is_trap). It is common, since it has a card. If players at the
-user's level often answer it with a move that loses more than a pawn (bait), the card is a Danger
-("3…Nd4 is a mistake, but a tricky one: 33% of players at your level answer 4.Nxe5, and 4…Qg5 5.O-O
-Qxe5 wins your knight for a pawn."); otherwise an Opportunity ("4.Ng5 is a mistake: it hands you an
-advantage, and 4…Qxg5 is how you take it."). The tag (`danger` / `opportunity`) shows as the back's
-chip, the sentence under it (the Callout field).
+Danger / Opportunity (derp_chess/steps.py builds the back's steps): a card whose position comes from an
+opponent's move that is itself a pawn or more worse for them than the position before it (is_trap:
+Stockfish, the user's score after the reply minus the user's score after their own move before it). It
+is common, since it has a card. bait() finds the tempting wrong answer players at the user's level often
+choose there; with one the card is a Danger, without one an Opportunity.
 """
 from __future__ import annotations
 
@@ -92,7 +89,8 @@ def is_trap(card: Card, engine, cp: int = TRAP_CP) -> bool:
 def bait(card: Card, explorer, band: list[int], verdicts: dict[str, list[dict]]) -> dict | None:
     """The tempting wrong move in a card's position: the most played move at the user's level (at least
     BAIT_SHARE percent of games) whose punishment is a blunder that leaves the user BAIT_LOSS or more
-    material down, counted from before that move, or mated. {san, share, text} or None."""
+    material down, counted from before that move, or mated. {san, share, text, move, reply} or None
+    (move, reply: UCI, the punishment's line)."""
     b = _board(card.path)
     total, moves = explorer.moves(b, band)
     if not total:
@@ -110,19 +108,6 @@ def bait(card: Card, explorer, band: list[int], verdicts: dict[str, list[dict]])
         for u in [v["move"]] + v["reply"]:
             after.push_uci(u)
         if after.is_checkmate() or before - punish.material(after, me) >= BAIT_LOSS:
-            return {"san": v["san"], "share": share, "text": v["text"]}
+            return {"san": v["san"], "share": share, "text": v["text"], "move": v["move"], "reply": v["reply"]}
     return None
 
-
-def callout(card: Card, engine, explorer, band: list[int], verdicts: dict[str, list[dict]]) -> tuple[str, str] | None:
-    """(tag, sentence) for the back: ("danger", …) when the opponent's mistake comes with bait the user's
-    level often takes, ("opportunity", …) when it does not; None when the opponent's move is no mistake."""
-    if not is_trap(card, engine):
-        return None
-    n = len(card.path)
-    mistake, answer = move_label(n - 1, card.path[-1]), move_label(n, card.answer)
-    bt = bait(card, explorer, band, verdicts)
-    if bt:
-        return ("danger", f"{mistake} is a mistake, but a tricky one: {round(bt['share'])}% of players at your "
-                          f"level answer {bt['san']}, and {bt['text']}")
-    return ("opportunity", f"{mistake} is a mistake: it hands you an advantage, and {answer} is how you take it.")

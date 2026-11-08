@@ -55,10 +55,13 @@ opponent's last one, and one card's answer played in the other's position loses 
 (after 3.Bc4 Bc5, 4.d3 is answered 4…Nf6, but after 4.Ng5, 4…Nf6 leaves the knight to take: 4…Qxg5).
 The back of such a card says "Don't confuse with: after 4.d3 → 4…Nf6." A card whose position comes
 from an opponent's move that itself gives you a pawn or more is a **Danger** when at least 5% of players
-at your level answer it with a move that leaves them more than a pawn down (3…Nd4: 33% play 4.Nxe5,
-and 4…Qg5 5.O-O Qxe5 wins the knight for a pawn), else an **Opportunity** (4.Ng5: 4…Qxg5 takes the
-knight). The back shows the label as a chip with a sentence under it; the tag (`danger` /
-`opportunity`) finds them in Anki's browser. Sync prints the counts and sentences on its TWINS line.
+at your level answer it with a move that leaves them more than a pawn down (3…Nd4: 33% play 4.Nxe5),
+else an **Opportunity** (4.Ng5: 4…Qxg5 takes the knight). Under the label the back walks through it in
+numbered steps, each a button that plays its moves on the board: the trap, what players at your level
+usually do next (their most played moves, Stockfish's replies) and the best defence; a double attack
+gets arrows ("4…Qg5 attacks two things at once: your knight on e5 and your pawn on g2"). The tags
+`danger` / `opportunity` find them in Anki's browser; sync prints every card's steps on its TWINS line
+(`derp_chess/steps.py`).
 
 **Replaying the line.** On the back, tap any move in the move strip: the board goes to the position
 before it and plays from there to the card's answer.

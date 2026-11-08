@@ -14,7 +14,7 @@
   </div>
   <div class="dc-answer">
     <div class="dc-tags"></div>
-    {{#Callout}}<div class="dc-callout">{{Callout}}</div>{{/Callout}}
+    <div class="dc-steps"></div>
     {{#Twin}}<div class="dc-twin">Don’t confuse with: {{Twin}}.</div>{{/Twin}}
     {{#Reached}}<div class="dc-muted dc-reached">{{Reached}}</div>{{/Reached}}
   </div>
@@ -26,15 +26,16 @@
     <div data-f="AnswerSAN">{{AnswerSAN}}</div>
     <div data-f="Tags">{{Tags}}</div>
     <div data-f="Strip">{{Strip}}</div>
+    <div data-f="Callout">{{Callout}}</div>
   </div>
 </div>
 <script>
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 9) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 10) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v9.js';
+  s.src = '_derp_chess_v10.js';
   s.onload = go;
   document.head.appendChild(s);
 })();

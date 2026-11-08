@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 9.
+ * Derp Chess card script, note type version 10.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,8 +12,9 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 9;
+  var VERSION = 10;
   var FILES = 'abcdefgh';
+  var SVG_NS = 'http://www.w3.org/2000/svg';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
   var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
   var PIECE_PREFIX = '_dc_cburnett_';
@@ -183,7 +184,11 @@
     layer.className = 'dc-pieces';
     boardEl.appendChild(grid);
     boardEl.appendChild(layer);
-    return { el: boardEl, squares: squares, layer: layer, imgs: {}, flipped: flipped };
+    var arrows = document.createElementNS(SVG_NS, 'svg');
+    arrows.setAttribute('class', 'dc-arrows');
+    arrows.setAttribute('viewBox', '0 0 8 8');
+    boardEl.appendChild(arrows);
+    return { el: boardEl, squares: squares, layer: layer, arrows: arrows, imgs: {}, flipped: flipped };
   }
 
   // animate=false places pieces without sliding (first paint, Reset).
@@ -217,6 +222,28 @@
   function unstill(img) {
     var raf = root.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
     raf(function () { img.classList.remove('dc-still'); });
+  }
+
+  // Arrows from square to square (a double attack: the attacker to each thing it hits); [] clears them.
+  function drawArrows(board, pairs) {
+    var svg = board.arrows;
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    (pairs || []).forEach(function (p) {
+      var a = cellOf(p[0], board.flipped), b = cellOf(p[1], board.flipped);
+      var x1 = a.col + 0.5, y1 = a.row + 0.5, x2 = b.col + 0.5, y2 = b.row + 0.5;
+      var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / len, uy = dy / len;
+      var head = 0.42, w = 0.17, ex = x2 - ux * 0.18, ey = y2 - uy * 0.18, bx = ex - ux * head, by = ey - uy * head;
+      var line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('x1', x1 + ux * 0.25); line.setAttribute('y1', y1 + uy * 0.25);
+      line.setAttribute('x2', bx); line.setAttribute('y2', by);
+      line.setAttribute('class', 'dc-arrow-line');
+      var tip = document.createElementNS(SVG_NS, 'polygon');
+      tip.setAttribute('points', [ex, ey, bx - uy * w * 1.6, by + ux * w * 1.6, bx + uy * w * 1.6, by - ux * w * 1.6].join(' '));
+      tip.setAttribute('class', 'dc-arrow-head');
+      svg.appendChild(line);
+      svg.appendChild(tip);
+    });
   }
 
   function markSquares(board, marks) {
@@ -493,10 +520,75 @@
     function play(i) {
       clearTimers();
       token++;
+      drawArrows(board, []);
+      stepsOff();
       show(i, false);
       for (var j = i; j < moves.length; j++) {
         (function (n) { later(400 + STEP_MS * (n - i), function () { show(n + 1, true); }); })(j);
       }
+    }
+  }
+
+  // The Callout field: {"kind": "danger" | "opportunity", "steps": [{text, setup, play, arrows}]} (JSON),
+  // or plain text from an older sync. Each step is a button: a tap sets the board to the card's position
+  // plus `setup` (no animation), plays `play` move by move, then draws `arrows` ([[from, to], …]).
+  function parseCallout(text) {
+    var t = String(text || '').trim();
+    if (!t) return { steps: [] };
+    if (t.charAt(0) !== '{') return { steps: [{ text: t, setup: [], play: [], arrows: [] }] };
+    try {
+      var c = JSON.parse(t);
+      return { kind: c.kind || '', steps: (c.steps || []).map(function (s) {
+        return { text: String(s.text || ''), setup: s.setup || [], play: s.play || [], arrows: s.arrows || [] };
+      }) };
+    } catch (e) { return { steps: [] }; }
+  }
+
+  var stepsOff = function () {};
+
+  function mountSteps(el, card, board) {
+    var box = el.querySelector('.dc-steps');
+    if (!box) return;
+    var steps = parseCallout(field(el, 'Callout')).steps;
+    box.innerHTML = '';
+    var rows = steps.map(function (s, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dc-step';
+      b.setAttribute('data-act', 'step' + i);
+      var n = document.createElement('span');
+      n.className = 'dc-step-n';
+      var live = s.play.length || s.arrows.length;
+      n.textContent = live ? '▶ ' + (i + 1) : String(i + 1);
+      var t = document.createElement('span');
+      t.className = 'dc-step-text';
+      t.textContent = s.text;
+      b.appendChild(n);
+      b.appendChild(t);
+      if (live) b.addEventListener('click', function (ev) { ev.stopPropagation(); run(i); });
+      box.appendChild(b);
+      return b;
+    });
+    stepsOff = function () { rows.forEach(function (r) { r.classList.remove('dc-step-now'); }); };
+    function run(i) {
+      var s = steps[i];
+      clearTimers();
+      token++;
+      stepsOff();
+      rows[i].classList.add('dc-step-now');
+      drawArrows(board, []);
+      var pos = playMoves(s.setup, card.start), last = s.setup[s.setup.length - 1] || card.line[card.line.length - 1];
+      markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
+      drawPieces(board, pos, false);
+      s.play.forEach(function (mv, j) {
+        later(400 + STEP_MS * j, function () {
+          pos = applyMove(pos, mv);
+          markSquares(board, { lastFrom: mv.slice(0, 2), lastTo: mv.slice(2, 4) });
+          drawPieces(board, pos, true);
+          if (j === s.play.length - 1) later(STEP_MS, function () { drawArrows(board, s.arrows); });
+        });
+      });
+      if (!s.play.length) later(400, function () { drawArrows(board, s.arrows); });   // a "why" step: arrows only
     }
   }
 
@@ -519,6 +611,7 @@
         drawPieces(board, card.target, true);
       });
     }
+    mountSteps(el, card, board);
     var stripEl = el.querySelector('.dc-strip');
     if (stripEl) tappableStrip(el, stripEl, card, board);
     var tagsEl = el.querySelector('.dc-tags');
@@ -758,7 +851,8 @@
     core: {
       startPosition: startPosition, applyMove: applyMove, playMoves: playMoves,
       placement: placement, parseMoves: parseMoves, findPunishment: findPunishment,
-      sanOf: sanOf, gradeMoves: gradeMoves, chipTags: chipTags, stripLabels: stripLabels
+      sanOf: sanOf, gradeMoves: gradeMoves, chipTags: chipTags, stripLabels: stripLabels,
+      parseCallout: parseCallout
     }
   };
   root.DerpChess = api;

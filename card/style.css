@@ -127,7 +127,11 @@
 .dc-twin { font-size: 14px; color: #e3e7eb; }
 .dc-chip.dc-chip-danger { background: #4a2a1c !important; color: #f7b98f !important; }
 .dc-chip.dc-chip-opportunity { background: #1e3d2a !important; color: #9fe0b4 !important; }
-.dc-callout { font-size: 14px; line-height: 1.4; color: #e3e7eb; max-width: 340px; margin-top: -4px; }
+.dc-steps { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: -2px; }
+.dc-steps:empty { display: none; }
+.dc-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dc-arrow-line { stroke: #f0883e; stroke-width: 0.17; stroke-linecap: round; opacity: 0.9; }
+.dc-arrow-head { fill: #f0883e; opacity: 0.9; }
 .dc-strip.dc-strip-tap { flex-wrap: wrap; justify-content: center; gap: 2px; }
 
 /* Anki's own stylesheet (desktop night mode, its button styles) outranks plain class rules, so the
@@ -192,6 +196,31 @@
 }
 .dc .dc-strip button.dc-mv.dc-mv-answer { background: #2b3138 !important; color: #e8e6e3 !important; font-weight: 600 !important; padding: 3px 8px !important; }
 .dc .dc-strip button.dc-mv.dc-mv-now { background: #3b4450 !important; color: #fff !important; }
+.dc .dc-steps button.dc-step,
+.dc .dc-steps button.dc-step:hover,
+.dc .dc-steps button.dc-step:active,
+.dc .dc-steps button.dc-step:focus {
+  display: flex !important;
+  gap: 10px !important;
+  align-items: flex-start !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 10px 12px !important;
+  min-width: 0 !important;
+  height: auto !important;
+  border: 1px solid #2c333b !important;
+  border-radius: 10px !important;
+  background: #1c2026 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: #e3e7eb !important;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  text-align: left !important;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dc .dc-steps button.dc-step.dc-step-now { border-color: #f0883e !important; background: #2a2219 !important; }
+.dc-step-n { flex: none; min-width: 30px; font-weight: 700; color: #f0883e; }
 
 /* term cards (0 Terminology): front and back share one layout (name · board · move bubbles); the
    front's board waits dimmed at the start, the back plays the moves and fills the bubbles in */

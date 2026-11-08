@@ -1,0 +1,333 @@
+"""The back's Danger / Opportunity steps (PRD §7): a short numbered walk-through under the chip, each
+step a button that plays its moves on the board (and draws arrows on a double attack).
+
+A card qualifies when the opponent's last move is itself a mistake (twins.is_trap). Then:
+
+Danger — players at the user's level often answer it with a move that loses (twins.bait):
+  1. "3…Nd4 sets a trap. This card's move, 4.Nxd4, is safe."                       plays the answer
+  2. "The trap: 33% of players at your level grab a pawn with 4.Nxe5. Then 4…Qg5 attacks two things
+     at once: your knight on e5 and your pawn on g2."                             plays bait + reply, arrows
+  3. "Most of them (45%) save the knight with 5.Nxf7. Then 5…Qxg2 6.Rf1 Qxe4+ 7.Be2 Nf3# is
+     checkmate."  The usual line: the user's moves are the ones players at their level choose most,
+     the opponent's are Stockfish's best; it ends at mate or once the user is BIG_LOSS down and the next
+     move is no capture. A double attack inside it ends a step there (with arrows), the rest follows.
+  4. "The best you can do after 4…Qg5 is 5.O-O, which guards g2. But 5…Qxe5 still wins your knight for
+     a pawn."  Stockfish's line (the punishment's own), left out when it is the usual line.
+Opportunity — no such bait:
+  1. "4.Ng5 hands you the advantage. This card's move, 4…Qxg5, takes it: it wins a knight."
+  2. (when the answer takes an unguarded piece, or attacks two things) "Why: …" with an arrow.
+
+Words come from counting material and from the board (what a piece attacks, what is unguarded), never
+an LLM. Pure apart from the engine and the explorer (both cached).
+"""
+from __future__ import annotations
+
+import json
+from collections import Counter
+
+import chess
+
+from . import punish
+from .notes import move_label
+from .tree import Card
+from .twins import bait, is_trap
+
+MAX_USUAL = 8          # half-moves the usual line may run
+MIN_GAMES = 20         # games at a position before "players at your level" may speak for it
+BIG_LOSS = 2           # the usual line stops once the user is this much material down (vs before the bait)
+MAX_GAIN_PLIES = 6     # an Opportunity's answer line: half-moves it may run until the gain settles
+COUNT_WORDS = {2: "two", 3: "three", 4: "four"}
+WINNING_CP = 300       # Stockfish this far ahead after the answer: "and you are clearly winning"
+KING_VALUE = 100
+
+
+def _board(path: list[str]) -> chess.Board:
+    b = chess.Board()
+    for san in path:
+        b.push_san(san)
+    return b
+
+
+def _value(piece: chess.Piece) -> int:
+    return KING_VALUE if piece.piece_type == chess.KING else punish.VALUE[piece.piece_type]
+
+
+def targets(board: chess.Board, square: int) -> list[int]:
+    """What the piece on `square` (just moved) attacks that matters: the other side's pieces, not the
+    king, that nothing of theirs guards or that are worth more than the attacker. Largest first."""
+    attacker = board.piece_at(square)
+    if attacker is None:
+        return []
+    side = not attacker.color
+    out = [sq for sq in board.attacks(square)
+           if (p := board.piece_at(sq)) is not None and p.color == side and p.piece_type != chess.KING
+           and (not board.is_attacked_by(side, sq) or punish.VALUE[p.piece_type] > _value(attacker))]
+    return sorted(out, key=lambda sq: (-punish.VALUE[board.piece_at(sq).piece_type], sq))
+
+
+def _thing(board: chess.Board, sq: int, whose: str) -> str:
+    return f"{whose} {punish.NAME[board.piece_at(sq).piece_type]} on {chess.square_name(sq)}"
+
+
+def attack_words(board: chess.Board, square: int, whose: str) -> tuple[str, list[list[str]]]:
+    """(' attacks two things at once: your knight on e5 and your pawn on g2', arrows) for the piece
+    that just moved to `square`; ('', []) when it attacks fewer than two such things."""
+    ts = targets(board, square)
+    if len(ts) < 2:
+        return "", []
+    names = [_thing(board, t, whose) for t in ts]
+    listed = ", ".join(names[:-1]) + " and " + names[-1]
+    arrows = [[chess.square_name(square), chess.square_name(t)] for t in ts]
+    return f" attacks {COUNT_WORDS.get(len(ts), len(ts))} things at once: {listed}", arrows
+
+
+def gain_words(board: chess.Board, moves: list[chess.Move], me: bool) -> str:
+    """What the sequence wins for `me`: 'a knight', 'a knight for a pawn' ('' when nothing net)."""
+    lost, got = Counter(), Counter()
+    b = board.copy()
+    for m in moves:
+        victim = b.piece_at(m.to_square)
+        if victim is None and b.is_en_passant(m):
+            victim = chess.Piece(chess.PAWN, not b.turn)
+        if victim is not None and victim.piece_type in punish.VALUE:
+            (lost if victim.color == me else got)[victim.piece_type] += 1
+        b.push(m)
+    both = lost & got
+    lost, got = lost - both, got - both
+    if not got:
+        return ""
+    return punish.pieces(got) + (f" for {punish.pieces(lost)}" if lost else "")
+
+
+def _seq(board: chess.Board, moves: list[chess.Move]) -> str:
+    return punish.sequence_text(board, moves, board.ply())
+
+
+def _uci(moves: list[chess.Move]) -> list[str]:
+    return [m.uci() for m in moves]
+
+
+def usual_line(board: chess.Board, me: bool, base: int, engine, explorer, band: list[int]) -> dict:
+    """From `board` (the user to move): the user's most played move at their level, Stockfish's reply,
+    and so on. {moves, shares (per user move, percent), end: 'mate' | 'loss' | None}. Stops at mate, at
+    the first point where the user is BIG_LOSS down from `base` and the next move is no capture, when too
+    few games reach a position, or after MAX_USUAL half-moves."""
+    b, moves, shares = board.copy(), [], []
+    for _ in range(MAX_USUAL):
+        if b.is_game_over():
+            break
+        if b.turn == me:
+            total, ms = explorer.moves(b, band)
+            if total < MIN_GAMES or not ms:
+                break
+            nxt, share = b.parse_san(ms[0]["san"]), 100 * ms[0]["games"] / total
+        else:
+            nxt, share = b.parse_san(engine.top(b)[0][0]), None
+        if moves and base - punish.material(b, me) >= BIG_LOSS and not b.is_capture(nxt):
+            return {"moves": moves, "shares": shares, "end": "loss"}
+        b.push(nxt)
+        moves.append(nxt)
+        if share is not None:
+            shares.append(share)
+        if b.is_checkmate():
+            return {"moves": moves, "shares": shares, "end": "mate"}
+    if moves and base - punish.material(b, me) >= BIG_LOSS:
+        return {"moves": moves, "shares": shares, "end": "loss"}
+    return {"moves": moves, "shares": shares, "end": None}
+
+
+def _verb(board: chess.Board, move: chess.Move, attacked: list[int]) -> str:
+    """How the user's move reads in 'Most of them (45%) ___ 5.Nxf7'."""
+    if move.from_square in attacked:
+        return f"save the {punish.NAME[board.piece_at(move.from_square).piece_type]} with"
+    if board.is_check():
+        return "block the check with" if board.piece_at(move.from_square).piece_type != chess.KING else "move the king:"
+    if board.is_capture(move):
+        return "take with"
+    return "play"
+
+
+def _outcome(board: chess.Board, moves: list[chess.Move], me: bool, start: chess.Board) -> str:
+    """'is checkmate.' / 'wins your knight for a pawn.' for a line played from `board`; the material
+    is counted from `start` (before the bait), so what the user grabbed is set against what they lose."""
+    end = board.copy()
+    for m in moves:
+        end.push(m)
+    if end.is_checkmate():
+        return "is checkmate."
+    lead = board.move_stack[len(start.move_stack):]       # the moves from `start` to `board`
+    return f"wins {punish.trade_words(start, lead + moves, me)}."
+
+
+def danger(card: Card, bt: dict, engine, explorer, band: list[int]) -> list[dict]:
+    n = len(card.path)
+    start = _board(card.path)
+    me = start.turn
+    base = punish.material(start, me)
+    mistake, answer = move_label(n - 1, card.path[-1]), move_label(n, card.answer)
+    steps = [{"text": f"{mistake} sets a trap. This card's move, {answer}, is safe.",
+              "setup": [], "play": [start.parse_san(card.answer).uci()], "arrows": []}]
+
+    bait_mv = chess.Move.from_uci(bt["move"])
+    grabbed = start.piece_at(bait_mv.to_square)
+    hits = [sq for sq in _play(start, bait_mv).attacks(bait_mv.to_square)
+            if (p := start.piece_at(sq)) is not None and p.color != me and p.piece_type not in (chess.PAWN, chess.KING)]
+    if grabbed is not None and grabbed.piece_type in punish.VALUE:
+        how = f"grab a {punish.NAME[grabbed.piece_type]} with"
+    elif hits:
+        how = f"attack {_thing(start, max(hits, key=lambda q: punish.VALUE[start.piece_at(q).piece_type]), 'their')} with"
+    else:
+        how = "play"
+    after_bait = start.copy()
+    after_bait.push(bait_mv)
+    hit = chess.Move.from_uci(bt["reply"][0])
+    hit_label = move_label(after_bait.ply(), after_bait.san(hit))
+    after_hit = after_bait.copy()
+    after_hit.push(hit)
+    words, arrows = attack_words(after_hit, hit.to_square, "your")
+    if not words and after_hit.is_check():
+        words = " is check"
+    steps.append({"text": f"The trap: {round(bt['share'])}% of players at your level {how} {bt['san']}. "
+                          f"Then {hit_label}{words}.",
+                  "setup": [], "play": _uci([bait_mv, hit]), "arrows": arrows})
+    trap_moves = [bait_mv, hit]
+    attacked = targets(after_hit, hit.to_square)
+
+    usual = usual_line(after_hit, me, base, engine, explorer, band)
+    um = usual["moves"]
+    if usual["end"] and um:
+        first = um[0]
+        lead = f"Most of them ({round(usual['shares'][0])}%) {_verb(after_hit, first, attacked)} " \
+               f"{move_label(after_hit.ply(), after_hit.san(first))}."
+        split, at_split = None, None
+        if not arrows:                       # an opponent's double attack inside the line ends a step there
+            b = after_hit.copy()
+            for i, m in enumerate(um):
+                b.push(m)
+                if b.turn == me and attack_words(b, m.to_square, "your")[0]:
+                    split, at_split = i, b.copy()
+                    break
+        if split is not None and split + 1 < len(um):
+            w, arr = attack_words(at_split, um[split].to_square, "your")
+            b1 = _play(after_hit, first)
+            then = f" Then {_seq(b1, um[1:split + 1])}{w}." if split >= 1 else f"{w}."
+            steps.append({"text": lead + then, "setup": _uci(trap_moves), "play": _uci(um[:split + 1]), "arrows": arr})
+            b2 = at_split
+            rest = um[split + 1:]
+            steps.append({"text": f"{_seq(b2, rest)} {_outcome(b2, rest, me, start)}",
+                          "setup": _uci(trap_moves + um[:split + 1]), "play": _uci(rest), "arrows": []})
+        else:
+            tail = um[1:]
+            b1 = _play(after_hit, first)
+            then = f" Then {_seq(b1, tail)} {_outcome(b1, tail, me, start)}" if tail else \
+                   f" That {_outcome(after_hit, [first], me, start)}"
+            steps.append({"text": lead + then, "setup": _uci(trap_moves), "play": _uci(um), "arrows": []})
+
+    best_line = [chess.Move.from_uci(u) for u in bt["reply"][1:]]
+    if best_line and _uci(best_line) != _uci(um[:len(best_line)]):
+        best = best_line[0]
+        guards = [t for t in attacked if _play(after_hit, best).is_attacked_by(me, t)]
+        guard = f", which guards {chess.square_name(guards[0])}" if guards else ""
+        b1 = _play(after_hit, best)
+        rest = best_line[1:]
+        tail = f" But {_seq(b1, rest)} still {_outcome(b1, rest, me, start)}" if rest else ""
+        steps.append({"text": f"The best you can do after {hit_label} is "
+                              f"{move_label(after_hit.ply(), after_hit.san(best))}{guard}.{tail}",
+                      "setup": _uci(trap_moves), "play": _uci(best_line), "arrows": []})
+    return steps
+
+
+def _play(board: chess.Board, move: chess.Move) -> chess.Board:
+    b = board.copy()
+    b.push(move)
+    return b
+
+
+def lead_words(points: int) -> str:
+    """A material lead in pawns -> words: 'a pawn', 'two pawns', 'a piece'."""
+    return {1: "a pawn", 2: "two pawns"}.get(points, "a piece" if points <= 4 else "more than a piece")
+
+
+def _losing_recapture(after: chess.Board, ans: chess.Move, engine) -> tuple | None:
+    """When the answer took a guarded piece and EVERY recapture on that square leaves the user
+    WINNING_CP or more ahead (Stockfish): the recapture with the cheapest piece (the natural one), with the
+    user's best reply and Stockfish's line after it (up to 3 half-moves). None otherwise (no recapture, or
+    one that holds)."""
+    found = None
+    for back in sorted(after.legal_moves, key=lambda m: (_value(after.piece_at(m.from_square)), m.uci())):
+        if back.to_square != ans.to_square:
+            continue
+        r = engine.line(_play(after, back))
+        if r["cp"] < WINNING_CP:               # the user to move, so their own score
+            return None
+        found = found or (back, [chess.Move.from_uci(u) for u in r["pv"][:3]])
+    return found
+
+
+def opportunity(card: Card, engine) -> list[dict]:
+    n = len(card.path)
+    start = _board(card.path)
+    me = start.turn
+    mistake, answer = move_label(n - 1, card.path[-1]), move_label(n, card.answer)
+    ans = start.parse_san(card.answer)
+    after = _play(start, ans)
+    r = engine.line(after)
+    pv = [chess.Move.from_uci(u) for u in r["pv"]][:MAX_GAIN_PLIES]
+    # the gain: at the first quiet point after the user is up material, and only if it still holds
+    # at the end of the line (a pawn won back later is no gain)
+    line, b, won = [ans], after.copy(), ""
+    end = after.copy()
+    for u in r["pv"]:                      # the whole line Stockfish gives, not just the window
+        end.push_uci(u)
+    held = punish.material(end, me) - punish.material(start, me)
+    for m in pv + [None]:
+        gain = punish.material(b, me) - punish.material(start, me)
+        if gain >= 1 and held >= gain and (m is None or not b.is_capture(m)):
+            won = gain_words(start, line, me)
+            break
+        if m is None:
+            break
+        line.append(m)
+        b.push(m)
+    lead = punish.material(start, me)
+    head = f"{mistake} hands you the advantage" + (f": you stay {lead_words(lead)} up" if lead >= 1 and not won else "")
+    text = f"{head}. This card's move, {answer}, takes it"
+    if won:
+        text += f": {_seq(start, line)} wins {won}" if len(line) > 1 else f": it wins {won}"
+    if -r["cp"] >= WINNING_CP:
+        text += ", and you are clearly winning"
+    steps = [{"text": text + ".", "setup": [], "play": _uci(line if won else [ans]), "arrows": []}]
+
+    captured = start.piece_at(ans.to_square)
+    retake = _losing_recapture(after, ans, engine) if start.is_capture(ans) else None
+    if retake and _uci(line[1:2]) == [retake[0].uci()]:
+        retake = None                          # the first step's line already shows that recapture
+    if retake:
+        back, reply_line = retake
+        steps.append({"text": f"Why it works: taking back with {move_label(after.ply(), after.san(back))} loses. "
+                              f"{_seq(_play(after, back), reply_line)}, and you are clearly winning.",
+                      "setup": [ans.uci()], "play": _uci([back] + reply_line), "arrows": []})
+    elif captured is not None and captured.piece_type in punish.VALUE and not start.is_attacked_by(not me, ans.to_square):
+        steps.append({"text": f"Why: {mistake} leaves {_thing(start, ans.to_square, 'their')} unguarded, "
+                              f"and {answer} takes it.",
+                      "setup": [], "play": [], "arrows": [[chess.square_name(ans.from_square), chess.square_name(ans.to_square)]]})
+    else:
+        words, arrows = attack_words(after, ans.to_square, "their")
+        if words:
+            steps.append({"text": f"Why: {answer}{words}.", "setup": [], "play": [ans.uci()], "arrows": arrows})
+    return steps
+
+
+def callout(card: Card, engine, explorer, band: list[int], verdicts: dict[str, list[dict]]) -> tuple[str, str] | None:
+    """(tag, Callout JSON) for the back: ('danger', …) when the opponent's mistake comes with bait the
+    user's level often takes, ('opportunity', …) when it does not; None when the opponent's move is no
+    mistake. The JSON: {"kind", "steps": [{text, setup, play, arrows}]} (card script parseCallout)."""
+    if not is_trap(card, engine):
+        return None
+    bt = bait(card, explorer, band, verdicts)
+    if bt:
+        kind, steps = "danger", danger(card, bt, engine, explorer, band)
+    else:
+        kind, steps = "opportunity", opportunity(card, engine)
+    return kind, json.dumps({"kind": kind, "steps": steps}, ensure_ascii=False)
+

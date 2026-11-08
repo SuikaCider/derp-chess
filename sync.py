@@ -39,6 +39,7 @@ from derp_chess import notes as notes_mod  # noqa: E402
 from derp_chess import punish  # noqa: E402
 from derp_chess import settings as settings_mod  # noqa: E402
 from derp_chess import terms as terms_mod  # noqa: E402
+from derp_chess import steps as steps_mod  # noqa: E402
 from derp_chess import twins  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
 from derp_chess.explorer import Explorer  # noqa: E402
@@ -376,7 +377,7 @@ def main() -> int:
                                                          explorer, s["band"]["strong_ratings"]) for cd in white + black}
         callouts = {}           # PRD §7: card Key -> (danger / opportunity, the sentence under the chip)
         for cd in white + black:
-            co = twins.callout(cd, engine, explorer, s["band"]["ratings"], puns)
+            co = steps_mod.callout(cd, engine, explorer, s["band"]["ratings"], puns)
             if co:
                 callouts[notes_mod.card_key(cd)] = co
     finally:
@@ -407,7 +408,9 @@ def main() -> int:
           f"{sum(t == 'opportunity' for t, _ in callouts.values())} opportunity")
     for cd in wave:
         if (co := callouts.get(notes_mod.card_key(cd))):
-            print(f"    {co[0]:<11} {cd.side[0]}  {co[1]}")
+            print(f"    {co[0]:<11} {cd.side[0]}  {notes_mod.numbered(cd.path)} → {notes_mod.move_label(len(cd.path), cd.answer)}")
+            for i, st in enumerate(json.loads(co[1])["steps"], 1):
+                print(f"      {i}. {st['text']}{'  ↗ ' + ' '.join(a + b for a, b in st['arrows']) if st['arrows'] else ''}")
     fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] in open_cards - opened]
     print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} of {len(wave)} cards (in Anki {len(intervals)}, open "
           f"{len(opened)}) · opening now {len(fresh)} · gate: a card's interval >= {gate} days")

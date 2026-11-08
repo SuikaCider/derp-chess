@@ -143,15 +143,16 @@ def pun(c: Card, san: str, kind: str, reply: str, text: str) -> dict:
     return {"move": mv.uci(), "san": N.move_label(len(c.path), san), "kind": kind, "reply": ucis, "text": text}
 
 
-def test_callouts() -> None:
+def test_bait() -> None:
     nd4 = card("White", "e4 e5 Nf3 Nc6 Bc4 Nd4", "Nxd4")
     knight = pun(nd4, "Nxe5", "blunder", "Qg5 O-O Qxe5", "4…Qg5 5.O-O Qxe5 wins your knight for a pawn.")
     pawn = pun(nd4, "d3", "blunder", "Nxf3+ gxf3", "a pawn line")       # stand-in: a blunder that loses no piece
     v = {N.card_key(nd4): [knight, pawn]}
     ex = FakeExplorer({"e4 e5 Nf3 Nc6 Bc4 Nd4": [("Nxd4", 34), ("Nxe5", 33), ("d3", 10), ("c3", 9), ("O-O", 14)]})
     bt = twins.bait(nd4, ex, [1000], v)
-    check("bait: the common move whose punishment costs a knight for a pawn (net 2)",
-          bt is not None and bt["san"] == "4.Nxe5" and round(bt["share"]) == 33, str(bt))
+    check("bait: the common move whose punishment costs a knight for a pawn (net 2), with its line",
+          bt is not None and bt["san"] == "4.Nxe5" and round(bt["share"]) == 33 and bt["move"] == "f3e5"
+          and bt["reply"] == knight["reply"], str(bt))
     rare = FakeExplorer({"e4 e5 Nf3 Nc6 Bc4 Nd4": [("Nxd4", 96), ("Nxe5", 4)]})
     check("bait: not under 5% of games", twins.bait(nd4, rare, [1000], v) is None)
     five = FakeExplorer({"e4 e5 Nf3 Nc6 Bc4 Nd4": [("Nxd4", 95), ("Nxe5", 5)]})
@@ -167,16 +168,6 @@ def test_callouts() -> None:
     worse = {N.card_key(nd4): [dict(knight, kind="worse")]}
     check("bait: only a blunder (the punishment plays a line), not 'worse'", twins.bait(nd4, ex, [1000], worse) is None)
     check("bait: no games at the position → none", twins.bait(nd4, FakeExplorer({}), [1000], v) is None)
-    e = FakeEngine({"e4 e5 Nf3 Nc6 Bc4": -30}, {"e4 e5 Nf3 Nc6 Bc4 Nd4": 144})
-    co = twins.callout(nd4, e, ex, [1000], v)
-    check("callout: a mistake with bait is a danger, its sentence names the share, the bait and its punishment",
-          co == ("danger", "3…Nd4 is a mistake, but a tricky one: 33% of players at your level answer 4.Nxe5, "
-                           "and 4…Qg5 5.O-O Qxe5 wins your knight for a pawn."), str(co))
-    co = twins.callout(nd4, e, rare, [1000], v)
-    check("callout: a mistake without bait is an opportunity",
-          co == ("opportunity", "3…Nd4 is a mistake: it hands you an advantage, and 4.Nxd4 is how you take it."), str(co))
-    calm = FakeEngine({"e4 e5 Nf3 Nc6 Bc4": -30}, {"e4 e5 Nf3 Nc6 Bc4 Nd4": 60})
-    check("callout: no mistake → none", twins.callout(nd4, calm, ex, [1000], v) is None)
 
 
 def test_spacing() -> None:
@@ -208,7 +199,7 @@ def test_spacing() -> None:
 
 def main() -> int:
     print("test_twins  near-twins · trap tags · twin spacing (no Stockfish)")
-    for t in (test_twins, test_traps, test_callouts, test_spacing):
+    for t in (test_twins, test_traps, test_bait, test_spacing):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

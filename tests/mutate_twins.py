@@ -32,7 +32,6 @@ MUTANTS = [  # (label, file, old text, new text)
     ("bait loss from after the move", "twins.py", '        after = b.copy()\n        for u in [v["move"]] + v["reply"]:',
      '        after = b.copy()\n        after.push_uci(v["move"])\n        before = punish.material(after, me)\n        for u in v["reply"]:'),
     ("worse counts as bait", "twins.py", 'if not v or v["kind"] != "blunder":', "if not v:"),
-    ("danger and opportunity swapped", "twins.py", "    if bt:\n        return (\"danger\"", "    if not bt:\n        return (\"danger\""),
     ("no spacing", "notes.py", "    if not apart:\n        return merged\n", "    return merged\n"),
     ("gap off by one", "notes.py", "out[max(0, len(out) - gap + 1):]", "out[max(0, len(out) - gap + 2):]"),
     ("short look-back at the start", "notes.py", "out[max(0, len(out) - gap + 1):]", "out[len(out) - gap + 1:]"),

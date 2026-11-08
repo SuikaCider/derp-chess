@@ -653,6 +653,12 @@ class FakeModels:
 
 
 def test_model_fields() -> None:
+    d = install_card.CARD_DIR
+    check("card script: the installer's file exists and every template loads that same version",
+          (d / install_card.SCRIPT).is_file() and all(
+              install_card.SCRIPT in (d / t).read_text(encoding="utf-8") and
+              f"version === {install_card.MODEL_VERSION})" in (d / t).read_text(encoding="utf-8")
+              for t in ("front.html", "back.html", "term_front.html", "term_back.html")), install_card.SCRIPT)
     css = (install_card.CARD_DIR / "style.css").read_text(encoding="utf-8")
     old = N.FIELDS[:-1]
     m = FakeModels(old)
