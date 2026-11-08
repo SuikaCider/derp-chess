@@ -7,10 +7,14 @@ slip or as good as this card's ("close") is no hazard, so it is not a twin. Each
 twin, the one met most often ("Don't confuse with: after 4.d3 → 4…Nf6."); the new-card order keeps
 twins apart (notes.ordered).
 
-Trap: a card whose position comes from an opponent's move that is itself a pawn or more worse for them
-than the position before it (Stockfish: the user's score after the reply minus the user's score after
-their own move before it). That reply is the "common reply that is a known blunder" (3…Nd4): it is
-common, since it has a card.
+Danger / Opportunity: a card whose position comes from an opponent's move that is itself a pawn or more
+worse for them than the position before it (Stockfish: the user's score after the reply minus the user's
+score after their own move before it; is_trap). It is common, since it has a card. If players at the
+user's level often answer it with a move that loses more than a pawn (bait), the card is a Danger
+("3…Nd4 is a mistake, but a tricky one: 33% of players at your level answer 4.Nxe5, and 4…Qg5 5.O-O
+Qxe5 wins your knight for a pawn."); otherwise an Opportunity ("4.Ng5 is a mistake: it hands you an
+advantage, and 4…Qxg5 is how you take it."). The tag (`danger` / `opportunity`) shows as the back's
+chip, the sentence under it (the Callout field).
 """
 from __future__ import annotations
 
@@ -22,6 +26,8 @@ from .tree import Card
 
 MISTAKES = ("blunder", "worse")   # punishment kinds that make a sibling a twin
 TRAP_CP = 100                      # the reply hands the user a pawn or more
+BAIT_SHARE = 5.0                   # percent of games at the user's level: a move this common can be bait
+BAIT_LOSS = 2                      # the bait's punishment leaves the user this much material down (more than a pawn)
 
 
 def siblings(a: Card, b: Card) -> bool:
@@ -81,3 +87,42 @@ def is_trap(card: Card, engine, cp: int = TRAP_CP) -> bool:
     before = punish.user_score(engine, b, b.parse_san(card.path[-2]))["cp"]
     after = engine.top(_board(card.path))[0][1]
     return after - before >= cp
+
+
+def bait(card: Card, explorer, band: list[int], verdicts: dict[str, list[dict]]) -> dict | None:
+    """The tempting wrong move in a card's position: the most played move at the user's level (at least
+    BAIT_SHARE percent of games) whose punishment is a blunder that leaves the user BAIT_LOSS or more
+    material down, counted from before that move, or mated. {san, share, text} or None."""
+    b = _board(card.path)
+    total, moves = explorer.moves(b, band)
+    if not total:
+        return None
+    pun = {v["move"]: v for v in verdicts.get(card_key(card), [])}
+    me, before = b.turn, punish.material(b, b.turn)
+    for m in moves:                                # most played first
+        share = 100 * m["games"] / total
+        if share < BAIT_SHARE:
+            break
+        v = pun.get(b.parse_san(m["san"]).uci())
+        if not v or v["kind"] != "blunder":
+            continue
+        after = b.copy()
+        for u in [v["move"]] + v["reply"]:
+            after.push_uci(u)
+        if after.is_checkmate() or before - punish.material(after, me) >= BAIT_LOSS:
+            return {"san": v["san"], "share": share, "text": v["text"]}
+    return None
+
+
+def callout(card: Card, engine, explorer, band: list[int], verdicts: dict[str, list[dict]]) -> tuple[str, str] | None:
+    """(tag, sentence) for the back: ("danger", …) when the opponent's mistake comes with bait the user's
+    level often takes, ("opportunity", …) when it does not; None when the opponent's move is no mistake."""
+    if not is_trap(card, engine):
+        return None
+    n = len(card.path)
+    mistake, answer = move_label(n - 1, card.path[-1]), move_label(n, card.answer)
+    bt = bait(card, explorer, band, verdicts)
+    if bt:
+        return ("danger", f"{mistake} is a mistake, but a tricky one: {round(bt['share'])}% of players at your "
+                          f"level answer {bt['san']}, and {bt['text']}")
+    return ("opportunity", f"{mistake} is a mistake: it hands you an advantage, and {answer} is how you take it.")

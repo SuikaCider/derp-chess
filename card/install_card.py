@@ -26,10 +26,10 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 8
+MODEL_VERSION = 9
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
-          "Opening", "FullLine", "Reached", "Punishments", "Twin"]
+          "Opening", "FullLine", "Reached", "Punishments", "Twin", "Callout"]
 SCRIPT = f"_derp_chess_v{MODEL_VERSION}.js"
 TERM_MODEL = "Derp Chess Term"     # terminology cards (sync.py); same media and styling
 TERM_FIELDS = ["Key", "Name", "Family", "Variation", "Side", "Line", "Strip"]
@@ -71,7 +71,8 @@ def load_notes(path: Path) -> tuple[str, list[dict]]:
     notes = []
     for n in data["notes"]:
         fields = dict(n["fields"])
-        fields.setdefault("Twin", "")          # older note files have no near-twin field
+        fields.setdefault("Twin", "")          # older note files have no near-twin / callout fields
+        fields.setdefault("Callout", "")
         missing = [f for f in FIELDS if f not in fields]
         extra = [f for f in fields if f not in FIELDS]
         assert not missing and not extra, f"note {fields.get('Key')}: missing {missing}, unknown {extra}"

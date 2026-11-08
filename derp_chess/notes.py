@@ -16,7 +16,7 @@ from .explorer import key
 from .tree import Card
 
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
-          "Opening", "FullLine", "Reached", "Punishments", "Twin"]    # = card/install_card.py FIELDS
+          "Opening", "FullLine", "Reached", "Punishments", "Twin", "Callout"]    # = card/install_card.py FIELDS
 OPENINGS_DECK = "1 Openings"
 TERMINOLOGY_DECK = "0 Terminology"
 
@@ -50,9 +50,10 @@ def deck_for(side: str, parent: str) -> str:
     return f"{parent}::{deck}" if parent else deck
 
 
-def note(card: Card, parent: str, twin: str = "", trap: bool = False) -> dict:
+def note(card: Card, parent: str, twin: str = "", callout: tuple[str, str] | None = None) -> dict:
     """{fields, tags, deck} for one card. The card's moves are replayed, so an illegal path raises.
-    `twin` = the back's "Don't confuse with" text (twins.text); `trap` adds the tag `trap` (PRD §7)."""
+    `twin` = the back's "Don't confuse with" text (twins.text); `callout` = (tag, sentence) from
+    twins.callout: the tag `danger` / `opportunity` and the sentence under its chip (PRD §7)."""
     board = chess.Board()
     line = []
     for san in card.path:
@@ -77,12 +78,13 @@ def note(card: Card, parent: str, twin: str = "", trap: bool = False) -> dict:
         "Reached": reached_text(card.reach),
         "Punishments": "[]",            # sync fills these from Stockfish (punish.py)
         "Twin": twin,
+        "Callout": callout[1] if callout else "",
     }
     tags = [f"side::{card.side}", f"move::{card.move_no:02d}"]
     if card.line:
         tags.append(opening_tag(card.line))
-    if trap:
-        tags.append("trap")
+    if callout:
+        tags.append(callout[0])
     return {"fields": fields, "tags": sorted(tags), "deck": deck_for(card.side, parent)}
 
 

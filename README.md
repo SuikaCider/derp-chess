@@ -54,8 +54,14 @@ taking turns, near-twins at least 7 places apart (below). Cards you have studied
 opponent's last one, and one card's answer played in the other's position loses a pawn or more
 (after 3.Bc4 Bc5, 4.d3 is answered 4…Nf6, but after 4.Ng5, 4…Nf6 leaves the knight to take: 4…Qxg5).
 The back of such a card says "Don't confuse with: after 4.d3 → 4…Nf6." A card whose position comes
-from an opponent's move that itself gives you a pawn or more (3…Nd4, the Blackburne-Kostić Gambit)
-gets the tag `trap`, shown on the back as a Trap chip. Sync prints both counts on its TWINS line.
+from an opponent's move that itself gives you a pawn or more is a **Danger** when at least 5% of players
+at your level answer it with a move that leaves them more than a pawn down (3…Nd4: 33% play 4.Nxe5,
+and 4…Qg5 5.O-O Qxe5 wins the knight for a pawn), else an **Opportunity** (4.Ng5: 4…Qxg5 takes the
+knight). The back shows the label as a chip with a sentence under it; the tag (`danger` /
+`opportunity`) finds them in Anki's browser. Sync prints the counts and sentences on its TWINS line.
+
+**Replaying the line.** On the back, tap any move in the move strip: the board goes to the position
+before it and plays from there to the card's answer.
 
 **Opening names.** Every opening name your cards pass through ("Italian Game", "Italian Game: Giuoco
 Piano") gets a card of its own in `0 Terminology`: the front asks for the name's moves, the back plays

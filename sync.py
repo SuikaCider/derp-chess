@@ -374,7 +374,11 @@ def main() -> int:
         fetched = explorer.fetched
         puns = {notes_mod.card_key(cd): punish.for_path(cd.path, cd.answer, engine, round(s["cards"]["near_tie_pawns"] * 100),
                                                          explorer, s["band"]["strong_ratings"]) for cd in white + black}
-        traps = {notes_mod.card_key(cd) for cd in white + black if twins.is_trap(cd, engine)}   # PRD §7
+        callouts = {}           # PRD §7: card Key -> (danger / opportunity, the sentence under the chip)
+        for cd in white + black:
+            co = twins.callout(cd, engine, explorer, s["band"]["ratings"], puns)
+            if co:
+                callouts[notes_mod.card_key(cd)] = co
     finally:
         engine.close()
     uw, ub = notes_mod.unlocked(white, intervals, gate, opened), notes_mod.unlocked(black, intervals, gate, opened)
@@ -383,7 +387,7 @@ def main() -> int:
     apart = twins.apart(white + black, puns)
     wave = notes_mod.ordered(white, black, apart)  # every card goes into Anki; the locked ones wait suspended
     notes = [notes_mod.note(card, parent, twins.text(twin_of[k]) if (k := notes_mod.card_key(card)) in twin_of else "",
-                            k in traps) for card in wave]
+                            callouts.get(k)) for card in wave]
     for n in notes:                               # PRD §7: what the card says about every other move
         n["fields"]["Punishments"] = json.dumps(puns[n["fields"]["Key"]], ensure_ascii=False)
     owned = sum(1 for cd in white + black if cd.extra.get("own_game"))
@@ -398,10 +402,12 @@ def main() -> int:
     pos = {notes_mod.card_key(cd): i for i, cd in enumerate(wave)}
     closest = min((abs(pos[a] - pos[b]) for a, b in map(tuple, apart)), default=0)
     print(f"  TWINS      {len(apart)} near-twin pairs · {len(twin_of)} cards say \"Don't confuse with\" · closest pair "
-          f"{closest} places apart in the new-card order (aim {notes_mod.TWIN_GAP}) · {len(traps)} trap card(s)")
+          f"{closest} places apart in the new-card order (aim {notes_mod.TWIN_GAP}) · "
+          f"{sum(t == 'danger' for t, _ in callouts.values())} danger · "
+          f"{sum(t == 'opportunity' for t, _ in callouts.values())} opportunity")
     for cd in wave:
-        if notes_mod.card_key(cd) in traps:
-            print(f"    trap  {cd.side[0]}  {notes_mod.numbered(cd.path)} → {notes_mod.move_label(len(cd.path), cd.answer)}")
+        if (co := callouts.get(notes_mod.card_key(cd))):
+            print(f"    {co[0]:<11} {cd.side[0]}  {co[1]}")
     fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] in open_cards - opened]
     print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} of {len(wave)} cards (in Anki {len(intervals)}, open "
           f"{len(opened)}) · opening now {len(fresh)} · gate: a card's interval >= {gate} days")

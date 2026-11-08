@@ -125,7 +125,10 @@
 .dc-chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: #22303d; color: #b9d8f5; }
 .dc-reached { font-size: 13px; }
 .dc-twin { font-size: 14px; color: #e3e7eb; }
-.dc-chip.dc-chip-trap { background: #3a3220 !important; color: #f2c46d !important; }
+.dc-chip.dc-chip-danger { background: #4a2a1c !important; color: #f7b98f !important; }
+.dc-chip.dc-chip-opportunity { background: #1e3d2a !important; color: #9fe0b4 !important; }
+.dc-callout { font-size: 14px; line-height: 1.4; color: #e3e7eb; max-width: 340px; margin-top: -4px; }
+.dc-strip.dc-strip-tap { flex-wrap: wrap; justify-content: center; gap: 2px; }
 
 /* Anki's own stylesheet (desktop night mode, its button styles) outranks plain class rules, so the
    colours and button shapes the card depends on are pinned here. */
@@ -168,6 +171,27 @@
   color: #e8e6e3 !important;
 }
 .dc .dc-buttons button[aria-pressed="true"] { background: #3a3220 !important; }
+.dc .dc-strip button.dc-mv,
+.dc .dc-strip button.dc-mv:hover,
+.dc .dc-strip button.dc-mv:active,
+.dc .dc-strip button.dc-mv:focus {
+  margin: 0 !important;
+  padding: 3px 4px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: #a3abb4 !important;
+  font: inherit !important;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dc .dc-strip button.dc-mv.dc-mv-answer { background: #2b3138 !important; color: #e8e6e3 !important; font-weight: 600 !important; padding: 3px 8px !important; }
+.dc .dc-strip button.dc-mv.dc-mv-now { background: #3b4450 !important; color: #fff !important; }
 
 /* term cards (0 Terminology): front and back share one layout (name · board · move bubbles); the
    front's board waits dimmed at the start, the back plays the moves and fills the bubbles in */

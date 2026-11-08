@@ -119,6 +119,66 @@ def test_traps() -> None:
           not twins.is_trap(card("Black", "e4", "e5"), e))
 
 
+class FakeExplorer:
+    """Explorer.moves from a table: position (moves as SAN) -> [(san, games)]."""
+
+    def __init__(self, table: dict):
+        self.table = {board(k).epd(): v for k, v in table.items()}
+
+    def moves(self, b: chess.Board, ratings: list[int]):
+        rows = self.table.get(b.epd(), [])
+        return sum(g for _, g in rows), [{"san": s, "games": g} for s, g in sorted(rows, key=lambda r: -r[1])]
+
+
+def pun(c: Card, san: str, kind: str, reply: str, text: str) -> dict:
+    """A stored punishment: `san` in `c`'s position, then `reply` (SAN, played on)."""
+    b = board(" ".join(c.path))
+    mv = b.parse_san(san)
+    b.push(mv)
+    ucis = []
+    for r in reply.split():
+        m = b.parse_san(r)
+        ucis.append(m.uci())
+        b.push(m)
+    return {"move": mv.uci(), "san": N.move_label(len(c.path), san), "kind": kind, "reply": ucis, "text": text}
+
+
+def test_callouts() -> None:
+    nd4 = card("White", "e4 e5 Nf3 Nc6 Bc4 Nd4", "Nxd4")
+    knight = pun(nd4, "Nxe5", "blunder", "Qg5 O-O Qxe5", "4…Qg5 5.O-O Qxe5 wins your knight for a pawn.")
+    pawn = pun(nd4, "d3", "blunder", "Nxf3+ gxf3", "a pawn line")       # stand-in: a blunder that loses no piece
+    v = {N.card_key(nd4): [knight, pawn]}
+    ex = FakeExplorer({"e4 e5 Nf3 Nc6 Bc4 Nd4": [("Nxd4", 34), ("Nxe5", 33), ("d3", 10), ("c3", 9), ("O-O", 14)]})
+    bt = twins.bait(nd4, ex, [1000], v)
+    check("bait: the common move whose punishment costs a knight for a pawn (net 2)",
+          bt is not None and bt["san"] == "4.Nxe5" and round(bt["share"]) == 33, str(bt))
+    rare = FakeExplorer({"e4 e5 Nf3 Nc6 Bc4 Nd4": [("Nxd4", 96), ("Nxe5", 4)]})
+    check("bait: not under 5% of games", twins.bait(nd4, rare, [1000], v) is None)
+    five = FakeExplorer({"e4 e5 Nf3 Nc6 Bc4 Nd4": [("Nxd4", 95), ("Nxe5", 5)]})
+    check("bait: exactly 5% counts", twins.bait(nd4, five, [1000], v) is not None)
+    only_pawn = FakeExplorer({"e4 e5 Nf3 Nc6 Bc4 Nd4": [("Nxd4", 50), ("d3", 50)]})
+    check("bait: a blunder that costs a pawn or less is no bait",
+          twins.bait(nd4, only_pawn, [1000], {N.card_key(nd4): [dict(knight, move="d2d3", reply=[])]}) is None)
+    scand = card("White", "e4 d5", "Nc3")
+    grab = pun(scand, "exd5", "blunder", "Qxd5 Nc3 Qxg2", "a pawn grabbed, two lost")
+    check("bait: counted from before the move (+1 grabbed, -2 after = net 1: no bait)",
+          twins.bait(scand, FakeExplorer({"e4 d5": [("exd5", 50), ("Nc3", 50)]}), [1000],
+                     {N.card_key(scand): [grab]}) is None)
+    worse = {N.card_key(nd4): [dict(knight, kind="worse")]}
+    check("bait: only a blunder (the punishment plays a line), not 'worse'", twins.bait(nd4, ex, [1000], worse) is None)
+    check("bait: no games at the position → none", twins.bait(nd4, FakeExplorer({}), [1000], v) is None)
+    e = FakeEngine({"e4 e5 Nf3 Nc6 Bc4": -30}, {"e4 e5 Nf3 Nc6 Bc4 Nd4": 144})
+    co = twins.callout(nd4, e, ex, [1000], v)
+    check("callout: a mistake with bait is a danger, its sentence names the share, the bait and its punishment",
+          co == ("danger", "3…Nd4 is a mistake, but a tricky one: 33% of players at your level answer 4.Nxe5, "
+                           "and 4…Qg5 5.O-O Qxe5 wins your knight for a pawn."), str(co))
+    co = twins.callout(nd4, e, rare, [1000], v)
+    check("callout: a mistake without bait is an opportunity",
+          co == ("opportunity", "3…Nd4 is a mistake: it hands you an advantage, and 4.Nxd4 is how you take it."), str(co))
+    calm = FakeEngine({"e4 e5 Nf3 Nc6 Bc4": -30}, {"e4 e5 Nf3 Nc6 Bc4 Nd4": 60})
+    check("callout: no mistake → none", twins.callout(nd4, calm, ex, [1000], v) is None)
+
+
 def test_spacing() -> None:
     replies = "e5 c5 e6 c6 d5 Nf6 d6 g6".split()
     w = [card("White", f"e4 {r}", "Nf3", 50.0 - i) for i, r in enumerate(replies)]
@@ -148,7 +208,7 @@ def test_spacing() -> None:
 
 def main() -> int:
     print("test_twins  near-twins · trap tags · twin spacing (no Stockfish)")
-    for t in (test_twins, test_traps, test_spacing):
+    for t in (test_twins, test_traps, test_callouts, test_spacing):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

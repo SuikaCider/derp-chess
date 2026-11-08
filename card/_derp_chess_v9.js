@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 8.
+ * Derp Chess card script, note type version 9.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 8;
+  var VERSION = 9;
   var FILES = 'abcdefgh';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
   var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
@@ -453,11 +453,51 @@
   };
 
   // The tags the back shows as chips (PRD §7): only the ones the app gives a meaning; side::, move::,
-  // opening:: and the user's own tags stay in Anki's browser.
-  var CHIPS = { trap: 'Trap' };
+  // opening:: and the user's own tags stay in Anki's browser. The Callout sentence sits under the chip.
+  var CHIPS = { danger: 'Danger', opportunity: 'Opportunity' };
   function chipTags(tags) {
     return String(tags || '').split(/\s+/).filter(function (t) { return CHIPS.hasOwnProperty(t); })
       .map(function (t) { return { tag: t, label: CHIPS[t] }; });
+  }
+
+  // The back's move strip as buttons, one per half-move (the answer last): a tap sets the board to the
+  // position before that move, then plays it and every move after it up to the answer, the move being
+  // played lit in the strip. Buttons, not plain elements: on AnkiMobile a tap on a plain element is a
+  // review tap, which on the answer side could grade the card.
+  function stripLabels(strip, answerSan) {
+    return parseMoves(strip).concat(answerSan ? [answerSan] : []);
+  }
+
+  function tappableStrip(el, stripEl, card, board) {
+    var moves = card.line.concat([card.answer]);
+    var labels = stripLabels(field(el, 'Strip'), card.answerSan);
+    if (labels.length !== moves.length) return;          // leave the plain strip rather than mislabel moves
+    stripEl.innerHTML = '';
+    stripEl.classList.add('dc-strip-tap');
+    var btns = labels.map(function (label, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dc-mv' + (i === moves.length - 1 ? ' dc-mv-answer' : '');
+      b.setAttribute('data-act', 'mv' + i);
+      b.textContent = label;
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); play(i); });
+      stripEl.appendChild(b);
+      return b;
+    });
+    function show(n, animate) {           // the position after the first n moves
+      var last = n ? moves[n - 1] : null;
+      markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
+      drawPieces(board, playMoves(moves.slice(0, n)), animate);
+      btns.forEach(function (b, j) { b.classList.toggle('dc-mv-now', j === n - 1); });
+    }
+    function play(i) {
+      clearTimers();
+      token++;
+      show(i, false);
+      for (var j = i; j < moves.length; j++) {
+        (function (n) { later(400 + STEP_MS * (n - i), function () { show(n + 1, true); }); })(j);
+      }
+    }
   }
 
   function mountBack(el, card, board) {
@@ -479,6 +519,8 @@
         drawPieces(board, card.target, true);
       });
     }
+    var stripEl = el.querySelector('.dc-strip');
+    if (stripEl) tappableStrip(el, stripEl, card, board);
     var tagsEl = el.querySelector('.dc-tags');
     if (tagsEl) {
       tagsEl.innerHTML = '';
@@ -716,7 +758,7 @@
     core: {
       startPosition: startPosition, applyMove: applyMove, playMoves: playMoves,
       placement: placement, parseMoves: parseMoves, findPunishment: findPunishment,
-      sanOf: sanOf, gradeMoves: gradeMoves, chipTags: chipTags
+      sanOf: sanOf, gradeMoves: gradeMoves, chipTags: chipTags, stripLabels: stripLabels
     }
   };
   root.DerpChess = api;

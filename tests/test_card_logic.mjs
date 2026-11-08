@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const { core } = require(path.join(here, '..', 'card', '_derp_chess_v8.js'));
+const { core } = require(path.join(here, '..', 'card', '_derp_chess_v9.js'));
 const { startPosition, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
 const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, '..', 'card', 'prototype_notes.json');
 const notes = JSON.parse(readFileSync(notesPath, 'utf8')).notes;
@@ -126,9 +126,19 @@ test('gradeMoves: right where the move at that point matches, wrong elsewhere, n
     ['right', 'right', 'right', 'wrong', 'wrong', 'wrong']);
 });
 
-test('chipTags: only trap becomes a chip; side, move, opening and the user\'s own tags stay hidden', () => {
-  assert.deepEqual(core.chipTags('move::04 opening::Italian_Game side::White trap'), [{ tag: 'trap', label: 'Trap' }]);
-  assert.deepEqual(core.chipTags('move::02 side::Black leech'), []);
+test('chipTags: danger and opportunity become chips; side, move, opening and the user\'s own tags stay hidden', () => {
+  assert.deepEqual(core.chipTags('danger move::04 opening::Italian_Game side::White'), [{ tag: 'danger', label: 'Danger' }]);
+  assert.deepEqual(core.chipTags('move::04 opportunity side::Black'), [{ tag: 'opportunity', label: 'Opportunity' }]);
+  assert.deepEqual(core.chipTags('move::02 side::Black leech trap'), []);
   assert.deepEqual(core.chipTags(''), []);
-  assert.deepEqual(core.chipTags('trapped constructor'), []);
+  assert.deepEqual(core.chipTags('dangerous constructor'), []);
+});
+
+test('stripLabels: one label per half-move of every prototype note, the answer last', () => {
+  for (const n of notes) {
+    const labels = core.stripLabels(n.fields.Strip, n.fields.AnswerSAN);
+    assert.equal(labels.length, parseMoves(n.fields.Line).length + 1, n.fields.Strip);
+    assert.equal(labels[labels.length - 1], n.fields.AnswerSAN);
+  }
+  assert.deepEqual(core.stripLabels('1.e4 e5 2.Nf3', '2…Nc6'), ['1.e4', 'e5', '2.Nf3', '2…Nc6']);
 });
