@@ -213,14 +213,14 @@ def test_opportunity() -> None:
                   f"{deep} exd5 Qxd5": (900, "Bxd5"), f"{deep} exd5 Nxd5": (100, "Qb3")}, {deep: ("x", 150)})
     st = json.loads(steps.callout(card("White", deep, "exd5"), eng, Explorer({}), [1000], {})[1])["steps"]
     check("opportunity: one recapture loses but another holds → no 'why it works'", len(st) == 1, str([x["text"] for x in st]))
-    s3 = "e4 e5 Nf3 Nf6 Nxe5 Nc6"
-    eng = Engine({"e4 e5 Nf3 Nf6 Nxe5": (-30, ""), f"{s3} Nxc6": (-150, "dxc6 d3 Bc5")}, {s3: ("x", 150)})
-    st = json.loads(steps.callout(card("White", s3, "Nxc6"), eng, Explorer({}), [1000], {})[1])["steps"]
+    stafford = "e4 e5 Nf3 Nf6 Nxe5 Nc6"
+    eng = Engine({"e4 e5 Nf3 Nf6 Nxe5": (-30, ""), f"{stafford} Nxc6": (-150, "dxc6 d3 Bc5")}, {stafford: ("x", 150)})
+    st = json.loads(steps.callout(card("White", stafford, "Nxc6"), eng, Explorer({}), [1000], {})[1])["steps"]
     check("opportunity: already a pawn up and nothing more won → 'you stay a pawn up'",
           st[0]["text"] == "3…Nc6 hands you the advantage: you stay a pawn up. This card's move, 4.Nxc6, takes it.",
           st[0]["text"])
-    calm = Engine({"e4 e5 Nf3 Nf6 Nxe5": (-30, "")}, {s3: ("x", 40)})
-    check("no mistake → no callout", steps.callout(card("White", s3, "Nxc6"), calm, Explorer({}), [1000], {}) is None)
+    calm = Engine({"e4 e5 Nf3 Nf6 Nxe5": (-30, "")}, {stafford: ("x", 40)})
+    check("no mistake → no callout", steps.callout(card("White", stafford, "Nxc6"), calm, Explorer({}), [1000], {}) is None)
 
 
 def test_usual_line() -> None:
