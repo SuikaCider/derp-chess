@@ -9,7 +9,8 @@ from the user's side:
   - loses 1 pawn or more otherwise -> "worse": no line, a sentence (a mate further off is named,
     "This leads to checkmate in 5 moves.");
   - within the near-tie margin of the card's move (settings near_tie_pawns) -> "close": still a miss,
-    with a milder sentence and no orange;
+    with a milder sentence and no orange — one for a move strong players often choose (GOOD_SHARE),
+    another for one they rarely do (sound, but going nowhere: 3.a4, 3.h3);
   - anything between -> nothing stored: the card says "Not this card's move".
 No eval number is shown anywhere.
 """
@@ -24,7 +25,9 @@ from .notes import move_label
 MAX_PLIES = 6          # a punishing line plays at most this many half-moves
 BLUNDER_CP = 100       # 1 pawn worse than the card's move (PRD §7)
 WORSE_TEXT = "Not quite a blunder, but this move makes you worse off."
-CLOSE_TEXT = "A good move too, but not the one this card teaches."
+CLOSE_TEXT = "A good move too, but not the line we're studying here."
+QUIET_TEXT = "This doesn't hurt you, but it also doesn't really help you."
+GOOD_SHARE = 5.0       # percent of strong players' games: a near-equal move this common is "a good move too"
 
 VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop", chess.ROOK: "rook", chess.QUEEN: "queen"}
@@ -98,10 +101,12 @@ def sequence_text(board: chess.Board, moves: list[chess.Move], plies_before: int
     return " ".join(out)
 
 
-def for_card(board: chess.Board, answer: chess.Move, engine, tie_cp: int = 30) -> list[dict]:
+def for_card(board: chess.Board, answer: chess.Move, engine, tie_cp: int = 30,
+             popular: set[str] | None = None) -> list[dict]:
     """The card's stored verdicts: [{move, san, kind, reply, text}] for every move that loses a pawn or
     more against `answer`, worst first, then the moves within `tie_cp` of it ("close"). `board` is the
-    card's position (the user to move)."""
+    card's position (the user to move); `popular` = the SANs strong players choose there in at least
+    GOOD_SHARE percent of games."""
     me, plies = board.turn, board.ply()
     best = user_score(engine, board, answer)["cp"]
     out = []
@@ -112,7 +117,8 @@ def for_card(board: chess.Board, answer: chess.Move, engine, tie_cp: int = 30) -
         loss = best - s["cp"]
         san = move_label(plies, board.san(move))
         if loss <= tie_cp:
-            out.append({"move": move.uci(), "san": san, "kind": "close", "reply": [], "text": CLOSE_TEXT, "loss": loss})
+            out.append({"move": move.uci(), "san": san, "kind": "close", "reply": [],
+                        "text": CLOSE_TEXT if board.san(move) in (popular or set()) else QUIET_TEXT, "loss": loss})
             continue
         if loss < BLUNDER_CP:
             continue
@@ -144,9 +150,15 @@ def for_card(board: chess.Board, answer: chess.Move, engine, tie_cp: int = 30) -
     return out
 
 
-def for_path(path: list[str], answer: str, engine, tie_cp: int = 30) -> list[dict]:
-    """for_card from a card's SAN moves and its answer (SAN)."""
+def for_path(path: list[str], answer: str, engine, tie_cp: int = 30, explorer=None,
+             strong_ratings: list[int] | None = None) -> list[dict]:
+    """for_card from a card's SAN moves and its answer (SAN); with an explorer, the strong players'
+    moves at the position decide which near-equal moves are "a good move too"."""
     board = chess.Board()
     for san in path:
         board.push_san(san)
-    return for_card(board, board.parse_san(answer), engine, tie_cp)
+    popular: set[str] = set()
+    if explorer is not None:
+        total, moves = explorer.moves(board, strong_ratings or [])
+        popular = {m["san"] for m in moves if total and m["games"] * 100 >= GOOD_SHARE * total}
+    return for_card(board, board.parse_san(answer), engine, tie_cp, popular)

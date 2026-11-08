@@ -12,7 +12,8 @@ handles the rest.
 - **Built from games at your level:** the replies you learn are the ones players at your rating
   actually play (lichess opening explorer), plus moves that showed up in your own games.
 - **Mistakes are shown, not lectured:** play a move that loses material and the card plays out the
-  punishment on the board.
+  punishment on the board, then names what it cost ("3…dxe5 wins your knight for a pawn"). A move
+  that is about as good gets a gentler note, and you still try again for the card's move.
 - **Interactive cards:** tap a piece, then its square, on desktop or phone.
 
 **Status: in development — not usable yet.**

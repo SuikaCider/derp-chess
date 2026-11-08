@@ -76,7 +76,17 @@ def main() -> int:
           "b1c3" not in v)
     a3 = v.get("a2a3", {})
     check("a move within the near-tie margin (0.3 pawn) is 'close': a sentence, no line",
-          a3.get("kind") == "close" and a3.get("reply") == [] and a3.get("text") == punish.CLOSE_TEXT, str(a3))
+          a3.get("kind") == "close" and a3.get("reply") == [])
+    check("close, and strong players rarely play it: 'doesn't hurt you…'", a3.get("text") == punish.QUIET_TEXT, a3.get("text"))
+    pop = by_move(punish.for_card(board(philidor), chess.Move.from_uci("d2d4"), eng, popular={"a3"}))
+    check("close, and strong players often play it: 'a good move too…'", pop.get("a2a3", {}).get("text") == punish.CLOSE_TEXT)
+
+    class FakeExplorer:
+        def moves(self, b, ratings):
+            return 100, [{"san": "d4", "games": 60}, {"san": "a3", "games": 5}, {"san": "a4", "games": 4}]
+    via = by_move(punish.for_path(["e4", "e5", "Nf3", "d6"], "d4", eng, 30, FakeExplorer(), [2000]))
+    check("from the explorer: 5% of strong players' games is 'often'", via.get("a2a3", {}).get("text") == punish.CLOSE_TEXT)
+    check("from the explorer: 4% is 'rarely'", via.get("a2a4", {}).get("text") == punish.QUIET_TEXT)
     check("the margin is the setting's", "a2a3" not in by_move(punish.for_card(board(philidor), chess.Move.from_uci("d2d4"), eng, tie_cp=20)))
     nx = v.get("f3e5", {})
     check("hung knight: a blunder, the reply plays", nx.get("kind") == "blunder" and nx.get("reply") == ["d6e5"], str(nx))

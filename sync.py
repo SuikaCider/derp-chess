@@ -368,7 +368,9 @@ def main() -> int:
         black, _ = build("Black", s, cut, explorer, engine, own=own["Black"])
         searched = engine.searched
         t1 = time.time()
-        puns = {notes_mod.card_key(cd): punish.for_path(cd.path, cd.answer, engine, round(s["cards"]["near_tie_pawns"] * 100)) for cd in white + black}
+        fetched = explorer.fetched
+        puns = {notes_mod.card_key(cd): punish.for_path(cd.path, cd.answer, engine, round(s["cards"]["near_tie_pawns"] * 100),
+                                                         explorer, s["band"]["strong_ratings"]) for cd in white + black}
     finally:
         engine.close()
     uw, ub = notes_mod.unlocked(white, intervals, gate, opened), notes_mod.unlocked(black, intervals, gate, opened)
@@ -379,10 +381,13 @@ def main() -> int:
         n["fields"]["Punishments"] = json.dumps(puns[n["fields"]["Key"]], ensure_ascii=False)
     owned = sum(1 for cd in white + black if cd.extra.get("own_game"))
     print(f"  TREE       White {len(white)} · Black {len(black)} cards ({owned} from your own games) · lichess "
-          f"requests {explorer.fetched} · Stockfish searches {searched} (rest saved) · {t1 - t0:.0f}s")
+          f"requests {fetched} · Stockfish searches {searched} (rest saved) · {t1 - t0:.0f}s")
     kinds = [v["kind"] for vs in puns.values() for v in vs]
+    good = sum(v["text"] == punish.CLOSE_TEXT for vs in puns.values() for v in vs)
     print(f"  PUNISH     {len(puns)} cards · {kinds.count('blunder')} blunders (line played) · {kinds.count('worse')} worse "
-          f"(a sentence) · {kinds.count('close')} close · Stockfish searches {engine.searched - searched} (rest saved) · {time.time() - t1:.0f}s")
+          f"(a sentence) · {kinds.count('close')} close ({good} 'good too' · "
+          f"{kinds.count('close') - good} 'doesn\'t help') · lichess "
+          f"requests {explorer.fetched - fetched} · Stockfish searches {engine.searched - searched} (rest saved) · {time.time() - t1:.0f}s")
     fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] in open_cards - opened]
     print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} of {len(wave)} cards (in Anki {len(intervals)}, open "
           f"{len(opened)}) · opening now {len(fresh)} · gate: a card's interval >= {gate} days")

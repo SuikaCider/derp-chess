@@ -8,8 +8,9 @@ and fills the bubbles in, green where the front's move at that point matched, or
 about the opening card.
 
 The "Derp Chess" note type: tap a piece, then a square. The card knows no chess rules; it judges a
-move only by the position it produces (the card's answer → ✓; a known mistake → the punishment plays
-out on the board; anything else → "Not this card's move").
+move only by the position it produces (the card's answer → ✓; a stored verdict for that position →
+its sentence, and for a move that loses material or allows mate, the punishing line plays out on the
+board; anything else → "Not this card's move"). sync stores the verdicts (`derp_chess/punish.py`).
 
 | File | What it is |
 |---|---|
@@ -46,7 +47,8 @@ Answer, the default); desktop Anki and AnkiDroid get their show-answer call.
 
 `Key` (the position: FEN without move counters, as `derp_chess/explorer.py` `key()`) · `Side` (`w`/`b`) · `Line` (moves so far, UCI) · `Answer`
 (UCI) · `AnswerSAN` · `Strip` / `Next` (the move strip on the front) · `Opening` · `FullLine` ·
-`Reached` · `Punishments` (JSON list: `move` UCI, `san`, `reply` UCI moves played out, `text`).
+`Reached` · `Punishments` (JSON list: `move` UCI, `san`, `kind` = `blunder` / `worse` / `close`, `reply` UCI
+moves played out, `text`; a `close` move is still a miss but the card does not turn orange).
 
 ## Tests
 

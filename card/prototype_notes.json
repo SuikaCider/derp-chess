@@ -18,7 +18,7 @@
           {"move": "f3e5", "san": "3.Nxe5", "reply": ["d6e5"], "text": "3…dxe5 wins your knight for a pawn."},
           {"move": "f3g5", "san": "3.Ng5", "reply": ["d8g5"], "text": "3…Qxg5 wins your knight."},
           {"move": "h2h4", "san": "3.h4", "kind": "worse", "reply": [], "text": "Not quite a blunder, but this move makes you worse off."},
-          {"move": "b1c3", "san": "3.Nc3", "kind": "close", "reply": [], "text": "A good move too, but not the one this card teaches."}
+          {"move": "b1c3", "san": "3.Nc3", "kind": "close", "reply": [], "text": "A good move too, but not the line we're studying here."}
         ]
       },
       "tags": ["prototype", "Italian", "Philidor_Defense"]

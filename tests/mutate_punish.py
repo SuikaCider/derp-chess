@@ -17,6 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 MUTANTS = [  # (label, old line, new line) in derp_chess/punish.py
+    ("strong players ignored", "CLOSE_TEXT if board.san(move) in (popular or set()) else QUIET_TEXT", "CLOSE_TEXT"),
+    ("share line off", "m[\"games\"] * 100 >= GOOD_SHARE * total", "m[\"games\"] * 100 > GOOD_SHARE * total"),
     ("tie margin ignored", "if loss <= tie_cp:", "if False:"),
     ("tie margin fixed", "if loss <= tie_cp:", "if loss <= 30:"),
     ("threshold off by a pawn", "if loss < BLUNDER_CP:", "if loss < 2 * BLUNDER_CP:"),
