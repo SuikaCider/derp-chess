@@ -38,6 +38,9 @@ To review on a phone, sync Anki afterwards; the script and pieces travel with th
 
 **On AnkiMobile:** each square is a button, so a tap on the board should reach the card rather than
 flip it. If tapping still shows the answer, turn off the tap gestures in AnkiMobile's review settings.
+The "Grade card" bar under a played front is a plain element on purpose: AnkiMobile has no way for a
+card to show its answer, so the bar relies on AnkiMobile's own tap (question-side tap zones set to Show
+Answer, the default); desktop Anki and AnkiDroid get their show-answer call.
 
 ## A note's fields
 

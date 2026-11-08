@@ -1,4 +1,4 @@
-/* Derp Chess note type, version 4. License: GPL-3.0-or-later. */
+/* Derp Chess note type, version 6. License: GPL-3.0-or-later. */
 .card {
   margin: 0;
   background: #15171a;
@@ -188,3 +188,9 @@
 .dc-term-ask-sub { font-size: 13px; color: #a3abb4; margin-top: 4px; }
 .dc-buttons.dc-buttons-2 { grid-template-columns: repeat(2, 1fr); }
 .dc.dc-term .dc-buttons button, .dc.dc-term .dc-buttons button:hover, .dc.dc-term .dc-buttons button:active { height: 38px !important; }
+
+/* "Grade card": a plain element, not a button (AnkiMobile shows the answer on a tap there; see the
+   card script's canFlip). Hidden until the front has something to grade. */
+.dc-flip { display: none; align-items: center; justify-content: center; height: 52px; border-radius: 10px;
+  background: #1d3a57; color: #d6e9fb; font-size: 16px; font-weight: 600; cursor: pointer; }
+.dc.dc-can-flip .dc-flip { display: flex; }

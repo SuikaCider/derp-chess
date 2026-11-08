@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 5.
+ * Derp Chess card script, note type version 6.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 5;
+  var VERSION = 6;
   var FILES = 'abcdefgh';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
   var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
@@ -331,6 +331,7 @@
       st.hint = false;
       if (placement(st.pos) === placement(card.target)) {
         st.result = 'right';
+        canFlip(el);
         paint(true);
         setFeel('right');
         remember(card.key, missed ? 'missed' : 'right');
@@ -339,6 +340,7 @@
         return;
       }
       missed = true;
+      canFlip(el);
       remember(card.key, 'missed');
       st.busy = true;
       setFeel('wrong');
@@ -392,6 +394,7 @@
       st.last = null;
       st.busy = true;
       st.result = 'shown';
+      canFlip(el);
       paint(true);
       setBanner(el, '', 'Playing the line from move 1…', '');
       playSequence(card.line.concat([card.answer]), null, function () {
@@ -584,6 +587,7 @@
       remember(key, played.join(' '));
       var t = el.querySelector('.dc-term-ask-title'), s = el.querySelector('.dc-term-ask-sub');
       var full = played.length >= moves.length;
+      el.classList.toggle('dc-can-flip', full);
       if (t) t.textContent = full ? 'All ' + moves.length + ' moves played' : 'Play the moves that make this opening';
       if (s) s.textContent = full ? 'Show the answer to see which ones match.' : 'Both sides, from move 1.';
     }
@@ -658,11 +662,26 @@
 
   // ---------------------------------------------------------------- entry point
 
+  // The "Grade card" bar at the foot of a front: shown once there is something to grade (an opening
+  // card's move judged or its line watched; a term card's moves all played). It is a plain <div> on
+  // purpose: on AnkiMobile a tap on a plain element is a review tap, which shows the answer (taps on
+  // <button>s go to the card instead); desktop Anki and AnkiDroid get their own show-answer call.
+  // AnkiMobile has no such call; the unofficial one fakes a second tap, which on the answer side
+  // could grade the card, so it is not used.
+  function canFlip(el) { el.classList.add('dc-can-flip'); }
+
+  function flip() {
+    if (typeof root.pycmd === 'function') root.pycmd('ans');
+    else if (root.AnkiDroidJS && typeof root.showAnswer === 'function') root.showAnswer();
+  }
+
   function mount(el) {
     if (!el) return;
     clearTimers();
     token++;
     setFeel('');            // the page body outlives the card on desktop Anki
+    var bar = el.querySelector('.dc-flip');
+    if (bar) bar.addEventListener('click', flip);
     if (el.getAttribute('data-kind') === 'term') { mountTerm(el); return; }
     var deck = el.querySelector('.dc-deck');
     if (deck) deck.textContent = deck.textContent.replace(/::/g, ' › ');
