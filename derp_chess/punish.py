@@ -24,7 +24,7 @@ from .notes import move_label
 MAX_PLIES = 6          # a punishing line plays at most this many half-moves
 BLUNDER_CP = 100       # 1 pawn worse than the card's move (PRD §7)
 WORSE_TEXT = "Not quite a blunder, but this move makes you worse off."
-CLOSE_TEXT = "This doesn't hurt you, but it also doesn't really help you."
+CLOSE_TEXT = "A good move too, but not the one this card teaches."
 
 VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop", chess.ROOK: "rook", chess.QUEEN: "queen"}
@@ -59,12 +59,14 @@ def settle(board: chess.Board, pv: list[str], me: bool, start: int) -> int:
     return 0
 
 
-def pieces(counter: Counter) -> str:
-    """Counter of piece types -> 'your knight and a pawn' style words (largest first), no 'your'."""
+def pieces(counter: Counter, your: bool = False) -> str:
+    """Counter of piece types -> words, largest first: 'a bishop and a pawn', 'two pawns'. With
+    `your`, the first piece (not a pawn) follows a 'your' the caller writes: 'knight and a pawn'."""
     parts = []
-    for t in sorted(counter, key=lambda t: -VALUE[t]):
+    for i, t in enumerate(sorted(counter, key=lambda t: -VALUE[t])):
         n = counter[t]
-        parts.append(f"a {NAME[t]}" if n == 1 and t == chess.PAWN else NAME[t] if n == 1 else f"{COUNT.get(n, n)} {NAME[t]}s")
+        bare = your and i == 0 and t != chess.PAWN
+        parts.append(f"{COUNT.get(n, n)} {NAME[t]}s" if n > 1 else NAME[t] if bare else f"a {NAME[t]}")
     return " and ".join(parts)
 
 
@@ -81,7 +83,7 @@ def trade_words(board: chess.Board, moves: list[chess.Move], me: bool) -> str:
     both = lost & got                       # a knight for a knight is no loss
     lost, got = lost - both, got - both
     first = sorted(lost, key=lambda t: -VALUE[t])
-    words = ("your " if first and first[0] != chess.PAWN else "") + pieces(lost) if lost else "material"
+    words = ("your " if first and first[0] != chess.PAWN else "") + pieces(lost, your=True) if lost else "material"
     return words + (f" for {pieces(got)}" if got else "")
 
 

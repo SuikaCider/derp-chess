@@ -26,6 +26,7 @@ MUTANTS = [  # (label, old line, new line) in derp_chess/punish.py
     ("mate cap ignored", "if 2 * n - 1 <= MAX_PLIES and len(s[\"pv\"]) >= 2 * n - 1:", "if len(s[\"pv\"]) >= 2 * n - 1:"),
     ("mate side flipped", "if mate is not None and mate < 0:", "if mate is not None and mate > 0:"),
     ("not worst first", "out.sort(key=lambda e: -e[\"loss\"])", "pass"),
+    ("no article on what you get back", "else NAME[t] if bare else f\"a {NAME[t]}\"", "else NAME[t]"),
     ("pawn gets 'your'", "(\"your \" if first and first[0] != chess.PAWN else \"\")", "\"your \""),
     ("user's own capture not counted", "(lost if victim.color == me else got)", "(lost if victim.color == me else Counter())"),
 ]

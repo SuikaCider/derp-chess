@@ -128,7 +128,12 @@ def main() -> int:
     # the words
     C = punish.Counter
     check("words: two pawns", punish.pieces(C({chess.PAWN: 2})) == "two pawns")
-    check("words: rook and a pawn, largest first", punish.pieces(C({chess.PAWN: 1, chess.ROOK: 1})) == "rook and a pawn")
+    check("words: your rook and a pawn, largest first",
+          punish.pieces(C({chess.PAWN: 1, chess.ROOK: 1}), your=True) == "rook and a pawn")
+    check("words: what you get back has its article ('for a bishop')", punish.pieces(C({chess.BISHOP: 1})) == "a bishop")
+    b = board("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6")
+    check("words: 4.Bxc6 dxc6 = your bishop for a knight", punish.trade_words(
+        b, [chess.Move.from_uci("b5c6"), chess.Move.from_uci("d7c6")], chess.WHITE) == "your bishop for a knight")
     b = board("e2e4 d7d5")
     check("words: a pawn alone has no 'your'",
           punish.trade_words(b, [chess.Move.from_uci("a2a3"), chess.Move.from_uci("d5e4")], chess.WHITE) == "a pawn")
