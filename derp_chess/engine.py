@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import chess
@@ -45,6 +46,24 @@ class Engine:
         self.searched += 1
         out = [(board.san(i["pv"][0]), i["score"].pov(board.turn).score(mate_score=MATE)) for i in infos]
         f.write_text(json.dumps(out))
+        return out
+
+    def line(self, board: chess.Board, plies: int = 12) -> dict:
+        """Stockfish's view of one position: {"cp": centipawns for the side to move (mate = ±MATE),
+        "mate": moves to mate for the side to move (negative = being mated) or None, "pv": the first
+        `plies` moves of its best line, UCI}. Punishments (PRD §7) score every legal move this way."""
+        ident = f"line|{board.epd()}|sf{self.version}|d{self.depth}|t{self.threads}|h{HASH_MB}|p{plies}"
+        f = self.cache / (hashlib.sha1(ident.encode()).hexdigest() + ".json")
+        if f.is_file():
+            return json.loads(f.read_text())
+        info = self._open().analyse(board, chess.engine.Limit(depth=self.depth), game=object())
+        self.searched += 1
+        score = info["score"].pov(board.turn)
+        out = {"cp": score.score(mate_score=MATE), "mate": score.mate(),
+               "pv": [m.uci() for m in info.get("pv", [])[:plies]]}
+        tmp = f.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(out))
+        tmp.replace(f)       # whole file or none: several engine processes may share this cache
         return out
 
     def close(self) -> None:

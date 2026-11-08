@@ -25,6 +25,7 @@ Needs Anki open with AnkiConnect. Every lichess / Stockfish answer comes from th
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -35,6 +36,7 @@ import install_card  # noqa: E402  (card/install_card.py: AnkiConnect client + n
 
 from derp_chess import games as games_mod  # noqa: E402
 from derp_chess import notes as notes_mod  # noqa: E402
+from derp_chess import punish  # noqa: E402
 from derp_chess import settings as settings_mod  # noqa: E402
 from derp_chess import terms as terms_mod  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
@@ -364,15 +366,23 @@ def main() -> int:
     try:
         white, _ = build("White", s, cut, explorer, engine, own=own["White"])
         black, _ = build("Black", s, cut, explorer, engine, own=own["Black"])
+        searched = engine.searched
+        t1 = time.time()
+        puns = {notes_mod.card_key(cd): punish.for_path(cd.path, cd.answer, engine, round(s["cards"]["near_tie_pawns"] * 100)) for cd in white + black}
     finally:
         engine.close()
     uw, ub = notes_mod.unlocked(white, intervals, gate, opened), notes_mod.unlocked(black, intervals, gate, opened)
     open_cards = {notes_mod.card_key(c) for c in uw + ub}
     wave = notes_mod.ordered(white, black)        # every card goes into Anki; the locked ones wait suspended
     notes = [notes_mod.note(card, parent) for card in wave]
+    for n in notes:                               # PRD §7: what the card says about every other move
+        n["fields"]["Punishments"] = json.dumps(puns[n["fields"]["Key"]], ensure_ascii=False)
     owned = sum(1 for cd in white + black if cd.extra.get("own_game"))
     print(f"  TREE       White {len(white)} · Black {len(black)} cards ({owned} from your own games) · lichess "
-          f"requests {explorer.fetched} · Stockfish searches {engine.searched} (rest saved) · {time.time() - t0:.0f}s")
+          f"requests {explorer.fetched} · Stockfish searches {searched} (rest saved) · {t1 - t0:.0f}s")
+    kinds = [v["kind"] for vs in puns.values() for v in vs]
+    print(f"  PUNISH     {len(puns)} cards · {kinds.count('blunder')} blunders (line played) · {kinds.count('worse')} worse "
+          f"(a sentence) · {kinds.count('close')} close · Stockfish searches {engine.searched - searched} (rest saved) · {time.time() - t1:.0f}s")
     fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] in open_cards - opened]
     print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} of {len(wave)} cards (in Anki {len(intervals)}, open "
           f"{len(opened)}) · opening now {len(fresh)} · gate: a card's interval >= {gate} days")

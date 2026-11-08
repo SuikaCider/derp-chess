@@ -1,0 +1,150 @@
+"""Punishments (PRD §7): what the card says about every move that is not the card's move.
+
+Each legal move is scored by Stockfish (the position after it, Engine.line) against the card's move,
+from the user's side:
+  - loses 1 pawn or more, and the engine's line wins material within MAX_PLIES half-moves (counted
+    where the material settles: the next move is not a capture) or mates within them -> "blunder":
+    the card plays that line and names what it wins, from counting material ("3…dxe5 wins your knight
+    for a pawn"; "4.Qxf7# — checkmate.");
+  - loses 1 pawn or more otherwise -> "worse": no line, a sentence (a mate further off is named,
+    "This leads to checkmate in 5 moves.");
+  - within the near-tie margin of the card's move (settings near_tie_pawns) -> "close": still a miss,
+    with a milder sentence and no orange;
+  - anything between -> nothing stored: the card says "Not this card's move".
+No eval number is shown anywhere.
+"""
+from __future__ import annotations
+
+from collections import Counter
+
+import chess
+
+from .notes import move_label
+
+MAX_PLIES = 6          # a punishing line plays at most this many half-moves
+BLUNDER_CP = 100       # 1 pawn worse than the card's move (PRD §7)
+WORSE_TEXT = "Not quite a blunder, but this move makes you worse off."
+CLOSE_TEXT = "This doesn't hurt you, but it also doesn't really help you."
+
+VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop", chess.ROOK: "rook", chess.QUEEN: "queen"}
+COUNT = {2: "two", 3: "three", 4: "four"}
+
+
+def user_score(engine, board: chess.Board, move: chess.Move) -> dict:
+    """Engine.line on the position after `move`, turned to the mover's side."""
+    board.push(move)
+    try:
+        r = engine.line(board)
+    finally:
+        board.pop()
+    mate = r["mate"]
+    return {"cp": -r["cp"], "mate": -mate if mate is not None else None, "pv": r["pv"]}
+
+
+def material(board: chess.Board, colour: bool) -> int:
+    return sum(VALUE.get(p.piece_type, 0) * (1 if p.color == colour else -1) for p in board.piece_map().values())
+
+
+def settle(board: chess.Board, pv: list[str], me: bool, start: int) -> int:
+    """How many plies of `pv` (played on `board`, the position after the user's move) it takes until
+    the user is at least a pawn down and the next move is not a capture; 0 if not within MAX_PLIES."""
+    b = board.copy()
+    for k, u in enumerate(pv[:MAX_PLIES], 1):
+        b.push(chess.Move.from_uci(u))
+        nxt = chess.Move.from_uci(pv[k]) if k < len(pv) else None
+        quiet = nxt is None or not b.is_capture(nxt)
+        if quiet and material(b, me) - start <= -1:
+            return k
+    return 0
+
+
+def pieces(counter: Counter) -> str:
+    """Counter of piece types -> 'your knight and a pawn' style words (largest first), no 'your'."""
+    parts = []
+    for t in sorted(counter, key=lambda t: -VALUE[t]):
+        n = counter[t]
+        parts.append(f"a {NAME[t]}" if n == 1 and t == chess.PAWN else NAME[t] if n == 1 else f"{COUNT.get(n, n)} {NAME[t]}s")
+    return " and ".join(parts)
+
+
+def trade_words(board: chess.Board, moves: list[chess.Move], me: bool) -> str:
+    """What the sequence (the user's move first) wins from the user: 'your knight for a pawn'."""
+    lost, got = Counter(), Counter()
+    b = board.copy()
+    for m in moves:
+        victim = b.piece_at(m.to_square) or (b.piece_at(chess.square(chess.square_file(m.to_square), chess.square_rank(m.from_square)))
+                                            if b.is_en_passant(m) else None)
+        if victim is not None and victim.piece_type in VALUE:
+            (lost if victim.color == me else got)[victim.piece_type] += 1
+        b.push(m)
+    both = lost & got                       # a knight for a knight is no loss
+    lost, got = lost - both, got - both
+    first = sorted(lost, key=lambda t: -VALUE[t])
+    words = ("your " if first and first[0] != chess.PAWN else "") + pieces(lost) if lost else "material"
+    return words + (f" for {pieces(got)}" if got else "")
+
+
+def sequence_text(board: chess.Board, moves: list[chess.Move], plies_before: int) -> str:
+    """'8.exd5 Bxd2+ 9.Qxd2' — the moves from `board`, numbered as in a move strip."""
+    b, out = board.copy(), []
+    for i, m in enumerate(moves):
+        ply = plies_before + i
+        san = b.san(m)
+        out.append(move_label(ply, san) if i == 0 or ply % 2 == 0 else san)
+        b.push(m)
+    return " ".join(out)
+
+
+def for_card(board: chess.Board, answer: chess.Move, engine, tie_cp: int = 30) -> list[dict]:
+    """The card's stored verdicts: [{move, san, kind, reply, text}] for every move that loses a pawn or
+    more against `answer`, worst first, then the moves within `tie_cp` of it ("close"). `board` is the
+    card's position (the user to move)."""
+    me, plies = board.turn, board.ply()
+    best = user_score(engine, board, answer)["cp"]
+    out = []
+    for move in board.legal_moves:
+        if move == answer:
+            continue
+        s = user_score(engine, board, move)
+        loss = best - s["cp"]
+        san = move_label(plies, board.san(move))
+        if loss <= tie_cp:
+            out.append({"move": move.uci(), "san": san, "kind": "close", "reply": [], "text": CLOSE_TEXT, "loss": loss})
+            continue
+        if loss < BLUNDER_CP:
+            continue
+        after = board.copy()
+        after.push(move)
+        mate = s["mate"]
+        entry = {"move": move.uci(), "san": san, "kind": "worse", "reply": [], "text": WORSE_TEXT, "loss": loss}
+        if mate is not None and mate < 0:                       # the opponent mates
+            n = -mate
+            if 2 * n - 1 <= MAX_PLIES and len(s["pv"]) >= 2 * n - 1:
+                reply = [chess.Move.from_uci(u) for u in s["pv"][:2 * n - 1]]
+                last = after.copy()
+                for m in reply[:-1]:
+                    last.push(m)
+                entry.update(kind="blunder", reply=[m.uci() for m in reply],
+                             text=f"{move_label(plies + len(reply), last.san(reply[-1]))} — checkmate.")
+            else:
+                entry["text"] = f"This leads to checkmate in {n} move{'s' if n > 1 else ''}."
+        else:
+            k = settle(after, s["pv"], me, material(board, me))
+            if k:
+                reply = [chess.Move.from_uci(u) for u in s["pv"][:k]]
+                entry.update(kind="blunder", reply=[m.uci() for m in reply],
+                             text=f"{sequence_text(after, reply, plies + 1)} wins {trade_words(board, [move] + reply, me)}.")
+        out.append(entry)
+    out.sort(key=lambda e: -e["loss"])
+    for e in out:
+        del e["loss"]
+    return out
+
+
+def for_path(path: list[str], answer: str, engine, tie_cp: int = 30) -> list[dict]:
+    """for_card from a card's SAN moves and its answer (SAN)."""
+    board = chess.Board()
+    for san in path:
+        board.push_san(san)
+    return for_card(board, board.parse_san(answer), engine, tie_cp)

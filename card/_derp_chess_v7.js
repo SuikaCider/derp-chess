@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 6.
+ * Derp Chess card script, note type version 7.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 6;
+  var VERSION = 7;
   var FILES = 'abcdefgh';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
   var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
@@ -318,11 +318,11 @@
 
     // After a miss, the board slides back to the card's position so the user can try again; the
     // banner keeps saying what went wrong.
-    function rewind(title, sub) {
+    function rewind(title, sub, icon) {
       st = fresh();
       paint(true);
       setFeel('');
-      setBanner(el, 'x', title, sub);
+      setBanner(el, icon === undefined ? 'x' : icon, title, sub);
     }
 
     function judge(uci) {
@@ -343,8 +343,17 @@
       canFlip(el);
       remember(card.key, 'missed');
       st.busy = true;
-      setFeel('wrong');
       var pun = findPunishment(card.start, card.punishments, st.pos);
+      if (pun && pun.kind === 'close') {
+        // about as good as the card's move (PRD §7): still a miss, but no orange
+        var title = pun.san + ' is not this card’s move';
+        st.result = 'close';
+        paint(true);
+        setBanner(el, '', title, pun.text || '');
+        later(RETRY_MS, function () { rewind(title, (pun.text ? pun.text + ' ' : '') + 'Try again.', ''); });
+        return;
+      }
+      setFeel('wrong');
       if (pun) {
         st.result = 'punished';
         paint(true);
