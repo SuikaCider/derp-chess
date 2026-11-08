@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 7.
+ * Derp Chess card script, note type version 8.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 7;
+  var VERSION = 8;
   var FILES = 'abcdefgh';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
   var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
@@ -452,6 +452,14 @@
     shown: ['', 'wrong', 'Line watched', 'Grade this one Again.']
   };
 
+  // The tags the back shows as chips (PRD §7): only the ones the app gives a meaning; side::, move::,
+  // opening:: and the user's own tags stay in Anki's browser.
+  var CHIPS = { trap: 'Trap' };
+  function chipTags(tags) {
+    return String(tags || '').split(/\s+/).filter(function (t) { return CHIPS.hasOwnProperty(t); })
+      .map(function (t) { return { tag: t, label: CHIPS[t] }; });
+  }
+
   function mountBack(el, card, board) {
     var outcome = recall(card.key);
     var b = BACK_BANNER[outcome] || ['', '', 'No move tried', 'The card’s move: ' + card.answerSan];
@@ -473,12 +481,11 @@
     }
     var tagsEl = el.querySelector('.dc-tags');
     if (tagsEl) {
-      var tags = field(el, 'Tags').split(/\s+/).filter(function (t) { return t && t !== 'prototype'; });
       tagsEl.innerHTML = '';
-      tags.forEach(function (t) {
+      chipTags(field(el, 'Tags')).forEach(function (c) {
         var chip = document.createElement('span');
-        chip.className = 'dc-chip';
-        chip.textContent = t.replace(/::/g, ' › ').replace(/_/g, ' ');
+        chip.className = 'dc-chip dc-chip-' + c.tag;
+        chip.textContent = c.label;
         tagsEl.appendChild(chip);
       });
     }
@@ -709,7 +716,7 @@
     core: {
       startPosition: startPosition, applyMove: applyMove, playMoves: playMoves,
       placement: placement, parseMoves: parseMoves, findPunishment: findPunishment,
-      sanOf: sanOf, gradeMoves: gradeMoves
+      sanOf: sanOf, gradeMoves: gradeMoves, chipTags: chipTags
     }
   };
   root.DerpChess = api;

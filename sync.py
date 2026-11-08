@@ -39,6 +39,7 @@ from derp_chess import notes as notes_mod  # noqa: E402
 from derp_chess import punish  # noqa: E402
 from derp_chess import settings as settings_mod  # noqa: E402
 from derp_chess import terms as terms_mod  # noqa: E402
+from derp_chess import twins  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
 from derp_chess.explorer import Explorer  # noqa: E402
 from derp_chess.tree import Cut, build  # noqa: E402
@@ -154,7 +155,9 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
                                             "tags": n["tags"], "options": {"allowDuplicate": False}})
                 existing[n["fields"]["Key"]] = {"noteId": nid}
             continue
-        same = all(old["fields"][f]["value"] == v for f, v in n["fields"].items()) and sorted(old["tags"]) == n["tags"]
+        # a field this version added is not in Anki yet on a dry run: it will start empty
+        same = all(old["fields"].get(f, {"value": ""})["value"] == v for f, v in n["fields"].items()) \
+            and sorted(old["tags"]) == n["tags"]
         if same:
             counts["current"] += 1
         else:
@@ -371,12 +374,16 @@ def main() -> int:
         fetched = explorer.fetched
         puns = {notes_mod.card_key(cd): punish.for_path(cd.path, cd.answer, engine, round(s["cards"]["near_tie_pawns"] * 100),
                                                          explorer, s["band"]["strong_ratings"]) for cd in white + black}
+        traps = {notes_mod.card_key(cd) for cd in white + black if twins.is_trap(cd, engine)}   # PRD §7
     finally:
         engine.close()
     uw, ub = notes_mod.unlocked(white, intervals, gate, opened), notes_mod.unlocked(black, intervals, gate, opened)
     open_cards = {notes_mod.card_key(c) for c in uw + ub}
-    wave = notes_mod.ordered(white, black)        # every card goes into Anki; the locked ones wait suspended
-    notes = [notes_mod.note(card, parent) for card in wave]
+    twin_of = twins.find(white + black, puns)     # PRD §7: "Don't confuse with" on the back
+    apart = twins.apart(white + black, puns)
+    wave = notes_mod.ordered(white, black, apart)  # every card goes into Anki; the locked ones wait suspended
+    notes = [notes_mod.note(card, parent, twins.text(twin_of[k]) if (k := notes_mod.card_key(card)) in twin_of else "",
+                            k in traps) for card in wave]
     for n in notes:                               # PRD §7: what the card says about every other move
         n["fields"]["Punishments"] = json.dumps(puns[n["fields"]["Key"]], ensure_ascii=False)
     owned = sum(1 for cd in white + black if cd.extra.get("own_game"))
@@ -388,6 +395,13 @@ def main() -> int:
           f"(a sentence) · {kinds.count('close')} close ({good} 'good too' · "
           f"{kinds.count('close') - good} 'doesn\'t help') · lichess "
           f"requests {explorer.fetched - fetched} · Stockfish searches {engine.searched - searched} (rest saved) · {time.time() - t1:.0f}s")
+    pos = {notes_mod.card_key(cd): i for i, cd in enumerate(wave)}
+    closest = min((abs(pos[a] - pos[b]) for a, b in map(tuple, apart)), default=0)
+    print(f"  TWINS      {len(apart)} near-twin pairs · {len(twin_of)} cards say \"Don't confuse with\" · closest pair "
+          f"{closest} places apart in the new-card order (aim {notes_mod.TWIN_GAP}) · {len(traps)} trap card(s)")
+    for cd in wave:
+        if notes_mod.card_key(cd) in traps:
+            print(f"    trap  {cd.side[0]}  {notes_mod.numbered(cd.path)} → {notes_mod.move_label(len(cd.path), cd.answer)}")
     fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] in open_cards - opened]
     print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} of {len(wave)} cards (in Anki {len(intervals)}, open "
           f"{len(opened)}) · opening now {len(fresh)} · gate: a card's interval >= {gate} days")

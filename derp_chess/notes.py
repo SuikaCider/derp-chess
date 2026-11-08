@@ -16,7 +16,7 @@ from .explorer import key
 from .tree import Card
 
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
-          "Opening", "FullLine", "Reached", "Punishments"]    # = card/install_card.py FIELDS
+          "Opening", "FullLine", "Reached", "Punishments", "Twin"]    # = card/install_card.py FIELDS
 OPENINGS_DECK = "1 Openings"
 TERMINOLOGY_DECK = "0 Terminology"
 
@@ -50,8 +50,9 @@ def deck_for(side: str, parent: str) -> str:
     return f"{parent}::{deck}" if parent else deck
 
 
-def note(card: Card, parent: str) -> dict:
-    """{fields, tags, deck} for one card. The card's moves are replayed, so an illegal path raises."""
+def note(card: Card, parent: str, twin: str = "", trap: bool = False) -> dict:
+    """{fields, tags, deck} for one card. The card's moves are replayed, so an illegal path raises.
+    `twin` = the back's "Don't confuse with" text (twins.text); `trap` adds the tag `trap` (PRD §7)."""
     board = chess.Board()
     line = []
     for san in card.path:
@@ -74,11 +75,14 @@ def note(card: Card, parent: str) -> dict:
         "Opening": card.line,
         "FullLine": numbered(card.path + [card.answer]),
         "Reached": reached_text(card.reach),
-        "Punishments": "[]",            # row 9 fills these from Stockfish
+        "Punishments": "[]",            # sync fills these from Stockfish (punish.py)
+        "Twin": twin,
     }
     tags = [f"side::{card.side}", f"move::{card.move_no:02d}"]
     if card.line:
         tags.append(opening_tag(card.line))
+    if trap:
+        tags.append("trap")
     return {"fields": fields, "tags": sorted(tags), "deck": deck_for(card.side, parent)}
 
 
@@ -132,13 +136,28 @@ def lines_done(cards: list[Card], intervals: dict[str, int], gate_days: int) -> 
             and intervals.get(card_key(c), 0) >= gate_days]
 
 
-def ordered(white: list[Card], black: list[Card]) -> list[Card]:
+TWIN_GAP = 7    # near-twins sit at least this many places apart in the new-card order (~a week at 1 a day)
+
+
+def ordered(white: list[Card], black: list[Card], apart: set[frozenset[str]] = frozenset(),
+            gap: int = TWIN_GAP) -> list[Card]:
     """The order new cards are added in (Anki shows them in that order): shallowest first, most
-    often faced first, White and Black alternating (PRD §6)."""
+    often faced first, White and Black alternating, and near-twins (`apart`: pairs of card Keys,
+    twins.apart) at least `gap` places apart — a card that would land closer to its twin waits for the
+    next place that is far enough, and the cards behind it move up (PRD §6)."""
     def rank(cs: list[Card]) -> list[Card]:
         return sorted(cs, key=lambda c: (c.move_no, -c.reach))
     w, b = rank(white), rank(black)
-    out: list[Card] = []
+    merged: list[Card] = []
     for i in range(max(len(w), len(b))):
-        out += w[i:i + 1] + b[i:i + 1]
+        merged += w[i:i + 1] + b[i:i + 1]
+    if not apart:
+        return merged
+    keys = {id(c): card_key(c) for c in merged}
+    out: list[Card] = []
+    while merged:
+        near = [keys[id(c)] for c in out[max(0, len(out) - gap + 1):]]
+        pick = next((i for i, c in enumerate(merged)
+                     if not any(frozenset((keys[id(c)], k)) in apart for k in near)), 0)
+        out.append(merged.pop(pick))     # none far enough: the next card in line goes anyway
     return out

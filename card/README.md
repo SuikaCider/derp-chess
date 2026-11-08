@@ -48,7 +48,10 @@ Answer, the default); desktop Anki and AnkiDroid get their show-answer call.
 `Key` (the position: FEN without move counters, as `derp_chess/explorer.py` `key()`) · `Side` (`w`/`b`) · `Line` (moves so far, UCI) · `Answer`
 (UCI) · `AnswerSAN` · `Strip` / `Next` (the move strip on the front) · `Opening` · `FullLine` ·
 `Reached` · `Punishments` (JSON list: `move` UCI, `san`, `kind` = `blunder` / `worse` / `close`, `reply` UCI
-moves played out, `text`; a `close` move is still a miss but the card does not turn orange).
+moves played out, `text`; a `close` move is still a miss but the card does not turn orange) · `Twin`
+(the back's "Don't confuse with" text, e.g. `after 4.d3 → 4…Nf6`; empty when the card has no
+near-twin). The back shows only the `trap` tag, as a chip; the `side::` / `move::` / `opening::` tags
+stay in Anki's browser.
 
 ## Tests
 

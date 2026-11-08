@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 import chess  # noqa: E402
 
 import sync  # noqa: E402
+import install_card  # noqa: E402  (sync puts card/ on the path)
 from derp_chess import notes as N  # noqa: E402
 from derp_chess import terms as T  # noqa: E402
 from derp_chess.explorer import key  # noqa: E402
@@ -75,8 +76,13 @@ def test_notes() -> None:
     check("White: deck is 1 Openings::White under the parent", w["deck"] == "Chess::1 Openings::White", w["deck"])
     check("White: tags side, move, opening",
           w["tags"] == ["move::02", "opening::Sicilian_Defense", "side::White"], str(w["tags"]))
-    check("every field filled, Punishments empty JSON",
-          set(f) == set(N.FIELDS) and all(f[k] for k in N.FIELDS) and f["Punishments"] == "[]")
+    check("every field filled but Twin (no twin given), Punishments empty JSON",
+          set(f) == set(N.FIELDS) and all(f[k] for k in N.FIELDS if k != "Twin") and f["Punishments"] == "[]"
+          and f["Twin"] == "", str(f))
+    t = N.note(card("White", "e4 c5", "Nf3", 7.98, "Sicilian Defense"), "Chess", "after 1…e5 → 2.Nf3", True)
+    check("a twin's text goes in Twin", t["fields"]["Twin"] == "after 1…e5 → 2.Nf3", t["fields"]["Twin"])
+    check("a trap card gets the tag trap (tags stay sorted)",
+          t["tags"] == ["move::02", "opening::Sicilian_Defense", "side::White", "trap"], str(t["tags"]))
 
     b = N.note(card("Black", "e4 e5 Nf3", "Nc6", 40, "King's Knight Opening"), "")
     g = b["fields"]
@@ -613,9 +619,81 @@ def test_all_cards() -> None:
     check("all cards: a lost suspend is reported as a FAIL", any("suspension" in f for f in r.failures), str(r.failures))
 
 
+# ---------------------------------------------------------------------------- a note type gains a field
+class FakeModels:
+    """AnkiConnect's note-type calls, in memory, for install_card.install_model."""
+
+    def __init__(self, fields, drop=()):
+        self.fields, self.drop, self.added = list(fields), set(drop), []
+        self.tpl, self.css = {"Front": "", "Back": ""}, ""
+
+    def __call__(self, action, **p):
+        if action == "modelNames":
+            return [sync.MODEL]
+        if action == "modelFieldNames":
+            return list(self.fields)
+        if action == "modelFieldAdd":
+            self.added.append((p["fieldName"], p["index"]))
+            if action not in self.drop:
+                self.fields.insert(p["index"], p["fieldName"])
+            return None
+        if action == "modelTemplates":
+            return {install_card.TEMPLATE: dict(self.tpl)}
+        if action == "updateModelTemplates":
+            self.tpl = dict(p["model"]["templates"][install_card.TEMPLATE])
+            return None
+        if action == "modelStyling":
+            return {"css": self.css}
+        if action == "updateModelStyling":
+            self.css = p["model"]["css"]
+            return None
+        raise AssertionError(action)
+
+
+def test_model_fields() -> None:
+    css = (install_card.CARD_DIR / "style.css").read_text(encoding="utf-8")
+    old = N.FIELDS[:-1]
+    m = FakeModels(old)
+    install_card.failures.clear()
+    a = install_card.install_model(m, sync.MODEL, N.FIELDS, "front.html", "back.html", css, dry_run=True)
+    check("fields: an older note type missing the last field → update, nothing written on a dry run",
+          a == "update" and m.fields == old and not m.added, f"{a} {m.added}")
+    a = install_card.install_model(m, sync.MODEL, N.FIELDS, "front.html", "back.html", css, dry_run=False)
+    check("fields: the missing field is added at the end, read back",
+          a == "update" and m.fields == N.FIELDS and m.added == [("Twin", len(N.FIELDS) - 1)]
+          and not install_card.failures, f"{a} {m.added} {install_card.failures}")
+    a = install_card.install_model(m, sync.MODEL, N.FIELDS, "front.html", "back.html", css, dry_run=True)
+    check("fields: once added, the note type is current", a == "current", a)
+    m = FakeModels(old, drop={"modelFieldAdd"})
+    install_card.failures.clear()
+    install_card.install_model(m, sync.MODEL, N.FIELDS, "front.html", "back.html", css, dry_run=False)
+    check("fields: a lost modelFieldAdd is reported as a FAIL", bool(install_card.failures), str(install_card.failures))
+    m = FakeModels(["Key", "Other"])
+    install_card.failures.clear()
+    check("fields: fields that are not a start of this version's → STOP",
+          install_card.install_model(m, sync.MODEL, N.FIELDS, "front.html", "back.html", css, dry_run=False) is None
+          and m.added == [])
+    install_card.failures.clear()
+
+
+def test_new_field_dry_run() -> None:
+    a = FakeAnki()
+    run(a, wave_notes())
+    for n in a.notes.values():
+        n["fields"].pop("Twin")                  # Anki before the note type gains the field
+    notes = wave_notes()
+    notes[0]["fields"]["Twin"] = "after 1…c5 → 2.Nf3"
+    a.writes.clear()
+    r = sync.Report(out=lambda *_: None)
+    counts = sync.sync_notes(a, notes, True, r)
+    check("dry run before a new field exists: an empty one is current, a filled one is to update",
+          (counts["current"], counts["updated"]) == (2, 1) and a.writes == [], str(counts))
+
+
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
-    for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync, test_all_cards):
+    for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
+              test_new_field_dry_run):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

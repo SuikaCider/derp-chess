@@ -48,7 +48,14 @@ cards in place; it never duplicates or deletes one. Close any open Anki editor f
 
 Before it writes anything, sync syncs Anki with AnkiWeb, so cards you studied on your phone count as
 studied. It then lines up the cards you have not studied yet: shallowest first, White and Black
-taking turns. Cards you have studied keep their place.
+taking turns, near-twins at least 7 places apart (below). Cards you have studied keep their place.
+
+**Near-twins and traps.** Two cards are near-twins when the same moves lead to both except the
+opponent's last one, and one card's answer played in the other's position loses a pawn or more
+(after 3.Bc4 Bc5, 4.d3 is answered 4…Nf6, but after 4.Ng5, 4…Nf6 leaves the knight to take: 4…Qxg5).
+The back of such a card says "Don't confuse with: after 4.d3 → 4…Nf6." A card whose position comes
+from an opponent's move that itself gives you a pawn or more (3…Nd4, the Blackburne-Kostić Gambit)
+gets the tag `trap`, shown on the back as a Trap chip. Sync prints both counts on its TWINS line.
 
 **Opening names.** Every opening name your cards pass through ("Italian Game", "Italian Game: Giuoco
 Piano") gets a card of its own in `0 Terminology`: the front asks for the name's moves, the back plays

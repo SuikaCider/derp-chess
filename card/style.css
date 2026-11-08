@@ -124,6 +124,8 @@
 .dc-tags:empty { display: none; }
 .dc-chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: #22303d; color: #b9d8f5; }
 .dc-reached { font-size: 13px; }
+.dc-twin { font-size: 14px; color: #e3e7eb; }
+.dc-chip.dc-chip-trap { background: #3a3220 !important; color: #f2c46d !important; }
 
 /* Anki's own stylesheet (desktop night mode, its button styles) outranks plain class rules, so the
    colours and button shapes the card depends on are pinned here. */

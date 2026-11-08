@@ -26,10 +26,10 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 7
+MODEL_VERSION = 8
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
-          "Opening", "FullLine", "Reached", "Punishments"]
+          "Opening", "FullLine", "Reached", "Punishments", "Twin"]
 SCRIPT = f"_derp_chess_v{MODEL_VERSION}.js"
 TERM_MODEL = "Derp Chess Term"     # terminology cards (sync.py); same media and styling
 TERM_FIELDS = ["Key", "Name", "Family", "Variation", "Side", "Line", "Strip"]
@@ -71,6 +71,7 @@ def load_notes(path: Path) -> tuple[str, list[dict]]:
     notes = []
     for n in data["notes"]:
         fields = dict(n["fields"])
+        fields.setdefault("Twin", "")          # older note files have no near-twin field
         missing = [f for f in FIELDS if f not in fields]
         extra = [f for f in fields if f not in FIELDS]
         assert not missing and not extra, f"note {fields.get('Key')}: missing {missing}, unknown {extra}"
@@ -156,22 +157,26 @@ def install_model(anki: Anki, model: str, fields: list[str], front_file: str, ba
     exists = model in anki("modelNames")
     if exists:
         have = anki("modelFieldNames", modelName=model)
-        if have != fields:
+        if have != fields[:len(have)]:
             print(f"  STOP note type \"{model}\" has fields {have}; this version expects {fields}")
             print("\nNext: rename or migrate the old note type in Anki, then re-run")
             return None
+        new_fields = fields[len(have):]          # a newer version only appends fields: add them, empty
         tpl = anki("modelTemplates", modelName=model).get(TEMPLATE, {})
         same_tpl = tpl.get("Front") == front and tpl.get("Back") == back
         same_css = anki("modelStyling", modelName=model).get("css") == css
-        action = "current" if same_tpl and same_css else "update"
+        action = "current" if same_tpl and same_css and not new_fields else "update"
     else:
         same_tpl = same_css = False
+        new_fields = []
         action = "create"
     if not dry_run:
         if action == "create":
             anki("createModel", modelName=model, inOrderFields=fields, css=css, isCloze=False,
                  cardTemplates=[{"Name": TEMPLATE, "Front": front, "Back": back}])
         elif action == "update":
+            for i, name in enumerate(new_fields, len(fields) - len(new_fields)):
+                anki("modelFieldAdd", modelName=model, fieldName=name, index=i)
             if not same_tpl:
                 anki("updateModelTemplates", model={"name": model, "templates": {TEMPLATE: {"Front": front, "Back": back}}})
             if not same_css:
@@ -183,8 +188,9 @@ def install_model(anki: Anki, model: str, fields: list[str], front_file: str, ba
             fail(f"note type {model} styling: read back differs from style.css")
         if anki("modelFieldNames", modelName=model) != fields:
             fail(f"note type {model} fields: read back differs from {fields}")
+    added = f" (+{len(new_fields)} new: {', '.join(new_fields)})" if new_fields else ""
     print(f"  NOTE TYPE  {model:<16} {action if dry_run else action + ('d' if action.endswith('e') else '')}"
-          f" · {len(fields)} fields · 1 template")
+          f" · {len(fields)} fields{added} · 1 template")
     return action
 
 

@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const { core } = require(path.join(here, '..', 'card', '_derp_chess_v7.js'));
+const { core } = require(path.join(here, '..', 'card', '_derp_chess_v8.js'));
 const { startPosition, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
 const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, '..', 'card', 'prototype_notes.json');
 const notes = JSON.parse(readFileSync(notesPath, 'utf8')).notes;
@@ -124,4 +124,11 @@ test('gradeMoves: right where the move at that point matches, wrong elsewhere, n
   // stopped after three: the rest are wrong
   assert.deepEqual(gradeMoves(name, 'e2e4 e7e5 g1f3'.split(' ')),
     ['right', 'right', 'right', 'wrong', 'wrong', 'wrong']);
+});
+
+test('chipTags: only trap becomes a chip; side, move, opening and the user\'s own tags stay hidden', () => {
+  assert.deepEqual(core.chipTags('move::04 opening::Italian_Game side::White trap'), [{ tag: 'trap', label: 'Trap' }]);
+  assert.deepEqual(core.chipTags('move::02 side::Black leech'), []);
+  assert.deepEqual(core.chipTags(''), []);
+  assert.deepEqual(core.chipTags('trapped constructor'), []);
 });
