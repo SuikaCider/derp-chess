@@ -251,3 +251,9 @@
 .dc.dc-term .dc-buttons button.dc-flip-wait { background: transparent !important; color: #5d656e !important;
   border: 1px dashed #3a4047 !important; cursor: default; }
 .dc.dc-term.dc-can-flip .dc-buttons button.dc-flip-wait { display: none !important; }
+
+/* pausing and stepping a line: the ◀ Pause ▶ row stands in for the Hint row (front) or the banner
+   (back) while a line plays, at that element's height */
+.dc .dc-ctl { display: none; align-content: center; }
+.dc.dc-playing .dc-ctl { display: grid; }
+.dc.dc-playing .dc-hide-playing { display: none !important; }

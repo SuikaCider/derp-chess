@@ -12,10 +12,15 @@
       <div class="dc-banner-sub"></div>
     </div>
   </div>
-  <div class="dc-buttons">
+  <div class="dc-buttons dc-hide-playing">
     <button type="button" data-act="hint" aria-pressed="false">Hint</button>
     <button type="button" data-act="line">Show line</button>
     <button type="button" data-act="reset">Reset</button>
+  </div>
+  <div class="dc-buttons dc-ctl">
+    <button type="button" data-act="ctl-prev" aria-label="Back one move">◀</button>
+    <button type="button" data-act="ctl-pause">Pause</button>
+    <button type="button" data-act="ctl-next" aria-label="Forward one move">▶</button>
   </div>
   <div class="dc-flip" aria-label="Show the answer">Grade card</div>
   <div class="dc-data" hidden>
@@ -32,11 +37,11 @@
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 12) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 13) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v12.js';
+  s.src = '_derp_chess_v13.js';
   s.onload = go;
-  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v12.js (re-run install_card.py).'; };
+  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v13.js (re-run install_card.py).'; };
   document.head.appendChild(s);
 })();
 </script>

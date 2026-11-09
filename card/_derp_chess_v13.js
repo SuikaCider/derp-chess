@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 12;
+  var VERSION = 13;
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
@@ -144,6 +144,60 @@
   function clearTimers() {
     for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
     timers = [];
+  }
+
+  // ---------------------------------------------------------------- pausing and stepping a line
+  // A line that plays itself (a punishment on the front, Show line, a step on the back) can be paused
+  // and stepped. show(n, animate) draws the position after n of its `total` moves (0 = before the
+  // first); delay(n) is the wait before move n+1. With onEnd, the line ends `endMs` after its last
+  // move (or at once on ▶ there); without it, the last position stays and the middle button replays.
+  function stepper(o) {
+    var n = 0, paused = false, gen = 0, over = false;
+    function label() { if (o.label) o.label(n >= o.total && !o.onEnd ? 'Replay' : paused ? 'Play' : 'Pause'); }
+    function tick() {
+      var mine = ++gen;
+      if (paused) return;
+      if (n >= o.total) {
+        label();
+        if (o.onEnd) later(o.endMs || 0, function () { if (mine === gen && !paused) end(); });
+        return;
+      }
+      later(o.delay(n), function () { if (mine !== gen || paused) return; n++; o.show(n, true); tick(); });
+    }
+    function end() { if (over) return; over = true; gen++; o.onEnd(); }
+    return {
+      start: function () { o.show(0, !!o.slideIn); label(); tick(); },
+      toggle: function () {
+        if (over) return;
+        if (n >= o.total && !o.onEnd) { n = 0; paused = false; o.show(0, false); label(); tick(); return; }
+        paused = !paused;
+        label();
+        if (paused) gen++; else tick();
+      },
+      next: function () {
+        if (over) return;
+        paused = true; gen++;
+        if (n < o.total) { n++; o.show(n, true); } else if (o.onEnd) { end(); return; }
+        label();
+      },
+      prev: function () {
+        if (over) return;
+        paused = true; gen++;
+        if (n > 0) { n--; o.show(n, true); }
+        label();
+      }
+    };
+  }
+
+  // The ◀ Pause ▶ row (.dc-ctl) takes the place of the element marked .dc-hide-playing while a line
+  // plays; it borrows that element's height so nothing below moves.
+  function controls(el, on) {
+    var ctl = el.querySelector('.dc-ctl'), other = el.querySelector('.dc-hide-playing');
+    if (on && ctl && other && !el.classList.contains('dc-playing')) ctl.style.height = other.offsetHeight + 'px';
+    el.classList.toggle('dc-playing', !!on);
+  }
+  function ctlLabel(el) {
+    return function (text) { var b = el.querySelector('[data-act="ctl-pause"]'); if (b) b.textContent = text; };
   }
 
   // ---------------------------------------------------------------- the board
@@ -311,6 +365,7 @@
   function mountFront(el, card, board) {
     var st;
     var missed = false;     // any wrong move on this showing of the card
+    var cur = null;         // the line playing now (stepper), if any
 
     function fresh() {
       return { pos: card.start, sel: null, last: card.line[card.line.length - 1] || null, result: null, hint: false, busy: false };
@@ -333,25 +388,11 @@
       else setBanner(el, '', 'Tap a piece, then the square it moves to.', 'One move. The card checks the final position.');
     }
 
-    // Plays `moves` one by one (`step` ms apart, STEP_MS by default); `hold(i)` adds a pause after move i.
-    function playSequence(moves, each, done, step, hold) {
-      var t = 0;
-      moves.forEach(function (mv, i) {
-        t += (step || STEP_MS) + (i > 0 && hold ? hold(i - 1) : 0);
-        later(t, function () {
-          st.pos = applyMove(st.pos, mv);
-          st.last = mv;
-          paint(true);
-          if (each) each(i);
-          if (i === moves.length - 1 && done) done();
-        });
-      });
-      if (!moves.length && done) done();
-    }
-
     // After a miss, the board slides back to the card's position so the user can try again; the
     // banner keeps saying what went wrong.
     function rewind(title, sub, icon) {
+      cur = null;
+      controls(el, false);
       st = fresh();
       drawArrows(board, []);
       paint(true);
@@ -393,14 +434,21 @@
         paint(true);
         setBanner(el, 'x', pun.san + ' is incorrect', 'Watch the reply…');
         var arr = pun.arrows || {};    // a double attack inside the line (PRD §7): arrows + its words, held
-        playSequence(pun.reply || [], function (i) {
-          drawArrows(board, arr[i] ? arr[i].pairs : []);
-          if (arr[i]) setBanner(el, 'x', pun.san + ' is incorrect', arr[i].text);
-        }, function () {
-          drawArrows(board, []);
-          setBanner(el, 'x', pun.san + ' is incorrect', pun.text || '');
-          later(LAST_MS, function () { rewind(pun.san + ' is incorrect', (pun.text ? pun.text + ' ' : '') + 'Try again.'); });
-        }, PUNISH_STEP_MS, function (i) { return arr[i] ? HOLD_MS : 0; });
+        var reply = pun.reply || [], from = st.pos, title = pun.san + ' is incorrect';
+        cur = stepper({
+          total: reply.length, endMs: LAST_MS, slideIn: true, label: ctlLabel(el),
+          delay: function (n) { return PUNISH_STEP_MS + (n > 0 && arr[n - 1] ? HOLD_MS : 0); },
+          show: function (n, animate) {
+            st.pos = playMoves(reply.slice(0, n), from);
+            st.last = n ? reply[n - 1] : uci;
+            paint(animate);
+            drawArrows(board, arr[n - 1] ? arr[n - 1].pairs : []);
+            setBanner(el, 'x', title, n === reply.length ? (pun.text || '') : arr[n - 1] ? arr[n - 1].text : 'Watch the reply…');
+          },
+          onEnd: function () { drawArrows(board, []); rewind(title, (pun.text ? pun.text + ' ' : '') + 'Try again.'); }
+        });
+        if (reply.length) controls(el, true);
+        cur.start();
         return;
       }
       st.result = 'wrong';
@@ -426,6 +474,8 @@
     function reset() {
       clearTimers();
       token++;
+      cur = null;
+      controls(el, false);
       st = fresh();
       paint(true);
       setFeel('');
@@ -445,10 +495,20 @@
       canFlip(el);
       paint(true);
       setBanner(el, '', 'Playing the line from move 1…', '');
-      playSequence(card.line.concat([card.answer]), null, function () {
-        st.busy = false;
-        setBanner(el, '', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.');
+      var moves = card.line.concat([card.answer]);
+      cur = stepper({
+        total: moves.length, endMs: 1500, label: ctlLabel(el),
+        delay: function () { return STEP_MS; },
+        show: function (n, animate) {
+          st.pos = playMoves(moves.slice(0, n));
+          st.last = n ? moves[n - 1] : null;
+          paint(animate);
+          if (n === moves.length) setBanner(el, '', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.');
+        },
+        onEnd: function () { cur = null; st.busy = false; controls(el, false); }
       });
+      controls(el, true);
+      cur.start();
     }
 
     function toggleHint() {
@@ -467,7 +527,10 @@
       var sq = squareFromEvent(ev);
       if (sq) tap(sq);
     });
-    var acts = { hint: toggleHint, line: showLine, reset: reset };
+    var acts = { hint: toggleHint, line: showLine, reset: reset,
+                 'ctl-prev': function () { if (cur) cur.prev(); },
+                 'ctl-pause': function () { if (cur) cur.toggle(); },
+                 'ctl-next': function () { if (cur) cur.next(); } };
     var buttons = el.querySelectorAll('[data-act]');
     for (var i = 0; i < buttons.length; i++) {
       (function (b) {
@@ -581,7 +644,17 @@
       box.appendChild(b);
       return b;
     });
-    stepsOff = function () { rows.forEach(function (r) { r.classList.remove('dc-step-now'); }); };
+    var cur = null;
+    stepsOff = function () {
+      rows.forEach(function (r) { r.classList.remove('dc-step-now'); });
+      cur = null;
+      controls(el, false);
+    };
+    var ctlActs = { 'ctl-prev': 'prev', 'ctl-pause': 'toggle', 'ctl-next': 'next' };
+    Object.keys(ctlActs).forEach(function (a) {
+      var b = el.querySelector('[data-act="' + a + '"]');
+      if (b) b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (cur) cur[ctlActs[a]](); });
+    });
     function run(i) {
       var s = steps[i];
       clearTimers();
@@ -589,18 +662,25 @@
       stepsOff();
       rows[i].classList.add('dc-step-now');
       drawArrows(board, []);
-      var pos = playMoves(s.setup, card.start), last = s.setup[s.setup.length - 1] || card.line[card.line.length - 1];
-      markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
-      drawPieces(board, pos, false);
-      s.play.forEach(function (mv, j) {
-        later(400 + STEP_MS * j, function () {
-          pos = applyMove(pos, mv);
-          markSquares(board, { lastFrom: mv.slice(0, 2), lastTo: mv.slice(2, 4) });
-          drawPieces(board, pos, true);
-          if (j === s.play.length - 1) later(STEP_MS, function () { drawArrows(board, s.arrows); });
-        });
+      var from = playMoves(s.setup, card.start), last = s.setup[s.setup.length - 1] || card.line[card.line.length - 1];
+      if (!s.play.length) {                 // a "why" step: arrows only
+        markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
+        drawPieces(board, from, false);
+        later(400, function () { drawArrows(board, s.arrows); });
+        return;
+      }
+      cur = stepper({
+        total: s.play.length, label: ctlLabel(el),
+        delay: function (n) { return n ? STEP_MS : 400; },
+        show: function (n, animate) {
+          var mv = n ? s.play[n - 1] : last;
+          markSquares(board, { lastFrom: mv ? mv.slice(0, 2) : null, lastTo: mv ? mv.slice(2, 4) : null });
+          drawPieces(board, playMoves(s.play.slice(0, n), from), animate);
+          drawArrows(board, n === s.play.length ? s.arrows : []);
+        }
       });
-      if (!s.play.length) later(400, function () { drawArrows(board, s.arrows); });   // a "why" step: arrows only
+      controls(el, true);
+      cur.start();
     }
   }
 
