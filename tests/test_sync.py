@@ -21,6 +21,7 @@ import chess  # noqa: E402
 import sync  # noqa: E402
 import install_card  # noqa: E402  (sync puts card/ on the path)
 from derp_chess import notes as N  # noqa: E402
+from derp_chess import puzzles as P  # noqa: E402
 from derp_chess import terms as T  # noqa: E402
 from derp_chess.explorer import key  # noqa: E402
 from derp_chess.tree import Card  # noqa: E402
@@ -220,7 +221,7 @@ class FakeAnki:
         return True
 
     def a_modelNames(self):
-        return [sync.MODEL, T.MODEL]
+        return [sync.MODEL, T.MODEL, P.MODEL]
 
     def a_findNotes(self, query):
         model = query.strip('"').removeprefix("note:")
@@ -273,7 +274,7 @@ class FakeAnki:
         self.writes.append("sync")
 
 
-LIMITS = {"parent": 5, "openings": 1, "terminology": 1}
+LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 3}
 
 
 def wave_notes() -> list[dict]:
@@ -306,9 +307,9 @@ def test_anki() -> None:
     conf = {d: a.a_getDeckConfig(d) for d in a.deck_conf}
     want = {"Chess": ("Derp Chess", 5), "Chess::0 Terminology": ("Derp Chess · Terminology", 1),
             "Chess::1 Openings": ("Derp Chess · Openings", 1), "Chess::1 Openings::White": ("Derp Chess · Openings", 1),
-            "Chess::1 Openings::Black": ("Derp Chess · Openings", 1)}
+            "Chess::1 Openings::Black": ("Derp Chess · Openings", 1), "Chess::2 Puzzles": ("Derp Chess · Puzzles", 3)}
     got = {d: (conf[d]["name"], conf[d]["new"]["perDay"]) for d in want}
-    check("decks on their own presets, new/day 5 · 1 · 1", got == want, str(got))
+    check("decks on their own presets, new/day 5 · 1 · 1 · 3", got == want, str(got))
     check("every Derp Chess preset gathers new cards by ascending position",
           all(conf[d]["newGatherPriority"] == sync.GATHER_ASCENDING for d in want))
     check("presets copied from the parent's (learning steps kept)",
@@ -658,7 +659,14 @@ def test_model_fields() -> None:
           (d / install_card.SCRIPT).is_file() and all(
               install_card.SCRIPT in (d / t).read_text(encoding="utf-8") and
               f"version === {install_card.MODEL_VERSION})" in (d / t).read_text(encoding="utf-8")
-              for t in ("front.html", "back.html", "term_front.html", "term_back.html")), install_card.SCRIPT)
+              for t in ("front.html", "back.html", "term_front.html", "term_back.html", "puzzle_front.html",
+                        "puzzle_back.html")), install_card.SCRIPT)
+    check("puzzle note type: sync's fields = the installer's", P.FIELDS == install_card.PUZZLE_FIELDS
+          and P.MODEL == install_card.PUZZLE_MODEL and (P.MODEL, P.FIELDS, "puzzle_front.html", "puzzle_back.html")
+          in install_card.MODELS)
+    tpl = (d / "puzzle_front.html").read_text(encoding="utf-8") + (d / "puzzle_back.html").read_text(encoding="utf-8")
+    check("puzzle templates: every field they name is a puzzle field",
+          set(__import__("re").findall(r"\{\{[#/]?(\w+)\}\}", tpl)) <= set(P.FIELDS) | {"Tags"})
     css = (install_card.CARD_DIR / "style.css").read_text(encoding="utf-8")
     old = N.FIELDS[:-1]
     m = FakeModels(old)
@@ -684,6 +692,40 @@ def test_model_fields() -> None:
     install_card.failures.clear()
 
 
+def puzzle_note(key: str, swing: float) -> dict:
+    fields = {f: "" for f in P.FIELDS} | {"Key": key, "Side": "w", "Bottom": "b"}
+    return {"fields": fields, "tags": ["blunder"], "deck": "Chess::2 Puzzles", "swing": swing}
+
+
+def test_puzzle_sync() -> None:
+    a = FakeAnki()
+    run(a, wave_notes())
+    pz = [puzzle_note("g1#9", 60.0), puzzle_note("g2#5", 30.0)]
+    r = sync.Report(out=lambda *_: None)
+    a.writes.clear()
+    sync.sync_notes(a, pz, True, r, model=P.MODEL, label="PUZZLES")
+    check("puzzles dry run writes nothing", a.writes == [] and not r.failures, str(a.writes))
+    sync.sync_notes(a, pz, False, r, model=P.MODEL, label="PUZZLES")
+    sync.sync_order(a, pz, False, r, model=P.MODEL, label="PUZZ ORDER")
+    ids = [i for i, n in a.notes.items() if n["model"] == P.MODEL]
+    check("puzzles: in 2 Puzzles, read back clean", not r.failures and len(ids) == 2
+          and all(a.cards[i + 1]["deckName"] == "Chess::2 Puzzles" for i in ids), str(r.failures))
+    check("puzzles: opening notes untouched", sum(1 for n in a.notes.values() if n["model"] == sync.MODEL) == 3)
+
+    def queue():
+        new = [i for i in a.notes if a.notes[i]["model"] == P.MODEL and a.cards[i + 1]["type"] == 0]
+        return [a.notes[i]["fields"]["Key"] for i in sorted(new, key=lambda i: a.cards[i + 1]["due"])]
+    first = next(i for i in ids if a.notes[i]["fields"]["Key"] == "g1#9")
+    a.cards[first + 1].update(type=2, queue=2, due=900)        # the biggest one studied
+    later = [puzzle_note("g3#7", 80.0), puzzle_note("g1#9", 60.0), puzzle_note("g2#5", 30.0), puzzle_note("g4#3", 45.0)]
+    later.sort(key=lambda n: -n["swing"])
+    sync.sync_notes(a, later, False, r, model=P.MODEL, label="PUZZLES")
+    sync.sync_order(a, later, False, r, model=P.MODEL, label="PUZZ ORDER")
+    check("puzzles: a later sync's new games join the unseen ones, biggest swing first",
+          not r.failures and queue() == ["g3#7", "g4#3", "g2#5"], str((queue(), r.failures)))
+    check("puzzles: a studied puzzle keeps its place", a.cards[first + 1]["due"] == 900 and a.cards[first + 1]["type"] == 2)
+
+
 def test_new_field_dry_run() -> None:
     a = FakeAnki()
     run(a, wave_notes())
@@ -702,7 +744,7 @@ def test_new_field_dry_run() -> None:
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
     for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
-              test_new_field_dry_run):
+              test_puzzle_sync, test_new_field_dry_run):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

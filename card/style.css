@@ -39,7 +39,7 @@
 .dc-side-b .dc-dot { background: #15171a; }
 .dc-strip { display: flex; align-items: center; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .dc-strip-text { color: #a3abb4; }
-.dc-next { padding: 2px 8px; border-radius: 6px; background: #2b3138; font-weight: 600; }
+.dc-next { padding: 2px 8px; border-radius: 6px; background: #2b3138; font-weight: 600; white-space: nowrap; }
 
 /* board */
 .dc-board {
@@ -127,6 +127,8 @@
 .dc-twin { font-size: 14px; color: #e3e7eb; }
 .dc-chip.dc-chip-danger { background: #4a2a1c !important; color: #f7b98f !important; }
 .dc-chip.dc-chip-opportunity { background: #1e3d2a !important; color: #9fe0b4 !important; }
+.dc-chip.dc-chip-blunder { background: #4a2a1c !important; color: #f7b98f !important; }
+.dc a.dc-link { display: block; text-align: center; font-size: 13px; color: #8fc1ff !important; margin-top: 8px; }
 .dc-steps { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: -2px; }
 .dc-steps:empty { display: none; }
 .dc-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

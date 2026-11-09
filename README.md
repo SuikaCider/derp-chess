@@ -74,14 +74,28 @@ broader names first. On the front you play the name's moves on the board, both s
 a bubble; the back plays the right moves and colours each bubble green where yours matched at that
 point, orange where it did not.
 
+**Puzzles from your own games.** Sync looks through your lichess games (the ones counted for
+own-games moves) for the two moments in each game that matter most, and makes a card of each
+(`derp_chess/puzzles.py`):
+- **Opportunity**: the biggest chance you missed: find the best move.
+- **Blunder**: the move that cost you most. Your move plays in, then you move your opponent's pieces
+  and find how they punish it.
+
+A moment counts only when the win is concrete: the best line wins two pawns or more, or mates,
+within six half-moves. Show game replays the game's last few moves (and counts as an Again). The
+back plays the winning line step by step, says what happened in the game, and links to the game on
+lichess at that move. New puzzles come biggest swing first. The first sync scans every move of every
+game (a few minutes per 10 games); later syncs only scan new games.
+
 **Where the cards go.** Under the parent deck in your settings (`[anki] parent_deck`):
 
 ```
-<parent>                 new cards a day: 5 (room for later card kinds)
+<parent>                 new cards a day: 5
 ├── 0 Terminology        1   opening names
-└── 1 Openings           1   shared by White and Black
-    ├── White
-    └── Black
+├── 1 Openings           1   shared by White and Black
+│   ├── White
+│   └── Black
+└── 2 Puzzles            3   from your own games
 ```
 
 Each deck gets a preset (deck options) of its own, copied from your parent deck's preset the first

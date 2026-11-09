@@ -12,14 +12,15 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 13;
+  var VERSION = 14;
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
-  var RETRY_MS = 1000;
+  var RETRY_MS = 1000;      // after a miss, how long before the board slides back for another try
   var PUNISH_STEP_MS = 450; // pause between moves when a punishment plays out on the front
   var HOLD_MS = 2000;       // a double attack inside it: arrows and words stay this long
-  var LAST_MS = 2500;       // the punishment's last position stays this long before the board slides back     // after a miss, how long before the board slides back for another try
+  var LAST_MS = 2500;       // the punishment's last position stays this long before the board slides back
+  var INTRO_MS = 900;       // a Blunder puzzle: the position before the user's move shows this long
   var PIECE_PREFIX = '_dc_cburnett_';
 
   var timers = [];
@@ -453,8 +454,8 @@
       }
       st.result = 'wrong';
       paint(true);
-      setBanner(el, 'x', 'Not this card’s move', '');
-      later(RETRY_MS, function () { rewind('Not this card’s move', 'Try again.'); });
+      setBanner(el, 'x', field(el, 'Miss') || 'Not this card’s move', '');
+      later(RETRY_MS, function () { rewind(field(el, 'Miss') || 'Not this card’s move', 'Try again.'); });
     }
 
     function tap(sq) {
@@ -488,24 +489,28 @@
       setFeel('');
       if (!missed) remember(card.key, 'shown');
       st = fresh();
-      st.pos = startPosition();
+      var sf = parseInt(field(el, 'ShowFrom'), 10), game = !isNaN(sf);
+      var base = game ? playMoves(card.line.slice(0, sf)) : startPosition();
+      st.pos = base;
       st.last = null;
       st.busy = true;
       st.result = 'shown';
       canFlip(el);
       paint(true);
-      setBanner(el, '', 'Playing the line from move 1…', '');
-      var moves = card.line.concat([card.answer]);
+      setBanner(el, '', game ? 'Your game, the last few moves…' : 'Playing the line from move 1…', '');
+      var moves = game ? card.line.slice(sf) : card.line.concat([card.answer]);
       cur = stepper({
         total: moves.length, endMs: 1500, label: ctlLabel(el),
         delay: function () { return STEP_MS; },
         show: function (n, animate) {
-          st.pos = playMoves(moves.slice(0, n));
-          st.last = n ? moves[n - 1] : null;
+          st.pos = playMoves(moves.slice(0, n), base);
+          st.last = n ? moves[n - 1] : (game && sf ? card.line[sf - 1] : null);
           paint(animate);
-          if (n === moves.length) setBanner(el, '', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.');
+          if (n !== moves.length) return;
+          if (game) setBanner(el, '', 'Back at the puzzle', 'You watched the game, so this one is an Again. Now find the move.');
+          else setBanner(el, '', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.');
         },
-        onEnd: function () { cur = null; st.busy = false; controls(el, false); }
+        onEnd: function () { cur = null; controls(el, false); if (game) { st = fresh(); paint(false); } else st.busy = false; }
       });
       controls(el, true);
       cur.start();
@@ -520,8 +525,18 @@
 
     st = fresh();
     remember(card.key, null);   // a new showing of this card starts clean
-    paint(false);
-    idleBanner();
+    var intro = field(el, 'Intro');
+    if (intro) {                // a Blunder puzzle: the user's own move plays in, then the board is theirs
+      st.pos = playMoves(card.line.slice(0, -1));
+      st.last = card.line[card.line.length - 2] || null;
+      st.busy = true;
+      paint(false);
+      setBanner(el, '', intro, '');
+      later(INTRO_MS, function () { st = fresh(); paint(true); setBanner(el, '', intro, 'Tap a piece, then the square it moves to.'); });
+    } else {
+      paint(false);
+      idleBanner();
+    }
 
     board.el.addEventListener('click', function (ev) {
       var sq = squareFromEvent(ev);
@@ -556,7 +571,7 @@
 
   // The tags the back shows as chips (PRD §7): only the ones the app gives a meaning; side::, move::,
   // opening:: and the user's own tags stay in Anki's browser. The Callout sentence sits under the chip.
-  var CHIPS = { danger: 'Danger', opportunity: 'Opportunity' };
+  var CHIPS = { danger: 'Danger', opportunity: 'Opportunity', blunder: 'Blunder' };
   function chipTags(tags) {
     return String(tags || '').split(/\s+/).filter(function (t) { return CHIPS.hasOwnProperty(t); })
       .map(function (t) { return { tag: t, label: CHIPS[t] }; });
@@ -614,7 +629,7 @@
     try {
       var c = JSON.parse(t);
       return { kind: c.kind || '', steps: (c.steps || []).map(function (s) {
-        return { text: String(s.text || ''), setup: s.setup || [], play: s.play || [], arrows: s.arrows || [] };
+        return { text: String(s.text || ''), setup: s.setup || [], play: s.play || [], arrows: s.arrows || [], undo: s.undo || 0 };
       }) };
     } catch (e) { return { steps: [] }; }
   }
@@ -662,7 +677,8 @@
       stepsOff();
       rows[i].classList.add('dc-step-now');
       drawArrows(board, []);
-      var from = playMoves(s.setup, card.start), last = s.setup[s.setup.length - 1] || card.line[card.line.length - 1];
+      var origin = s.undo ? playMoves(card.line.slice(0, card.line.length - s.undo)) : card.start;
+      var from = playMoves(s.setup, origin), last = s.setup[s.setup.length - 1] || card.line[card.line.length - 1 - s.undo] || null;
       if (!s.play.length) {                 // a "why" step: arrows only
         markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
         drawPieces(board, from, false);
@@ -926,9 +942,9 @@
     if (deck) deck.textContent = deck.textContent.replace(/::/g, ' › ');
     var card = readCard(el);
     var prompt = el.querySelector('.dc-prompt-text');
-    if (prompt) prompt.textContent = card.side === 'w' ? 'White to move' : 'Black to move';
+    if (prompt) prompt.textContent = field(el, 'Prompt') || (card.side === 'w' ? 'White to move' : 'Black to move');
     el.classList.toggle('dc-side-b', card.side === 'b');
-    var board = buildBoard(el.querySelector('.dc-board'), card.side === 'b');
+    var board = buildBoard(el.querySelector('.dc-board'), (field(el, 'Bottom') || card.side) === 'b');   // a puzzle keeps the user's side at the bottom
     if (card.face === 'back') mountBack(el, card, board);
     else mountFront(el, card, board);
   }

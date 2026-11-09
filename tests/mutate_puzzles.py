@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Mutation check for tests/test_puzzles.py: plant one defect at a time in derp_chess/puzzles.py and
+confirm the tests FAIL on each (and PASS on the untouched copy).
+
+    .venv/bin/python tests/mutate_puzzles.py
+
+Works on copies in a temporary folder (compiled files left out); the real files are never touched.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+F = "puzzles.py"
+
+MUTANTS = [  # (label, file, old text, new text) in derp_chess/puzzles.py
+    ("win chance curve flipped", F, "math.exp(-0.00368208 * cp)", "math.exp(0.00368208 * cp)"),
+    ("payoff counted mid-capture", F, "if (nxt is None or not b.is_capture(nxt)) and punish.material(b, side) - base >= MIN_GAIN:",
+     "if punish.material(b, side) - base >= MIN_GAIN:"),
+    ("being mated is a payoff", F, "return k if b.turn != side else 0", "return k"),
+    ("payoff window too long", F, "for k, u in enumerate(pv[:PAYOFF_PLIES], 1):", "for k, u in enumerate(pv[:PAYOFF_PLIES + 2], 1):"),
+    ("one pawn is enough", F, "MIN_GAIN = 2 ", "MIN_GAIN = 1 "),
+    ("opportunity ignores where the user stood", F, "best_wc - max(played_wc, ref)", "best_wc - played_wc"),
+    ("blunder measured from the best move", F, "max(0.0, ref - played_wc)", "max(0.0, best_wc - played_wc)"),
+    ("'before' not carried to the next move", F, "            before = played_wc\n", "            before = None\n"),
+    ("opportunity without a payoff", F, "m.opportunity >= MIN_SWING and m.opp_k", "m.opportunity >= MIN_SWING"),
+    ("blunder without a payoff", F, "m.blunder >= MIN_SWING and m.blu_k", "m.blunder >= MIN_SWING"),
+    ("the Opportunity's move also makes the Blunder", F, " and m.ply != taken)", ")"),
+    ("the deeper search ignored", F, '        line = confirm("opportunity", m)\n', '        line = confirm("opportunity", m) or m.best\n'),
+    ("confirm ignores the first move", F, "if not pv or pv[0] != first:", "if not pv:"),
+    ("your / their swapped", F, 'mine, theirs = ("your", "their") if mover_is_user else ("their", "your")',
+     'mine, theirs = ("their", "your") if mover_is_user else ("your", "their")'),
+    ("an evenly guarded piece called outnumbered", F, "if len(att) > len(guard) >= 1:", "if len(att) >= len(guard) >= 1:"),
+    ("opened attacks missed", F, "for t in sorted(after.attacks(sq) - board.attacks(sq)):", "for t in sorted(after.attacks(sq) - after.attacks(sq)):"),
+    ("trades not netted", F, "    both = lost & got\n", "    both = Counter()\n"),
+    ("the game's move not named", F, '        mine["text"] = GAME_MOVE + mine["text"]\n', ""),
+    ("the user's punishment says 'your'", F, '.replace("wins your ", "wins their ")', ""),
+    ("Instead plays from the card's position", F, '"setup": [], "undo": 1,', '"setup": [], "undo": 0,'),
+    ("the user's move does not play in", F, '"Intro": "" if kind == "opportunity" else f"You played {game_label}. What will your opponent do?",',
+     '"Intro": "",'),
+    ("smallest swing first", F, 'notes.sort(key=lambda n: (-n["swing"], n["fields"]["Key"]))', 'notes.sort(key=lambda n: (n["swing"], n["fields"]["Key"]))'),
+    ("games before the day kept", F, '        if start is not None and g.get("createdAt", 0) < start:\n            continue\n', ""),
+    ("link at the wrong half-move", F, '#{plies}",', '#{m.ply}",'),
+    ("board turned to the side to move", F, '"Bottom": me_name[0],', '"Bottom": side[0].lower(),'),
+    ("Show game from further back", F, "SHOW_BACK = 6 ", "SHOW_BACK = 8 "),
+]
+
+
+def run(name: str, src: str) -> tuple[int, str]:
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        skip = shutil.ignore_patterns("__pycache__")      # rap R10: stale bytecode can run instead of the mutant
+        shutil.copytree(ROOT / "derp_chess", root / "derp_chess", ignore=skip)
+        shutil.copytree(ROOT / "tests", root / "tests", ignore=skip)
+        (root / "derp_chess" / name).write_text(src)
+        p = subprocess.run([sys.executable, str(root / "tests" / "test_puzzles.py")], capture_output=True, text=True)
+        verdict = next((ln for ln in p.stdout.splitlines() if ln.startswith("➡️")), "")
+        return p.returncode, verdict or (p.stderr.strip().splitlines() or ["(no output)"])[-1]
+
+
+def main() -> int:
+    print("mutate_puzzles  one planted defect per run, on copies")
+    code, verdict = run(F, (ROOT / "derp_chess" / F).read_text())
+    control_ok = code == 0 and "ALL PASS" in verdict
+    print(f"  {'pass' if control_ok else 'FAIL'}  control (no mutation) passes   {verdict}")
+    missed = []
+    for label, name, old, new in MUTANTS:
+        original = (ROOT / "derp_chess" / name).read_text()
+        assert original.count(old) == 1, f"anchor missing or repeated in {name}: {old}"
+        code, verdict = run(name, original.replace(old, new))
+        caught = code == 1 and "FAILED" in verdict      # the test's own FAIL summary, never a crash
+        print(f"  {'pass' if caught else 'FAIL'}  {label}: {'caught' if caught else 'MISSED'}   {verdict[:110]}")
+        if not caught:
+            missed.append(label)
+    print(f"\n{'─' * 24} what you need to know {'─' * 29}")
+    if not control_ok or missed:
+        print(f"➡️ mutation check FAILED: {'control broken; ' if not control_ok else ''}"
+              f"{len(missed)} of {len(MUTANTS)} missed {missed}")
+        print("\nNext: add a test that catches each missed defect")
+        return 1
+    print(f"➡️ ALL PASS: control clean, {len(MUTANTS)} of {len(MUTANTS)} planted defects caught")
+    print("\nNext: .venv/bin/python sync.py --dry-run")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

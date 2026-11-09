@@ -8,10 +8,11 @@ Every card in the tree goes into Anki; the locked ones wait suspended until they
 notes.py unlocked()): each side's first wave, every card already open, and the follow-ups of a card
 whose interval has reached gate_days. Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
 it writes, each read back afterwards (an open Anki editor can silently undo a write):
-  - the "Derp Chess" and "Derp Chess Term" note types and their media (card/install_card.py)
+  - the "Derp Chess", "Derp Chess Term" and "Derp Chess Puzzle" note types and their media (card/install_card.py)
   - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
   - three presets of its own, copied from the parent deck's preset the first time, so no other deck's
-    options ever change: new cards a day 5 (parent) · 1 (1 Openings and its subdecks) · 1 (0 Terminology),
+    options ever change: new cards a day 5 (parent) · 1 (1 Openings and its subdecks) · 1 (0 Terminology) ·
+    3 (2 Puzzles),
     new cards shown by ascending position
   - one note per card, matched by its Key (the position): a re-run updates, never duplicates; sync
     never deletes a note.
@@ -19,6 +20,8 @@ it writes, each read back afterwards (an open Anki editor can silently undo a wr
     in learning order (shallowest first, White and Black alternating); studied cards are never touched
   - a term card in 0 Terminology per opening name those cards meet (derp_chess/terms.py), suspended
     until an opening card that meets the name has been reviewed, broader names first (PRD §7)
+  - puzzles from the user's own games in 2 Puzzles (derp_chess/puzzles.py, PRD §12 Mode 2): at most an
+    Opportunity and a Blunder card per game, new ones in order of swing size, biggest first
 
 Needs Anki open with AnkiConnect. Every lichess / Stockfish answer comes from the cache when saved.
 """
@@ -37,6 +40,7 @@ import install_card  # noqa: E402  (card/install_card.py: AnkiConnect client + n
 from derp_chess import games as games_mod  # noqa: E402
 from derp_chess import notes as notes_mod  # noqa: E402
 from derp_chess import punish  # noqa: E402
+from derp_chess import puzzles as puzzles_mod  # noqa: E402
 from derp_chess import settings as settings_mod  # noqa: E402
 from derp_chess import terms as terms_mod  # noqa: E402
 from derp_chess import steps as steps_mod  # noqa: E402
@@ -48,8 +52,10 @@ from derp_chess.tree import Cut, build  # noqa: E402
 RULE = "=" * 76
 MODEL = install_card.MODEL
 GATHER_ASCENDING = 1        # Anki deck options: new cards gathered by "ascending position"
-PRESET = {"parent": "Derp Chess", "openings": "Derp Chess · Openings", "terminology": "Derp Chess · Terminology"}
-DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1}
+PRESET = {"parent": "Derp Chess", "openings": "Derp Chess · Openings", "terminology": "Derp Chess · Terminology",
+          "puzzles": "Derp Chess · Puzzles"}
+DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 3}
+DEFAULT_PUZZLE_DEPTH = 14   # Mode 2 scans every move of every game: a shallower search, each card confirmed at sync's depth
 
 
 class Report:
@@ -73,6 +79,7 @@ def preset_plan(parent: str, limits: dict) -> list[tuple[str, int, list[str]]]:
     plan.append((PRESET["openings"], limits["openings"],
                  [under(parent, o), under(parent, f"{o}::White"), under(parent, f"{o}::Black")]))
     plan.append((PRESET["terminology"], limits["terminology"], [under(parent, notes_mod.TERMINOLOGY_DECK)]))
+    plan.append((PRESET["puzzles"], limits["puzzles"], [under(parent, puzzles_mod.DECK)]))
     return plan
 
 
@@ -332,10 +339,12 @@ def main() -> int:
     assert notes_mod.FIELDS == install_card.FIELDS, "notes.FIELDS and install_card.FIELDS differ"
     assert terms_mod.FIELDS == install_card.TERM_FIELDS and terms_mod.MODEL == install_card.TERM_MODEL, \
         "terms.FIELDS / MODEL and install_card.TERM_FIELDS / TERM_MODEL differ"
+    assert puzzles_mod.FIELDS == install_card.PUZZLE_FIELDS and puzzles_mod.MODEL == install_card.PUZZLE_MODEL, \
+        "puzzles.FIELDS / MODEL and install_card.PUZZLE_FIELDS / PUZZLE_MODEL differ"
 
     print(RULE)
     print(f"sync  {mode}   parent deck {parent or '(top level)'} · new/day {limits['parent']} · "
-          f"{limits['openings']} · {limits['terminology']} · AnkiConnect {url}")
+          f"{limits['openings']} · {limits['terminology']} · {limits['puzzles']} · AnkiConnect {url}")
     print(RULE)
 
     # Anki first: which cards are already there, and their intervals, decide what unlocks (PRD §6)
@@ -354,7 +363,7 @@ def main() -> int:
             return 1
     intervals, opened = read_intervals(anki), read_open(anki)
 
-    own = {"White": {}, "Black": {}}
+    own, games = {"White": {}, "Black": {}}, []
     if user:
         games, where = games_mod.fetch(user, since, li.get("games_speeds", ["rapid"]), li.get("token", "").strip(),
                                        base / "games")
@@ -436,6 +445,22 @@ def main() -> int:
           f"{len(reviewed)} · names that may open {len(open_keys)}")
     for name in unknown:
         print(f"    🚩 {name}: a card's opening name missing from the name list, so no term card for it")
+    # puzzles from the user's own games (PRD §12 Mode 2)
+    t2 = time.time()
+    pz = s.get("puzzles", {})
+    scan = Engine(sf["path"], sf["version"], int(pz.get("depth", DEFAULT_PUZZLE_DEPTH)), sf["threads"], base / "cache" / "stockfish")
+    deep = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], base / "cache" / "stockfish")
+    try:
+        puzzle_notes, pc = puzzles_mod.build(games, user, since, scan, deep, parent)
+    finally:
+        scan.close()
+        deep.close()
+    print(f"  PUZZLES    {pc['games']} game(s) · {pc['opportunity']} Opportunity · {pc['blunder']} Blunder · "
+          f"{pc['none']} game(s) with none · Stockfish searches {scan.searched} at depth {scan.depth} + "
+          f"{deep.searched} at depth {deep.depth} (rest saved) · {time.time() - t2:.0f}s")
+    for n in puzzle_notes:
+        f = n["fields"]
+        print(f"    {n['tags'][0]:<11} {n['swing']:5.1f}  {f['Header']:<44} → {f['AnswerSAN']}")
     if install_card.install_note_type(anki, args.dry_run) is None:
         return 1
     r = Report()
@@ -448,6 +473,8 @@ def main() -> int:
     tcounts = sync_notes(anki, term_notes, args.dry_run, r, model=terms_mod.MODEL, label="TERMS")
     susp = sync_suspension(anki, term_notes, open_keys, known, args.dry_run, r)
     sync_order(anki, term_notes, args.dry_run, r, model=terms_mod.MODEL, label="TERM ORDER")
+    pcounts = sync_notes(anki, puzzle_notes, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZLES")
+    sync_order(anki, puzzle_notes, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZ ORDER")
     failures = install_card.failures + r.failures
 
     print()
@@ -460,7 +487,8 @@ def main() -> int:
     if args.dry_run:
         print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} ({osusp['opened']} to open, "
               f"{osusp['suspended']} waiting suspended) · new cards re-positioned {order['moved']}"
-              f" · term cards +{tcounts['added']} ~{tcounts['updated']}, {susp['opened']} to open · decks and presets: lines above")
+              f" · term cards +{tcounts['added']} ~{tcounts['updated']}, {susp['opened']} to open · puzzles "
+              f"+{pcounts['added']} ~{pcounts['updated']} · decks and presets: lines above")
         print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
         if done:
             print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
@@ -469,7 +497,7 @@ def main() -> int:
         print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} and ::Black "
               f"({osusp['opened']} opened now, {osusp['suspended']} waiting suspended) · {order['new']} new cards in "
               f"learning order · {len(term_notes)} term cards ({susp['open']} open, {susp['opened']} opened now) · "
-              f"all writes read back")
+              f"{len(puzzle_notes)} puzzles (+{pcounts['added']}) · all writes read back")
         if done:
             print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
                   " or pick a new opening")

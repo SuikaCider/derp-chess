@@ -26,14 +26,18 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 13
+MODEL_VERSION = 14
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
           "Opening", "FullLine", "Reached", "Punishments", "Twin", "Callout"]
 SCRIPT = f"_derp_chess_v{MODEL_VERSION}.js"
 TERM_MODEL = "Derp Chess Term"     # terminology cards (sync.py); same media and styling
 TERM_FIELDS = ["Key", "Name", "Family", "Variation", "Side", "Line", "Strip"]
-MODELS = [(MODEL, FIELDS, "front.html", "back.html"), (TERM_MODEL, TERM_FIELDS, "term_front.html", "term_back.html")]
+PUZZLE_MODEL = "Derp Chess Puzzle"  # Mode 2: puzzles from the user's own games (derp_chess/puzzles.py)
+PUZZLE_FIELDS = ["Key", "Side", "Bottom", "Line", "Answer", "AnswerSAN", "Strip", "Next", "Header", "Prompt",
+                 "Miss", "Intro", "ShowFrom", "Punishments", "Callout", "Link"]
+MODELS = [(MODEL, FIELDS, "front.html", "back.html"), (TERM_MODEL, TERM_FIELDS, "term_front.html", "term_back.html"),
+          (PUZZLE_MODEL, PUZZLE_FIELDS, "puzzle_front.html", "puzzle_back.html")]
 PIECE_SET = "cburnett"
 DEFAULT_URL = os.environ.get("DERP_CHESS_ANKICONNECT", "http://127.0.0.1:8765")
 
@@ -115,7 +119,7 @@ def main() -> int:
 
 
 def install_note_type(anki: Anki, dry_run: bool) -> str | None:
-    """Media + both note types, each write read back (failures go to `failures`). Returns the
+    """Media + every note type (MODELS), each write read back (failures go to `failures`). Returns the
     "Derp Chess" note type's action (create / update / current), or None on a STOP."""
     css = (CARD_DIR / "style.css").read_text(encoding="utf-8")
     media = media_files()

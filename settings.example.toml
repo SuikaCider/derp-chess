@@ -38,9 +38,15 @@ ankiconnect_url = "http://127.0.0.1:8765"
 new_per_day_parent = 5        # everything under the parent deck
 new_per_day_openings = 1      # 1 Openings (White and Black share it)
 new_per_day_terminology = 1   # 0 Terminology
+new_per_day_puzzles = 3       # 2 Puzzles: puzzles from your own games (Mode 2)
 
 [stockfish]
 path = "stockfish"   # the command name, or the full path to the program
 version = "19"       # pinned, so two people with the same settings get the same deck
 threads = 1          # one thread: same answer every run
 depth = 20           # placeholder; tuned when the engine step is built
+
+[puzzles]
+# Puzzles from your own games (Mode 2): every move of every game is scored at this depth (a quick pass),
+# then each card's answer is confirmed at [stockfish] depth above.
+depth = 14
