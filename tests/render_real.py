@@ -67,7 +67,8 @@ def main() -> int:
             if not keep:
                 continue
             note = N.note(cd, "08 Chess", twins.text(tw[k]) if k in tw else "", co)
-            note["fields"]["Punishments"] = json.dumps(puns[k], ensure_ascii=False)
+            note["fields"]["Punishments"] = json.dumps(steps.front_lines(cd, puns[k], en, ex, s["band"]["ratings"]),
+                                                       ensure_ascii=False)
             d = out / f"card{n}"
             shutil.rmtree(d, ignore_errors=True)
             shutil.copytree(ROOT / "card", d / "card")

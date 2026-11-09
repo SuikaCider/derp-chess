@@ -23,6 +23,10 @@ them more than a pawn down):
   1. "Common mistake: 30% of players at your level play 5…Nf6 here. Then 6.Nxc6 … wins your bishop for
      a pawn."  Plays the move and its punishment.
 
+The front (front_lines): each punishment line the card plays after a wrong move follows the same rule
+as the usual line — the user's side as players at their level play it, the opponent's Stockfish's — with
+the double attacks inside it named and drawn ("4…Qg5 attacks two things at once: …").
+
 Words come from counting material and from the board (what a piece attacks, what is unguarded), never
 an LLM. Pure apart from the engine and the explorer (both cached).
 """
@@ -348,3 +352,106 @@ def callout(card: Card, engine, explorer, band: list[int], verdicts: dict[str, l
         kind, steps = "opportunity", opportunity(card, engine)
     return kind, json.dumps({"kind": kind, "steps": steps}, ensure_ascii=False)
 
+
+
+# ---------------------------------------------------------------- the front's punishment lines
+
+def _front_line(board: chess.Board, move: chess.Move, pv: list[str], engine, explorer,
+                band: list[int]) -> tuple[list[chess.Move], str | None, int | None]:
+    """After the user's wrong `move` on `board` (the card's position): the opponent plays Stockfish's
+    moves, the user the move most played at their level (MIN_GAMES), else Stockfish's. Up to MAX_USUAL
+    half-moves; ends at mate, or where the user is a pawn or more down from `board` and the next move
+    is no capture (punish.settle's rule). (moves, 'mate' | 'loss' | None, index of the user's move
+    where the line leaves Stockfish's `pv`, or None)."""
+    me, start = board.turn, punish.material(board, board.turn)
+    b, out, on_pv, first = _play(board, move), [], True, None
+    for i in range(MAX_USUAL):
+        if b.is_game_over():
+            break
+        sf = chess.Move.from_uci(pv[i]) if on_pv and i < len(pv) else None
+        nxt = None
+        if b.turn == me:
+            total, ms = explorer.moves(b, band)
+            if total >= MIN_GAMES and ms:
+                nxt = b.parse_san(ms[0]["san"])
+        if nxt is None:
+            nxt = sf or b.parse_san(engine.top(b)[0][0])
+        if on_pv and nxt != sf:
+            on_pv = False
+            if sf is not None and b.turn == me:
+                first = i
+        if out and punish.material(b, me) - start <= -1 and not b.is_capture(nxt):
+            return out, "loss", first
+        b.push(nxt)
+        out.append(nxt)
+        if b.is_checkmate():
+            return out, "mate", first
+    return out, ("loss" if punish.material(b, me) - start <= -1 else None), first
+
+
+def _front_text(board: chess.Board, move: chess.Move, line: list[chess.Move], end: str, first: int | None) -> str:
+    """'7…Nf3# — checkmate.' / '4…Kxf7 wins your bishop for a pawn.'; when the line leaves Stockfish's
+    at the user's move `first`: 'Most players at your level play 5.Nxf7. Then 7…Nf3# is checkmate.'"""
+    me, after = board.turn, _play(board, move)
+    b = after.copy()
+    for m in line[:-1]:
+        b.push(m)
+    mate = move_label(b.ply(), b.san(line[-1]))
+    if first is None:
+        if end == "mate":
+            return f"{mate} — checkmate."
+        return f"{_seq(after, line)} wins {punish.trade_words(board, [move] + line, me)}."
+    at = after.copy()
+    for m in line[:first]:
+        at.push(m)
+    lead = f"Most players at your level play {move_label(at.ply(), at.san(line[first]))}"
+    if end == "mate":
+        return f"{lead}. Then {mate} is checkmate."
+    lost = punish.trade_words(board, [move] + line, me)
+    rest = line[first + 1:]
+    if not rest:
+        return f"{lead}, and you have lost {lost}."
+    return f"{lead}. Then {_seq(_play(at, line[first]), rest)}, and you have lost {lost}."
+
+
+def _front_arrows(board: chess.Board, move: chess.Move, reply: list[str]) -> dict:
+    """{ply index: {pairs, text}} for each opponent move in `reply` (not the last) that attacks two
+    things at once: the card draws the arrows and says '4…Qg5 attacks two things at once: …'."""
+    b, out = _play(board, move), {}
+    for i, u in enumerate(reply[:-1]):
+        m = chess.Move.from_uci(u)
+        label = move_label(b.ply(), b.san(m))
+        b.push(m)
+        if i % 2 == 0:                       # reply[0] is the opponent's
+            words, pairs = attack_words(b, m.to_square, "your")
+            if pairs:
+                out[str(i)] = {"pairs": pairs, "text": f"{label}{words}."}
+    return out
+
+
+def front_lines(card: Card, verdicts: list[dict], engine, explorer, band: list[int]) -> list[dict]:
+    """The Punishments field (PRD §7) for the front: `verdicts` (punish.for_path, whose lines are
+    Stockfish's for both sides) with each blunder / worse line replayed as players at the user's level
+    play it (_front_line) when the wrong move itself has MIN_GAMES games there — a rarer one keeps
+    Stockfish's line, since nothing after it can reach MIN_GAMES. A worse move whose line now settles
+    becomes a blunder with that line. Each line gets its double-attack arrows. Returns copies; the
+    back keeps the Stockfish verdicts."""
+    board = _board(card.path)
+    total, ms = explorer.moves(board, band)
+    games = {m["san"]: m["games"] for m in ms}
+    out = []
+    for v in verdicts:
+        v = dict(v)
+        if v["kind"] in ("blunder", "worse"):
+            move = chess.Move.from_uci(v["move"])
+            if games.get(board.san(move), 0) >= MIN_GAMES:
+                pv = punish.user_score(engine, board, move)["pv"]
+                line, end, first = _front_line(board, move, pv, engine, explorer, band)
+                if end and line and _uci(line) != v["reply"]:
+                    v.update(kind="blunder", reply=_uci(line), text=_front_text(board, move, line, end, first))
+            if v["kind"] == "blunder":
+                arrows = _front_arrows(board, move, v["reply"])
+                if arrows:
+                    v["arrows"] = arrows
+        out.append(v)
+    return out

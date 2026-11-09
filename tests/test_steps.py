@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the back's Danger / Opportunity / common-mistake steps (derp_chess/steps.py), with Stockfish and the lichess
+"""Tests for the back's Danger / Opportunity / common-mistake steps and the front's punishment lines (derp_chess/steps.py), with Stockfish and the lichess
 explorer stood in by tables below, so every sentence is known. No Stockfish, no network.
 
     .venv/bin/python tests/test_steps.py
@@ -250,9 +250,91 @@ def test_usual_line() -> None:
     check("usual_line: no games → nothing", steps.usual_line(b, chess.WHITE, 0, eng, Explorer({}), [1000])["moves"] == [])
 
 
+def front_world():
+    """nd4_world plus Stockfish's own line after 4.Nxe5 (4…Qg5 5.O-O Qxe5) and a rare wrong move (4.d3)."""
+    eng, ex, _ = nd4_world()
+    eng._line[board(f"{ND4} Nxe5").epd()] = {"cp": 300, "mate": None, "pv": ucis(f"{ND4} Nxe5", "Qg5 O-O Qxe5")}
+    v = [pun(ND4, "Nxe5", "Qg5 O-O Qxe5", "4…Qg5 5.O-O Qxe5 wins your knight for a pawn."),
+         pun(ND4, "d3", "Qg5", "rare")]
+    return eng, ex, v
+
+
+def test_front_lines() -> None:
+    eng, ex, v = front_world()
+    c = card("White", ND4, "Nxd4")
+    before = json.dumps(v)
+    out = steps.front_lines(c, v, eng, ex, [1000])
+    nx = out[0]
+    check("front: the user's side plays what their level plays (5.Nxf7, 6.Rf1, 7.Be2), Stockfish the rest, to mate",
+          nx["reply"] == ucis(f"{ND4} Nxe5", "Qg5 Nxf7 Qxg2 Rf1 Qxe4+ Be2 Nf3#") and nx["kind"] == "blunder", str(nx))
+    check("front: the words name the first move where their level leaves Stockfish's line",
+          nx["text"] == "Most players at your level play 5.Nxf7. Then 7…Nf3# is checkmate.", nx["text"])
+    check("front: arrows on each double attack inside the line, with its words",
+          nx.get("arrows") == {"0": {"pairs": [["g5", "e5"], ["g5", "g2"]],
+                                     "text": "4…Qg5 attacks two things at once: your knight on e5 and your pawn on g2."},
+                               "2": {"pairs": [["g2", "h1"], ["g2", "e4"]],
+                                     "text": "5…Qxg2 attacks two things at once: your rook on h1 and your pawn on e4."}},
+          str(nx.get("arrows")))
+    check("front: a wrong move with too few games at their level keeps Stockfish's line and words",
+          out[1]["reply"] == v[1]["reply"] and out[1]["text"] == "rare", str(out[1]))
+    check("front: the back's verdicts are left as they were (copies)", json.dumps(v) == before)
+    w = [dict(v[0], kind="worse", reply=[], text=punish_worse())]
+    check("front: a 'worse' move whose line settles at their level becomes a played line",
+          steps.front_lines(c, w, eng, ex, [1000])[0]["kind"] == "blunder")
+    old = steps.MAX_USUAL
+    steps.MAX_USUAL = 4                      # 4…Qg5 5.Nxf7 Qxg2 6.Rf1: nothing lost yet
+    try:
+        cut = steps.front_lines(c, v, eng, ex, [1000])[0]
+    finally:
+        steps.MAX_USUAL = old
+    check("front: a line that settles nothing keeps Stockfish's line", cut["reply"] == v[0]["reply"]
+          and cut["text"] == v[0]["text"], str(cut))
+    check("front: no arrows on the line's last move (the final words follow at once)",
+          steps._front_arrows(board(ND4), board(ND4).parse_san("Nxe5"), ucis(f"{ND4} Nxe5", "Qg5")) == {})
+    h6 = "e4 e5 Nf3 Nc6 Bc4 h6"
+    b = board(h6)
+    bx = b.parse_san("Bxf7+")
+    line = [chess.Move.from_uci(u) for u in ucis(f"{h6} Bxf7+", "Kxf7 Nxe5+ Nxe5")]
+    check("front words: their level's move, then the rest, then what it cost in all",
+          steps._front_text(b, bx, line, "loss", 1) ==
+          "Most players at your level play 5.Nxe5+. Then 5…Nxe5, and you have lost your bishop and a knight for two pawns.",
+          steps._front_text(b, bx, line, "loss", 1))
+    d5 = "e4 e5 Nf3 d5"
+    b = board(d5)
+    bc = b.parse_san("Bc4")
+    line = [chess.Move.from_uci(u) for u in ucis(f"{d5} Bc4", "dxc4 Nxe5")]
+    check("front words: their level's move last",
+          steps._front_text(b, bc, line, "loss", 1) == "Most players at your level play 4.Nxe5, and you have lost your bishop for a pawn.",
+          steps._front_text(b, bc, line, "loss", 1))
+    check("front words: Stockfish's own line keeps punish's sentence",
+          steps._front_text(b, bc, line, "loss", None) == "3…dxc4 4.Nxe5 wins your bishop for a pawn.",
+          steps._front_text(b, bc, line, "loss", None))
+
+    scandi = "e4 d5 exd5 Qxd5"
+    se = Engine({}, {f"{scandi} c4 Qe4+ Be2": ("Qxg2", 0)})
+    se._line[board(f"{scandi} c4").epd()] = {"cp": 120, "mate": None, "pv": ucis(f"{scandi} c4", "Qe4+ Ne2 Qxc4")}
+    sx = Explorer({scandi: [("Nc3", 50), ("c4", 25)], f"{scandi} c4 Qe4+": [("Be2", 60), ("Ne2", 10)],
+                   f"{scandi} c4 Qe4+ Be2 Qxg2": [("Bf3", 30)]})
+    sv = steps.front_lines(card("White", scandi, "Nc3"), [pun(scandi, "c4", "Qe4+ Ne2 Qxc4", "x")], se, sx, [1000])[0]
+    check("front: a line stops once the user is a pawn down and the next move is quiet (4…Qxg2, then 5.Bf3)",
+          sv["reply"] == ucis(f"{scandi} c4", "Qe4+ Be2 Qxg2")
+          and sv["text"] == "Most players at your level play 4.Be2. Then 4…Qxg2, and you have lost a pawn.", str(sv))
+    eng2, _, _ = front_world()
+    eng2._top[board(f"{ND4} Nxe5 Qg5 O-O Qxe5").epd()] = ("d3", 0)
+    thin = Explorer({ND4: [("Nxd4", 34), ("Nxe5", 33)], f"{ND4} Nxe5 Qg5": [("Nxf7", 10)]})
+    tv = steps.front_lines(c, v[:1], eng2, thin, [1000])[0]
+    check("front: a position with too few games at their level plays Stockfish's move there",
+          tv["reply"] == v[0]["reply"] and tv["text"] == v[0]["text"], str(tv))
+
+
+def punish_worse() -> str:
+    from derp_chess import punish
+    return punish.WORSE_TEXT
+
+
 def main() -> int:
     print("test_steps  Danger / Opportunity steps (stand-in Stockfish and explorer)")
-    for t in (test_board_words, test_danger, test_danger_split, test_opportunity, test_mistake, test_usual_line):
+    for t in (test_board_words, test_danger, test_danger_split, test_opportunity, test_mistake, test_usual_line, test_front_lines):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

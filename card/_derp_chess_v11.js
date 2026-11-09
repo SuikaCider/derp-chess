@@ -12,11 +12,14 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 10;
+  var VERSION = 11;
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
-  var RETRY_MS = 1000;     // after a miss, how long before the board slides back for another try
+  var RETRY_MS = 1000;
+  var PUNISH_STEP_MS = 450; // pause between moves when a punishment plays out on the front
+  var HOLD_MS = 2000;       // a double attack inside it: arrows and words stay this long
+  var LAST_MS = 2500;       // the punishment's last position stays this long before the board slides back     // after a miss, how long before the board slides back for another try
   var PIECE_PREFIX = '_dc_cburnett_';
 
   var timers = [];
@@ -302,7 +305,7 @@
     }
     var t = el.querySelector('.dc-banner-title'), s = el.querySelector('.dc-banner-sub');
     if (t) t.textContent = title;
-    if (s) s.textContent = sub || '';
+    if (s) s.textContent = String(sub || '').replace(/…/g, '…\u2060');   // a word joiner: '7…Nf3#' never splits
   }
 
   function mountFront(el, card, board) {
@@ -330,9 +333,12 @@
       else setBanner(el, '', 'Tap a piece, then the square it moves to.', 'One move. The card checks the final position.');
     }
 
-    function playSequence(moves, each, done) {
+    // Plays `moves` one by one (`step` ms apart, STEP_MS by default); `hold(i)` adds a pause after move i.
+    function playSequence(moves, each, done, step, hold) {
+      var t = 0;
       moves.forEach(function (mv, i) {
-        later(STEP_MS * (i + 1), function () {
+        t += (step || STEP_MS) + (i > 0 && hold ? hold(i - 1) : 0);
+        later(t, function () {
           st.pos = applyMove(st.pos, mv);
           st.last = mv;
           paint(true);
@@ -347,6 +353,7 @@
     // banner keeps saying what went wrong.
     function rewind(title, sub, icon) {
       st = fresh();
+      drawArrows(board, []);
       paint(true);
       setFeel('');
       setBanner(el, icon === undefined ? 'x' : icon, title, sub);
@@ -385,10 +392,15 @@
         st.result = 'punished';
         paint(true);
         setBanner(el, 'x', pun.san + ' is incorrect', 'Watch the reply…');
-        playSequence(pun.reply || [], null, function () {
+        var arr = pun.arrows || {};    // a double attack inside the line (PRD §7): arrows + its words, held
+        playSequence(pun.reply || [], function (i) {
+          drawArrows(board, arr[i] ? arr[i].pairs : []);
+          if (arr[i]) setBanner(el, 'x', pun.san + ' is incorrect', arr[i].text);
+        }, function () {
+          drawArrows(board, []);
           setBanner(el, 'x', pun.san + ' is incorrect', pun.text || '');
-          later(RETRY_MS, function () { rewind(pun.san + ' is incorrect', (pun.text ? pun.text + ' ' : '') + 'Try again.'); });
-        });
+          later(LAST_MS, function () { rewind(pun.san + ' is incorrect', (pun.text ? pun.text + ' ' : '') + 'Try again.'); });
+        }, PUNISH_STEP_MS, function (i) { return arr[i] ? HOLD_MS : 0; });
         return;
       }
       st.result = 'wrong';

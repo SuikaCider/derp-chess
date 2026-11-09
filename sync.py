@@ -380,6 +380,8 @@ def main() -> int:
             co = steps_mod.callout(cd, engine, explorer, s["band"]["ratings"], puns)
             if co:
                 callouts[notes_mod.card_key(cd)] = co
+        front = {notes_mod.card_key(cd): steps_mod.front_lines(cd, puns[notes_mod.card_key(cd)], engine, explorer,
+                                                               s["band"]["ratings"]) for cd in white + black}
     finally:
         engine.close()
     uw, ub = notes_mod.unlocked(white, intervals, gate, opened), notes_mod.unlocked(black, intervals, gate, opened)
@@ -390,7 +392,7 @@ def main() -> int:
     notes = [notes_mod.note(card, parent, twins.text(twin_of[k]) if (k := notes_mod.card_key(card)) in twin_of else "",
                             callouts.get(k)) for card in wave]
     for n in notes:                               # PRD §7: what the card says about every other move
-        n["fields"]["Punishments"] = json.dumps(puns[n["fields"]["Key"]], ensure_ascii=False)
+        n["fields"]["Punishments"] = json.dumps(front[n["fields"]["Key"]], ensure_ascii=False)
     owned = sum(1 for cd in white + black if cd.extra.get("own_game"))
     print(f"  TREE       White {len(white)} · Black {len(black)} cards ({owned} from your own games) · lichess "
           f"requests {fetched} · Stockfish searches {searched} (rest saved) · {t1 - t0:.0f}s")
@@ -400,6 +402,10 @@ def main() -> int:
           f"(a sentence) · {kinds.count('close')} close ({good} 'good too' · "
           f"{kinds.count('close') - good} 'doesn\'t help') · lichess "
           f"requests {explorer.fetched - fetched} · Stockfish searches {engine.searched - searched} (rest saved) · {time.time() - t1:.0f}s")
+    fv = [v for vs in front.values() for v in vs]
+    print(f"  FRONT      {sum(v['text'].startswith('Most players at your level') for v in fv)} punishment lines follow "
+          f"moves players at your level play · {sum(a['reply'] != b['reply'] for k in front for a, b in zip(front[k], puns[k]))} differ "
+          f"from Stockfish's line · {sum('arrows' in v for v in fv)} draw arrows on a double attack")
     pos = {notes_mod.card_key(cd): i for i, cd in enumerate(wave)}
     closest = min((abs(pos[a] - pos[b]) for a, b in map(tuple, apart)), default=0)
     print(f"  TWINS      {len(apart)} near-twin pairs · {len(twin_of)} cards say \"Don't confuse with\" · closest pair "
