@@ -37,6 +37,13 @@ MUTANTS = [  # (label, file, old text, new text) in derp_chess/steps.py
     ("no unguarded 'why'", "steps.py", "loose = captured is not None and", "loose = False and"),
     ("unguarded arrow lost", "steps.py", "chess.square_name(ans.to_square)]] if loose else []", "chess.square_name(ans.to_square)]] if False else []"),
     ("no common mistake", "steps.py", "            if bt else None", "            if False else None"),
+    ("front: level move counted before the line stops", "steps.py",
+     "        if out and punish.material(b, me) - start <= -1 and not b.is_capture(nxt):\n            return out, \"loss\", first\n"
+     "        if on_pv and nxt != sf:              # only a move the line plays can be where it leaves Stockfish's\n"
+     "            on_pv = False\n            if sf is not None and b.turn == me:\n                first = i\n",
+     "        if on_pv and nxt != sf:              # only a move the line plays can be where it leaves Stockfish's\n"
+     "            on_pv = False\n            if sf is not None and b.turn == me:\n                first = i\n"
+     "        if out and punish.material(b, me) - start <= -1 and not b.is_capture(nxt):\n            return out, \"loss\", first\n"),
     ("front: rare wrong move replayed", "steps.py", "if games.get(board.san(move), 0) >= MIN_GAMES:", "if True:"),
     ("front: thin data trusted", "steps.py", "            if total >= MIN_GAMES and ms:\n                nxt = b.parse_san(ms[0][\"san\"])",
      "            if ms:\n                nxt = b.parse_san(ms[0][\"san\"])"),

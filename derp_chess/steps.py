@@ -376,12 +376,12 @@ def _front_line(board: chess.Board, move: chess.Move, pv: list[str], engine, exp
                 nxt = b.parse_san(ms[0]["san"])
         if nxt is None:
             nxt = sf or b.parse_san(engine.top(b)[0][0])
-        if on_pv and nxt != sf:
+        if out and punish.material(b, me) - start <= -1 and not b.is_capture(nxt):
+            return out, "loss", first
+        if on_pv and nxt != sf:              # only a move the line plays can be where it leaves Stockfish's
             on_pv = False
             if sf is not None and b.turn == me:
                 first = i
-        if out and punish.material(b, me) - start <= -1 and not b.is_capture(nxt):
-            return out, "loss", first
         b.push(nxt)
         out.append(nxt)
         if b.is_checkmate():

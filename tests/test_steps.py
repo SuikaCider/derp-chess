@@ -319,6 +319,10 @@ def test_front_lines() -> None:
     check("front: a line stops once the user is a pawn down and the next move is quiet (4…Qxg2, then 5.Bf3)",
           sv["reply"] == ucis(f"{scandi} c4", "Qe4+ Be2 Qxg2")
           and sv["text"] == "Most players at your level play 4.Be2. Then 4…Qxg2, and you have lost a pawn.", str(sv))
+    se._line[board(f"{scandi} c4").epd()]["pv"] = ucis(f"{scandi} c4", "Qe4+ Be2 Qxg2 Nc3")
+    sv = steps.front_lines(card("White", scandi, "Nc3"), [pun(scandi, "c4", "Qe4+ Ne2 Qxc4", "x")], se, sx, [1000])[0]
+    check("front: a line that stops right where their level would leave Stockfish's names no level move",
+          sv["reply"] == ucis(f"{scandi} c4", "Qe4+ Be2 Qxg2") and sv["text"] == "3…Qe4+ 4.Be2 Qxg2 wins a pawn.", str(sv))
     eng2, _, _ = front_world()
     eng2._top[board(f"{ND4} Nxe5 Qg5 O-O Qxe5").epd()] = ("d3", 0)
     thin = Explorer({ND4: [("Nxd4", 34), ("Nxe5", 33)], f"{ND4} Nxe5 Qg5": [("Nxf7", 10)]})
