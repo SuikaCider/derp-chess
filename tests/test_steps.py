@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the back's Danger / Opportunity steps (derp_chess/steps.py), with Stockfish and the lichess
+"""Tests for the back's Danger / Opportunity / common-mistake steps (derp_chess/steps.py), with Stockfish and the lichess
 explorer stood in by tables below, so every sentence is known. No Stockfish, no network.
 
     .venv/bin/python tests/test_steps.py
@@ -80,9 +80,9 @@ def card(side, path, answer) -> Card:
     return Card(side, "tree", path.split(), 2.0, 1000, answer, "stockfish", 0, "")
 
 
-def pun(path: str, san: str, reply: str) -> dict:
+def pun(path: str, san: str, reply: str, text: str = "x") -> dict:
     return {"move": ucis(path, san)[0], "san": N.move_label(len(path.split()), san), "kind": "blunder",
-            "reply": ucis(f"{path} {san}", reply), "text": "x"}
+            "reply": ucis(f"{path} {san}", reply), "text": text}
 
 
 ND4 = "e4 e5 Nf3 Nc6 Bc4 Nd4"
@@ -183,11 +183,11 @@ def test_opportunity() -> None:
     eng = Engine({"e4 e5 Nf3 Nc6 Bc4 Bc5": (30, ""), f"{p} Qxg5": (-700, "d4 Qxg2")}, {p: ("x", 690)})
     co = steps.callout(card("Black", p, "Qxg5"), eng, Explorer({}), [1000], {})
     st = json.loads(co[1])["steps"]
-    check("opportunity: what the answer wins, clearly winning; a 'why' with the arrow to the unguarded piece",
+    check("opportunity: an unguarded piece taken is ONE step: why, what it wins, clearly winning; the arrow; plays the answer",
           co[0] == "opportunity" and [s["text"] for s in st] ==
-          ["4.Ng5 hands you the advantage. This card's move, 4…Qxg5, takes it: it wins a knight, and you are clearly winning.",
-           "Why: 4.Ng5 leaves their knight on g5 unguarded, and 4…Qxg5 takes it."]
-          and st[1]["arrows"] == [["d8", "g5"]] and st[1]["play"] == [], str(st))
+          ["4.Ng5 leaves their knight on g5 unguarded. This card's move, 4…Qxg5, takes it: it wins a knight, "
+           "and you are clearly winning."]
+          and st[0]["arrows"] == [["d8", "g5"]] and st[0]["play"] == ["d8g5"], str(st))
     eng = Engine({"e4 e5 Nf3 Nc6 Bc4 Bc5": (30, ""), f"{p} Qxg5": (-250, "d4 Qxg2")}, {p: ("x", 690)})
     st = json.loads(steps.callout(card("Black", p, "Qxg5"), eng, Explorer({}), [1000], {})[1])["steps"]
     check("opportunity: 'clearly winning' only at 3 pawns or more", "clearly" not in st[0]["text"], st[0]["text"])
@@ -223,6 +223,21 @@ def test_opportunity() -> None:
     check("no mistake → no callout", steps.callout(card("White", stafford, "Nxc6"), calm, Explorer({}), [1000], {}) is None)
 
 
+def test_mistake() -> None:
+    calm = Engine({"e4 e5 Nf3 Nc6 Bc4": (-30, "")}, {ND4: ("x", 40)})        # 3…Nd4 no mistake: no trap
+    ex = nd4_world()[1]
+    v = {N.card_key(card("White", ND4, "Nxd4")): [pun(ND4, "Nxe5", "Qg5 O-O Qxe5", "4…Qg5 5.O-O Qxe5 wins your knight for a pawn.")]}
+    co = steps.callout(card("White", ND4, "Nxd4"), calm, ex, [1000], v)
+    st = json.loads(co[1])["steps"] if co else []
+    check("mistake: no trap but common bait → tag 'mistake', one step: the share, the move, its punishment",
+          co is not None and co[0] == "mistake" and [s["text"] for s in st] ==
+          ["Common mistake: 33% of players at your level play 4.Nxe5 here. Then 4…Qg5 5.O-O Qxe5 wins your knight for a pawn."],
+          str(co))
+    check("mistake: the step plays the move and its whole punishment, from the card's position",
+          st[:1] and st[0]["setup"] == [] and st[0]["play"] == ucis(ND4, "Nxe5 Qg5 O-O Qxe5") and st[0]["arrows"] == [], str(st))
+    check("mistake: no common bait → no callout", steps.callout(card("White", ND4, "Nxd4"), calm, ex, [1000], {}) is None)
+
+
 def test_usual_line() -> None:
     eng, ex, _ = nd4_world()
     b = board(f"{ND4} Nxe5 Qg5")
@@ -237,7 +252,7 @@ def test_usual_line() -> None:
 
 def main() -> int:
     print("test_steps  Danger / Opportunity steps (stand-in Stockfish and explorer)")
-    for t in (test_board_words, test_danger, test_danger_split, test_opportunity, test_usual_line):
+    for t in (test_board_words, test_danger, test_danger_split, test_opportunity, test_mistake, test_usual_line):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

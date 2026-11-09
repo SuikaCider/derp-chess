@@ -52,8 +52,8 @@ def deck_for(side: str, parent: str) -> str:
 
 def note(card: Card, parent: str, twin: str = "", callout: tuple[str, str] | None = None) -> dict:
     """{fields, tags, deck} for one card. The card's moves are replayed, so an illegal path raises.
-    `twin` = the back's "Don't confuse with" text (twins.text); `callout` = (tag, sentence) from
-    twins.callout: the tag `danger` / `opportunity` and the sentence under its chip (PRD §7)."""
+    `twin` = the back's "Don't confuse with" text (twins.text); `callout` = (tag, Callout JSON) from
+    steps.callout: the tag `danger` / `opportunity` / `mistake` and the back's steps (PRD §7)."""
     board = chess.Board()
     line = []
     for san in card.path:

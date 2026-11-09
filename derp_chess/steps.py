@@ -1,4 +1,4 @@
-"""The back's Danger / Opportunity steps (PRD §7): a short numbered walk-through under the chip, each
+"""The back's Danger / Opportunity / common-mistake steps (PRD §7): a short numbered walk-through under the chip, each
 step a button that plays its moves on the board (and draws arrows on a double attack).
 
 A card qualifies when the opponent's last move is itself a mistake (twins.is_trap). Then:
@@ -14,8 +14,14 @@ Danger — players at the user's level often answer it with a move that loses (t
   4. "The best you can do after 4…Qg5 is 5.O-O, which guards g2. But 5…Qxe5 still wins your knight for
      a pawn."  Stockfish's line (the punishment's own), left out when it is the usual line.
 Opportunity — no such bait:
-  1. "4.Ng5 hands you the advantage. This card's move, 4…Qxg5, takes it: it wins a knight."
-  2. (when the answer takes an unguarded piece, or attacks two things) "Why: …" with an arrow.
+  1. "2…f6 hands you the advantage. This card's move, 3.Nxe5, takes it."  When the answer takes an
+     unguarded piece, that is the reason, in the same step with its arrow: "4.Ng5 leaves their knight on
+     g5 unguarded. This card's move, 4…Qxg5, takes it: it wins a knight."
+  2. (when every recapture loses, or the answer attacks two things) "Why it works: …" / "Why: …".
+Common mistake — no trap, but the same bait (a move players at the user's level often play that leaves
+them more than a pawn down):
+  1. "Common mistake: 30% of players at your level play 5…Nf6 here. Then 6.Nxc6 … wins your bishop for
+     a pawn."  Plays the move and its punishment.
 
 Words come from counting material and from the board (what a piece attacks, what is unguarded), never
 an LLM. Pure apart from the engine and the explorer (both cached).
@@ -290,15 +296,20 @@ def opportunity(card: Card, engine) -> list[dict]:
         line.append(m)
         b.push(m)
     lead = punish.material(start, me)
-    head = f"{mistake} hands you the advantage" + (f": you stay {lead_words(lead)} up" if lead >= 1 and not won else "")
+    captured = start.piece_at(ans.to_square)
+    loose = captured is not None and captured.piece_type in punish.VALUE and not start.is_attacked_by(not me, ans.to_square)
+    if loose:                                  # the reason is the head of the one step, with its arrow
+        head = f"{mistake} leaves {_thing(start, ans.to_square, 'their')} unguarded"
+    else:
+        head = f"{mistake} hands you the advantage" + (f": you stay {lead_words(lead)} up" if lead >= 1 and not won else "")
     text = f"{head}. This card's move, {answer}, takes it"
     if won:
         text += f": {_seq(start, line)} wins {won}" if len(line) > 1 else f": it wins {won}"
     if -r["cp"] >= WINNING_CP:
         text += ", and you are clearly winning"
-    steps = [{"text": text + ".", "setup": [], "play": _uci(line if won else [ans]), "arrows": []}]
+    arrow = [[chess.square_name(ans.from_square), chess.square_name(ans.to_square)]] if loose else []
+    steps = [{"text": text + ".", "setup": [], "play": _uci(line if won else [ans]), "arrows": arrow}]
 
-    captured = start.piece_at(ans.to_square)
     retake = _losing_recapture(after, ans, engine) if start.is_capture(ans) else None
     if retake and _uci(line[1:2]) == [retake[0].uci()]:
         retake = None                          # the first step's line already shows that recapture
@@ -307,24 +318,30 @@ def opportunity(card: Card, engine) -> list[dict]:
         steps.append({"text": f"Why it works: taking back with {move_label(after.ply(), after.san(back))} loses. "
                               f"{_seq(_play(after, back), reply_line)}, and you are clearly winning.",
                       "setup": [ans.uci()], "play": _uci([back] + reply_line), "arrows": []})
-    elif captured is not None and captured.piece_type in punish.VALUE and not start.is_attacked_by(not me, ans.to_square):
-        steps.append({"text": f"Why: {mistake} leaves {_thing(start, ans.to_square, 'their')} unguarded, "
-                              f"and {answer} takes it.",
-                      "setup": [], "play": [], "arrows": [[chess.square_name(ans.from_square), chess.square_name(ans.to_square)]]})
-    else:
+    elif not loose:
         words, arrows = attack_words(after, ans.to_square, "their")
         if words:
             steps.append({"text": f"Why: {answer}{words}.", "setup": [], "play": [ans.uci()], "arrows": arrows})
     return steps
 
 
+def common_mistake(card: Card, bt: dict) -> list[dict]:
+    """A card with no trap but with bait (twins.bait): one step naming the move players at the user's
+    level often play here, playing it and its punishment (`bt["text"]` says what it loses)."""
+    return [{"text": f"Common mistake: {round(bt['share'])}% of players at your level play {bt['san']} here. "
+                     f"Then {bt['text']}",
+             "setup": [], "play": [bt["move"]] + bt["reply"], "arrows": []}]
+
+
 def callout(card: Card, engine, explorer, band: list[int], verdicts: dict[str, list[dict]]) -> tuple[str, str] | None:
     """(tag, Callout JSON) for the back: ('danger', …) when the opponent's mistake comes with bait the
-    user's level often takes, ('opportunity', …) when it does not; None when the opponent's move is no
-    mistake. The JSON: {"kind", "steps": [{text, setup, play, arrows}]} (card script parseCallout)."""
-    if not is_trap(card, engine):
-        return None
+    user's level often takes, ('opportunity', …) when it does not; ('mistake', …) when the opponent's
+    move is no mistake but the bait is there; None otherwise.
+    The JSON: {"kind", "steps": [{text, setup, play, arrows}]} (card script parseCallout)."""
     bt = bait(card, explorer, band, verdicts)
+    if not is_trap(card, engine):
+        return ("mistake", json.dumps({"kind": "mistake", "steps": common_mistake(card, bt)}, ensure_ascii=False)) \
+            if bt else None
     if bt:
         kind, steps = "danger", danger(card, bt, engine, explorer, band)
     else:

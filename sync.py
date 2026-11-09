@@ -375,7 +375,7 @@ def main() -> int:
         fetched = explorer.fetched
         puns = {notes_mod.card_key(cd): punish.for_path(cd.path, cd.answer, engine, round(s["cards"]["near_tie_pawns"] * 100),
                                                          explorer, s["band"]["strong_ratings"]) for cd in white + black}
-        callouts = {}           # PRD §7: card Key -> (danger / opportunity, the sentence under the chip)
+        callouts = {}           # PRD §7: card Key -> (danger / opportunity / mistake, the steps on the back)
         for cd in white + black:
             co = steps_mod.callout(cd, engine, explorer, s["band"]["ratings"], puns)
             if co:
@@ -405,7 +405,8 @@ def main() -> int:
     print(f"  TWINS      {len(apart)} near-twin pairs · {len(twin_of)} cards say \"Don't confuse with\" · closest pair "
           f"{closest} places apart in the new-card order (aim {notes_mod.TWIN_GAP}) · "
           f"{sum(t == 'danger' for t, _ in callouts.values())} danger · "
-          f"{sum(t == 'opportunity' for t, _ in callouts.values())} opportunity")
+          f"{sum(t == 'opportunity' for t, _ in callouts.values())} opportunity · "
+          f"{sum(t == 'mistake' for t, _ in callouts.values())} common mistake")
     for cd in wave:
         if (co := callouts.get(notes_mod.card_key(cd))):
             print(f"    {co[0]:<11} {cd.side[0]}  {notes_mod.numbered(cd.path)} → {notes_mod.move_label(len(cd.path), cd.answer)}")

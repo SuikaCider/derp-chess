@@ -34,7 +34,10 @@ MUTANTS = [  # (label, file, old text, new text) in derp_chess/steps.py
     ("one losing recapture is enough", "steps.py", "        if r[\"cp\"] < WINNING_CP:               # the user to move, so their own score\n            return None",
      "        if r[\"cp\"] < WINNING_CP:               # the user to move, so their own score\n            continue"),
     ("no 'stay up' words", "steps.py", "(f\": you stay {lead_words(lead)} up\" if lead >= 1 and not won else \"\")", "\"\""),
-    ("no unguarded 'why'", "steps.py", "and not start.is_attacked_by(not me, ans.to_square):", "and False:"),
+    ("no unguarded 'why'", "steps.py", "loose = captured is not None and", "loose = False and"),
+    ("unguarded arrow lost", "steps.py", "chess.square_name(ans.to_square)]] if loose else []", "chess.square_name(ans.to_square)]] if False else []"),
+    ("no common mistake", "steps.py", "            if bt else None", "            if False else None"),
+    ("mistake's punishment cut short", "steps.py", "\"play\": [bt[\"move\"]] + bt[\"reply\"],", "\"play\": [bt[\"move\"]] + bt[\"reply\"][:1],"),
     ("danger and opportunity swapped", "steps.py", "    if bt:\n        kind, steps = \"danger\"", "    if not bt:\n        kind, steps = \"danger\""),
 ]
 
