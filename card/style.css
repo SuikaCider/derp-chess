@@ -238,10 +238,6 @@
 .dc-ply.dc-ply-wrong { background: #4a2f1c; color: #f7d2b3; }
 .dc-ply.dc-ply-now.dc-ply-right { background: #2c6a43; color: #fff; }
 .dc-ply.dc-ply-now.dc-ply-wrong { background: #8a4f22; color: #fff; }
-.dc-term-ask { text-align: center; padding-top: 6px; }
-.dc-term-ask-title { font-size: 17px; font-weight: 600; }
-.dc-term-ask-sub { font-size: 13px; color: #a3abb4; margin-top: 4px; }
-.dc-buttons.dc-buttons-2 { grid-template-columns: repeat(2, 1fr); }
 .dc.dc-term .dc-buttons button, .dc.dc-term .dc-buttons button:hover, .dc.dc-term .dc-buttons button:active { height: 38px !important; }
 
 /* "Grade card": a plain element, not a button (AnkiMobile shows the answer on a tap there; see the
@@ -249,3 +245,9 @@
 .dc-flip { display: none; align-items: center; justify-content: center; height: 52px; border-radius: 10px;
   background: #1d3a57; color: #d6e9fb; font-size: 16px; font-weight: 600; cursor: pointer; }
 .dc.dc-can-flip .dc-flip { display: flex; }
+/* term front: Grade card holds the button row's third slot from the start, so nothing moves. Until every
+   move is played it is a disabled button (a tap there neither flips nor counts), then the lit bar. */
+.dc.dc-term .dc-buttons .dc-flip { height: 38px; font-size: 14px; }
+.dc.dc-term .dc-buttons button.dc-flip-wait { background: transparent !important; color: #5d656e !important;
+  border: 1px dashed #3a4047 !important; cursor: default; }
+.dc.dc-term.dc-can-flip .dc-buttons button.dc-flip-wait { display: none !important; }

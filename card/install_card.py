@@ -26,7 +26,7 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 11
+MODEL_VERSION = 12
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
           "Opening", "FullLine", "Reached", "Punishments", "Twin", "Callout"]

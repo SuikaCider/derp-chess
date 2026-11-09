@@ -54,7 +54,7 @@ def render(template: str, fields: dict, deck: str, tags: list[str]) -> str:
         f["Punishments"] = json.dumps(f["Punishments"], ensure_ascii=False)
     template = re.sub(r"\{\{#(\w+)\}\}(.*?)\{\{/\1\}\}",
                       lambda m: m.group(2) if f.get(m.group(1)) else "", template, flags=re.S)
-    return re.sub(r"\{\{(\w+)\}\}", lambda m: f[m.group(1)], template)
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: f.get(m.group(1), ""), template)   # a field newer than the sample notes renders empty
 
 
 def main() -> int:

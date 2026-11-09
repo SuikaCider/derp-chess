@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 11;
+  var VERSION = 12;
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var STEP_MS = 650;       // pause between moves when a line or punishment plays out
@@ -748,11 +748,7 @@
       drawPieces(board, playMoves(played), animate);
       paintBubbles(bubbles, played.length, []);
       remember(key, played.join(' '));
-      var t = el.querySelector('.dc-term-ask-title'), s = el.querySelector('.dc-term-ask-sub');
-      var full = played.length >= moves.length;
-      el.classList.toggle('dc-can-flip', full);
-      if (t) t.textContent = full ? 'All ' + moves.length + ' moves played' : 'Play the moves that make this opening';
-      if (s) s.textContent = full ? 'Show the answer to see which ones match.' : 'Both sides, from move 1.';
+      el.classList.toggle('dc-can-flip', played.length >= moves.length);   // lights Grade card in its slot
     }
 
     function tap(sq) {
