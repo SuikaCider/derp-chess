@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const { core } = require(path.join(here, '..', 'card', '_derp_chess_v14.js'));
+const { core } = require(path.join(here, '..', 'card', '_derp_chess_v15.js'));
 const { startPosition, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
 const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, '..', 'card', 'prototype_notes.json');
 const notes = JSON.parse(readFileSync(notesPath, 'utf8')).notes;
@@ -146,8 +146,9 @@ test('stripLabels: one label per half-move of every prototype note, the answer l
 test('parseCallout: steps from JSON, plain text from an older sync, nothing from bad JSON', () => {
   const c = core.parseCallout('{"kind":"danger","steps":[{"text":"a","play":["f3d4"]},{"text":"b","setup":["f3e5"],"play":["d8g5"],"arrows":[["g5","e5"]]}]}');
   assert.equal(c.kind, 'danger');
-  assert.deepEqual(c.steps[1], { text: 'b', setup: ['f3e5'], play: ['d8g5'], arrows: [['g5', 'e5']], undo: 0 });
-  assert.equal(core.parseCallout('{"steps":[{"text":"Instead","play":["d4f5"],"undo":1}]}').steps[0].undo, 1);
+  assert.deepEqual(c.steps[1], { text: 'b', setup: ['f3e5'], play: ['d8g5'], arrows: [['g5', 'e5']], undo: 0, at: {}, mark: '' });
+  const box = core.parseCallout('{"steps":[{"text":"Instead","play":["d4f5"],"undo":1,"at":{"-1":[["d4","f5"]]},"mark":"check"}]}').steps[0];
+  assert.deepEqual([box.undo, box.at, box.mark], [1, { '-1': [['d4', 'f5']] }, 'check']);
   assert.deepEqual(c.steps[0].setup, []);
   assert.deepEqual(core.parseCallout('4.Ng5 is a mistake.').steps, [{ text: '4.Ng5 is a mistake.', setup: [], play: [], arrows: [] }]);
   assert.deepEqual(core.parseCallout('{broken').steps, []);

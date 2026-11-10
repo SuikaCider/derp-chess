@@ -14,7 +14,9 @@ show the Opportunity's answer), so the Blunder card takes the game's next one.
 
 Opportunity card: the user finds the best move. Blunder card: the user's move plays in, then the user
 moves the opponent's pieces and finds the punishment. Both use the opening card's mechanics (a wrong
-move plays its punishment, Hint, Show game = the last few moves, = Again) and a back of steps.
+move plays its punishment, Hint, Show game = the last few moves, = Again). The back has two boxes,
+each standing on its own: ✗ what the user played and why it was bad, ✓ what was better and why
+(blunder_box / instead_box, opportunity_boxes); each plays its moves, arrows on the move they explain.
 """
 from __future__ import annotations
 
@@ -223,26 +225,162 @@ def win_words(board: chess.Board, moves: list[chess.Move], whose: str) -> str:
     return words + (f" for {punish.pieces(lost)}" if lost else "")
 
 
-def line_steps(board: chess.Board, line: list[chess.Move], mover_is_user: bool) -> list[dict]:
-    """The winning line as back steps: its first move with arrows (when it does something nameable),
-    then the rest and what it wins; or the whole line in one step."""
+def _label(board: chess.Board, move: chess.Move) -> str:
+    return move_label(board.ply(), board.san(move))
+
+
+def _arrow(move: chess.Move) -> list[str]:
+    return [chess.square_name(move.from_square), chess.square_name(move.to_square)]
+
+
+def outcome(board: chess.Board, line: list[chess.Move], whose: str) -> str:
+    """'wins your knight' / 'is checkmate': what `line`, played from `board`, does. `whose` owns what is won."""
     end = board.copy()
     for m in line:
         end.push(m)
     if end.is_checkmate():
-        what = "— checkmate."
-    else:
-        w = win_words(board, line, "their" if mover_is_user else "your")
-        what = f"wins {w}." if w else "wins material."
+        return "is checkmate"
+    w = win_words(board, line, whose)
+    return f"wins {w}" if w else "wins material"
+
+
+def line_words(board: chess.Board, line: list[chess.Move], mover_is_user: bool) -> tuple[str, list, str]:
+    """(what the line's first move does, its arrows, 'Then <the rest> wins …'-part) for a line of more than one
+    move; the first part is '' when the first move does nothing nameable (first_move_words)."""
     first, arrows = first_move_words(board, line[0], mover_is_user)
-    if first and len(line) > 1:
-        after = board.copy()
-        after.push(line[0])
-        return [{"text": first, "setup": [], "play": [line[0].uci()], "arrows": arrows},
-                {"text": f"{punish.sequence_text(after, line[1:], after.ply())} {what}", "setup": [line[0].uci()],
-                 "play": [m.uci() for m in line[1:]], "arrows": []}]
-    return [{"text": f"{punish.sequence_text(board, line, board.ply())} {what}", "setup": [],
-             "play": [m.uci() for m in line], "arrows": arrows}]
+    after = board.copy()
+    after.push(line[0])
+    whose = "their" if mover_is_user else "your"
+    return first, arrows, f"{punish.sequence_text(after, line[1:], after.ply())} {outcome(board, line, whose)}."
+
+
+def changed(before: chess.Board, move: chess.Move, target: chess.Move, whose: str) -> tuple[str, list, bool] | None:
+    """What `move` (played on `before`) changed that lets the other side's `target` move work: (sentence,
+    arrows, True when the arrows belong to the position BEFORE `move`), or None. `whose` owns the moved piece."""
+    after = before.copy()
+    after.push(move)
+    piece, other = after.piece_at(move.to_square), "your" if whose == "their" else "their"
+    label = _label(before, move)
+    if target.to_square == move.to_square:
+        taker = after.piece_at(target.from_square)
+        return (f"{label} put {whose} {NAME[piece.piece_type]} on {chess.square_name(move.to_square)}, where {other} "
+                f"{NAME[taker.piece_type]} on {chess.square_name(target.from_square)} takes it.", [_arrow(target)], False)
+    if target.to_square in before.attacks(move.from_square) and target.to_square not in after.attacks(move.to_square):
+        return (f"{label} took {whose} {NAME[piece.piece_type]} off {chess.square_name(move.from_square)}, where it "
+                f"guarded {chess.square_name(target.to_square)}.",
+                [[chess.square_name(move.from_square), chess.square_name(target.to_square)]], True)
+    return None
+
+
+def threat(before: chess.Board, engine) -> tuple[chess.Board, chess.Move] | None:
+    """The move the other side would win with if it were their turn on `before` (Stockfish's first move,
+    with a concrete payoff), and the board it is played on; None when there is none or the side to move
+    is in check."""
+    if before.is_check():
+        return None
+    turned = before.copy(stack=False)
+    turned.turn = not before.turn
+    turned.ep_square = None
+    if turned.turn == chess.WHITE:
+        turned.fullmove_number += 1
+    pv = engine.line(turned)["pv"]
+    if pv and payoff(turned, pv, turned.turn, punish.material(before, turned.turn)):
+        return turned, chess.Move.from_uci(pv[0])
+    return None
+
+
+def blunder_box(before: chess.Board, played: chess.Move, line: list[chess.Move], engine) -> dict:
+    """Box 1 of a Blunder card (✗), standing on its own: what the user's move did wrong and what it led to.
+    It plays from one move back: the user's move, then the punishment, arrows on the move they explain."""
+    after = before.copy()
+    after.push(played)
+    punisher, single, you = line[0], len(line) == 1, _label(before, played)
+    then = f"{_label(after, punisher)} {outcome(after, line, 'your')}"
+    t = threat(before, engine)
+    ch = changed(before, played, punisher, "your")
+    at: dict[str, list] = {}
+    if t and t[1] == punisher:
+        why = f"{you} ignored a threat that was already there" + (f": {then}." if single else ".")
+        at["-1"] = [_arrow(punisher)]
+    elif ch:
+        why = ch[0] + (f" Then {then}." if single and punisher.to_square != played.to_square else "")
+        at["-1" if ch[2] else "0"] = ch[1]
+    elif t and t[1] in line:
+        why = f"You were already in trouble before your move: {_label(t[0], t[1])} was threatened." + \
+            (f" Then {then}." if single else "")
+        at["-1"] = [_arrow(t[1])]
+    else:
+        why = f"{you} allowed {_label(after, punisher)}, which {outcome(after, line, 'your')}." if single else f"{you} allowed this:"
+    first, arrows, rest = line_words(after, line, False)
+    if single:                                    # a one-move punishment: only a check arrow (the text says the rest)
+        pb = after.copy()
+        pb.push(punisher)
+        arrows = [[chess.square_name(c), chess.square_name(pb.king(pb.turn))] for c in pb.checkers()]
+    if arrows:
+        at["1"] = arrows
+    if not single:
+        why += f" {first} Then {rest}" if first else f" {punish.sequence_text(after, line, after.ply())} {outcome(after, line, 'your')}."
+    return {"text": why, "setup": [], "play": [played.uci()] + [m.uci() for m in line], "arrows": [], "at": at,
+            "undo": 1, "mark": "x"}
+
+
+def instead_box(before: chess.Board, played: chess.Move, line: list[chess.Move], held: chess.Move, engine) -> dict:
+    """Box 2 of a Blunder card (✓): the move that held, and why: the punishment is then impossible, or
+    answered by a capture (Stockfish's reply), played out from one move back."""
+    after, hb = before.copy(), before.copy()
+    after.push(played)
+    hb.push(held)
+    punisher, hl = line[0], _label(before, held)
+    play = [held.uci()]
+    if punisher not in hb.legal_moves:
+        if punisher.to_square == played.to_square:
+            text = f"Instead: {hl}, and your {NAME[after.piece_at(played.to_square).piece_type]} stays safe."
+        elif punisher.to_square == held.from_square:
+            text = f"Instead: {hl}, which takes your {NAME[before.piece_at(held.from_square).piece_type]} out of danger."
+        else:
+            text = f"Instead: {hl}, so {_label(after, punisher)} is not possible."
+    else:
+        pb = hb.copy()
+        pb.push(punisher)
+        pv = engine.line(pb)["pv"]
+        reply = chess.Move.from_uci(pv[0]) if pv else None
+        if reply is not None and reply.to_square == punisher.to_square:
+            answered = f"{_label(hb, punisher)} is answered by {_label(pb, reply)}."
+            text = (f"Instead: {hl}. It keeps {chess.square_name(punisher.to_square)} guarded, so {answered}"
+                    if reply.from_square == held.to_square else f"Instead: {hl}. Then {answered}")
+            play += [punisher.uci(), reply.uci()]
+        else:
+            text = f"Instead: {hl}."
+    return {"text": text, "setup": [], "play": play, "arrows": [], "at": {}, "undo": 1, "mark": "check"}
+
+
+def opportunity_boxes(moves: list[str], ply: int, line: list[chess.Move], mine: dict | None) -> list[dict]:
+    """The two boxes of an Opportunity card, each standing on its own: ✗ 'You played X. <what it cost>.'
+    and ✓ '<best> is better. <why>.' `mine` = the front's verdict on the move played (punish.for_card)."""
+    b = board_at(moves, ply)
+    played = b.parse_san(moves[ply])
+    missed = outcome(b, line, "their")
+    if mine and mine["kind"] == "blunder":
+        box1 = {"text": f"You played {_label(b, played)}. {mine['text']}", "play": [played.uci()] + mine["reply"]}
+    else:
+        chance = "It missed a checkmate." if missed == "is checkmate" else f"It missed the chance to win {missed[5:]}."
+        box1 = {"text": f"You played {_label(b, played)}. {chance}", "play": [played.uci()]}
+    best = _label(b, line[0])
+    at: dict[str, list] = {}
+    if len(line) > 1:
+        first, arrows, rest = line_words(b, line, True)
+        if first:
+            text, at = f"{best} is better. It {first[len(best) + 1:]} Then {rest}", {"0": arrows} if arrows else {}
+        else:
+            text = f"{best} is better. {punish.sequence_text(b, line, b.ply())} {missed}."
+    else:
+        last = board_at(moves, ply - 1)
+        ch = changed(last, last.parse_san(moves[ply - 1]), line[0], "their") if ply else None
+        text = f"{best} is better. It {missed}." + (f" {ch[0]}" if ch else "")
+        if ch and not ch[2]:
+            at = {"-1": ch[1]}
+    return [dict(box1, setup=[], arrows=[], at={}, undo=0, mark="x"),
+            {"text": text, "setup": [], "play": [m.uci() for m in line], "arrows": [], "at": at, "undo": 0, "mark": "check"}]
 
 
 # ---------------------------------------------------------------- the notes
@@ -285,10 +423,11 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
     before = board_at(moves, m.ply)
     played = chess.Move.from_uci(m.played)
     if kind == "opportunity":
-        b, plies, mover_is_user = before, m.ply, True
+        b, plies = before, m.ply
     else:
-        b, plies, mover_is_user = before.copy(), m.ply + 1, False
+        b, plies = before.copy(), m.ply + 1
         b.push(played)
+    game_label = move_label(m.ply, before.san(played))
     line = [chess.Move.from_uci(u) for u in line_uci]
     answer = line[0]
     puns = punish.for_card(b, answer, engine)
@@ -298,31 +437,17 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
         else:                                   # the user moves the opponent's pieces: what is lost is theirs
             p["text"] = {"worse": BLU_WORSE, "close": BLU_CLOSE}.get(p["kind"]) or \
                 BLU_PUNISH + p["text"].replace("wins your ", "wins their ")
-    st = line_steps(b, line, mover_is_user)
-    game_label = move_label(m.ply, before.san(played))
     if kind == "opportunity":
         mine = next((p for p in puns if p["move"] == m.played), None)
+        st = opportunity_boxes(moves, m.ply, line, mine)
         if mine is None:
-            mine = {"move": m.played, "san": game_label, "kind": "worse", "reply": [], "text": OPP_WORSE}
+            mine = {"move": m.played, "san": game_label, "kind": "worse", "reply": [],
+                    "text": OPP_WORSE}
             puns.append(mine)
-        st.append({"text": f"In the game you played {game_label}. {mine['text']}", "setup": [], "undo": 0,
-                   "play": [m.played] + mine["reply"], "arrows": []})
         mine["text"] = GAME_MOVE + mine["text"]
     else:
-        held = chess.Move.from_uci(m.best[0])
-        piece = b.piece_at(held.from_square)      # the piece the better move moved, if the line takes it
-        rescued = piece is not None and piece.color == me and any(mv.to_square == held.from_square for mv in line)
-        why = f", which takes your {NAME[piece.piece_type]} out of danger" if rescued else ""
-        st.append({"text": f"Instead: {move_label(m.ply, before.san(held))}{why}.", "setup": [], "undo": 1,
-                   "play": [held.uci()], "arrows": []})
-        if plies < len(moves):
-            theirs = b.parse_san(moves[plies])
-            label = move_label(plies, moves[plies])
-            if theirs == answer:
-                st.append({"text": f"In the game your opponent found it: {label}.", "setup": [], "play": [], "arrows": []})
-            else:
-                st.append({"text": f"In the game your opponent missed it and played {label}.", "setup": [],
-                           "play": [theirs.uci()], "arrows": []})
+        st = [blunder_box(before, played, line, engine),
+              instead_box(before, played, line, chess.Move.from_uci(m.best[0]), engine)]
     strip, lo = _strip(moves, plies)
     side = "White" if b.turn == chess.WHITE else "Black"
     when = dt.datetime.fromtimestamp(game.get("createdAt", 0) / 1000)

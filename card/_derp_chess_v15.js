@@ -12,14 +12,15 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 14;
+  var VERSION = 15;
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
-  var STEP_MS = 650;       // pause between moves when a line or punishment plays out
+  var STEP_MS = 450;       // pause between moves when a line plays out (◀ Pause ▶ can stop it)
   var RETRY_MS = 1000;      // after a miss, how long before the board slides back for another try
   var PUNISH_STEP_MS = 450; // pause between moves when a punishment plays out on the front
   var HOLD_MS = 2000;       // a double attack inside it: arrows and words stay this long
   var LAST_MS = 2500;       // the punishment's last position stays this long before the board slides back
+  var STEP_HOLD_MS = 1000;  // a back step: arrows on a move inside its line stay this long
   var INTRO_MS = 900;       // a Blunder puzzle: the position before the user's move shows this long
   var PIECE_PREFIX = '_dc_cburnett_';
 
@@ -621,7 +622,9 @@
 
   // The Callout field: {"kind": "danger" | "opportunity", "steps": [{text, setup, play, arrows}]} (JSON),
   // or plain text from an older sync. Each step is a button: a tap sets the board to the card's position
-  // plus `setup` (no animation), plays `play` move by move, then draws `arrows` ([[from, to], …]).
+  // plus `setup` (no animation), plays `play` move by move, then draws `arrows` ([[from, to], …]). Optional:
+  // `undo` = start that many half-moves before the card's position; `at` = {move index: arrows} drawn and
+  // held right after that move ("-1" = before the first); `mark` = 'x' / 'check' shows ✗ / ✓ for the number.
   function parseCallout(text) {
     var t = String(text || '').trim();
     if (!t) return { steps: [] };
@@ -629,7 +632,7 @@
     try {
       var c = JSON.parse(t);
       return { kind: c.kind || '', steps: (c.steps || []).map(function (s) {
-        return { text: String(s.text || ''), setup: s.setup || [], play: s.play || [], arrows: s.arrows || [], undo: s.undo || 0 };
+        return { text: String(s.text || ''), setup: s.setup || [], play: s.play || [], arrows: s.arrows || [], undo: s.undo || 0, at: s.at || {}, mark: s.mark || '' };
       }) };
     } catch (e) { return { steps: [] }; }
   }
@@ -649,7 +652,10 @@
       var n = document.createElement('span');
       n.className = 'dc-step-n';
       var live = s.play.length || s.arrows.length;
-      n.textContent = live ? '▶ ' + (i + 1) : String(i + 1);
+      if (s.mark === 'x' || s.mark === 'check') {
+        n.className += ' dc-mark-' + s.mark;
+        n.innerHTML = s.mark === 'check' ? CHECK_SVG : X_SVG;
+      } else n.textContent = live ? '▶ ' + (i + 1) : String(i + 1);
       var t = document.createElement('span');
       t.className = 'dc-step-text';
       t.textContent = s.text;
@@ -687,12 +693,12 @@
       }
       cur = stepper({
         total: s.play.length, label: ctlLabel(el),
-        delay: function (n) { return n ? STEP_MS : 400; },
+        delay: function (n) { return (n ? STEP_MS : 250) + (s.at[n - 1] ? STEP_HOLD_MS : 0); },
         show: function (n, animate) {
           var mv = n ? s.play[n - 1] : last;
           markSquares(board, { lastFrom: mv ? mv.slice(0, 2) : null, lastTo: mv ? mv.slice(2, 4) : null });
           drawPieces(board, playMoves(s.play.slice(0, n), from), animate);
-          drawArrows(board, n === s.play.length ? s.arrows : []);
+          drawArrows(board, s.at[n - 1] || (n === s.play.length ? s.arrows : []));
         }
       });
       controls(el, true);

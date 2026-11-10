@@ -223,6 +223,10 @@
 }
 .dc .dc-steps button.dc-step.dc-step-now { border-color: #f0883e !important; background: #2a2219 !important; }
 .dc-step-n { flex: none; min-width: 30px; font-weight: 700; color: #f0883e; }
+.dc-step-n.dc-mark-x, .dc-step-n.dc-mark-check { min-width: 26px; height: 22px; }
+.dc-step-n.dc-mark-x svg, .dc-step-n.dc-mark-check svg { width: 22px; height: 22px; display: block; }
+.dc-step-n.dc-mark-x { color: #f85149 !important; }
+.dc-step-n.dc-mark-check { color: #3fb950 !important; }
 
 /* term cards (0 Terminology): front and back share one layout (name · board · move bubbles); the
    front's board waits dimmed at the start, the back plays the moves and fills the bubbles in */
