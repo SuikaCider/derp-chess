@@ -1,7 +1,6 @@
 <div id="dc" class="dc" data-face="back">
-  <div class="dc-deck" data-side="{{Side}}">{{Opening}}</div>
   <div class="dc-head">
-    <div class="dc-prompt"><span class="dc-dot"></span><span class="dc-prompt-text"></span></div>
+    <div class="dc-prompt"><span class="dc-dot"></span><span class="dc-prompt-text"></span>{{#Opening}}<span class="dc-prompt-name">{{Opening}}</span>{{/Opening}}</div>
     <div class="dc-strip"><span class="dc-strip-text">{{Strip}}</span><span class="dc-next">{{AnswerSAN}}</span></div>
   </div>
   <div class="dc-board" aria-label="Chess board"></div>
@@ -11,6 +10,7 @@
       <div class="dc-banner-title"></div>
       <div class="dc-banner-sub"></div>
     </div>
+    <div class="dc-tags"></div>
   </div>
   <div class="dc-buttons dc-ctl">
     <button type="button" data-act="ctl-prev" aria-label="Back one move">◀</button>
@@ -18,7 +18,6 @@
     <button type="button" data-act="ctl-next" aria-label="Forward one move">▶</button>
   </div>
   <div class="dc-answer">
-    <div class="dc-tags"></div>
     <div class="dc-steps"></div>
     {{#Twin}}<div class="dc-twin">Don’t confuse with: {{Twin}}.</div>{{/Twin}}
     {{#Reached}}<div class="dc-muted dc-reached">{{Reached}}</div>{{/Reached}}
@@ -38,9 +37,9 @@
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 15) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 16) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v15.js';
+  s.src = '_derp_chess_v16.js';
   s.onload = go;
   document.head.appendChild(s);
 })();

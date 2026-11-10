@@ -12,7 +12,6 @@ padded, grey) stands in for Anki's own CSS, so a card style that loses to Anki s
 The URL hash scripts taps, 300 ms apart:  w-front.html#d2,d4   (tap d2, then d4)
   btn:hint / btn:line / btn:reset   press a button
   w                                 wait one step
-  flip                              tap the "Grade card" bar
   carry:right|missed|shown          (back pages) what the front reported
 
 Screenshot with headless Chrome (it will not go narrower than 500 px; the card stays 390 px):
@@ -42,7 +41,6 @@ if(cm)window.__dcCarry={key:document.querySelector('[data-f=Key]').textContent.t
 const acts=steps.filter(s=>!s.startsWith('carry:'));
 setTimeout(()=>acts.forEach((a,i)=>setTimeout(()=>{
   if(a==='w')return;
-  if(a==='flip'){document.querySelector('.dc-flip').click();return;}
   if(a.startsWith('btn:'))document.querySelector('[data-act='+a.slice(4)+']').click();else clickSq(a);
 },300*i)),500);
 </script>"""
@@ -54,6 +52,8 @@ def render(template: str, fields: dict, deck: str, tags: list[str]) -> str:
         f["Punishments"] = json.dumps(f["Punishments"], ensure_ascii=False)
     template = re.sub(r"\{\{#(\w+)\}\}(.*?)\{\{/\1\}\}",
                       lambda m: m.group(2) if f.get(m.group(1)) else "", template, flags=re.S)
+    template = re.sub(r"\{\{\^(\w+)\}\}(.*?)\{\{/\1\}\}",
+                      lambda m: "" if f.get(m.group(1)) else m.group(2), template, flags=re.S)
     return re.sub(r"\{\{(\w+)\}\}", lambda m: f.get(m.group(1), ""), template)   # a field newer than the sample notes renders empty
 
 

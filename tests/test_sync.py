@@ -666,7 +666,7 @@ def test_model_fields() -> None:
           in install_card.MODELS)
     tpl = (d / "puzzle_front.html").read_text(encoding="utf-8") + (d / "puzzle_back.html").read_text(encoding="utf-8")
     check("puzzle templates: every field they name is a puzzle field",
-          set(__import__("re").findall(r"\{\{[#/]?(\w+)\}\}", tpl)) <= set(P.FIELDS) | {"Tags"})
+          set(__import__("re").findall(r"\{\{[#/^]?(\w+)\}\}", tpl)) <= set(P.FIELDS) | {"Tags"})
     css = (install_card.CARD_DIR / "style.css").read_text(encoding="utf-8")
     old = N.FIELDS[:-1]
     m = FakeModels(old)

@@ -1,26 +1,30 @@
-"""The back's Danger / Opportunity / common-mistake steps (PRD §7): a short numbered walk-through under the chip, each
-step a button that plays its moves on the board (and draws arrows on a double attack).
+"""The back's Danger / Opportunity / common-mistake boxes (PRD §7): ✓ / ✗ boxes under the result line, each
+a button that plays its line on the board (◀ Pause ▶ steps it; the arrows of a double attack hold mid-line,
+`at`). A new box only for a different line.
 
 A card qualifies when the opponent's last move is itself a mistake (twins.is_trap). Then:
 
 Danger — players at the user's level often answer it with a move that loses (twins.bait):
-  1. "3…Nd4 sets a trap. This card's move, 4.Nxd4, is safe."                       plays the answer
-  2. "The trap: 33% of players at your level grab a pawn with 4.Nxe5. Then 4…Qg5 attacks two things
-     at once: your knight on e5 and your pawn on g2."                             plays bait + reply, arrows
-  3. "Most of them (45%) save the knight with 5.Nxf7. Then 5…Qxg2 6.Rf1 Qxe4+ 7.Be2 Nf3# is
-     checkmate."  The usual line: the user's moves are the ones players at their level choose most,
-     the opponent's are Stockfish's best; it ends at mate or once the user is BIG_LOSS down and the next
-     move is no capture. A double attack inside it ends a step there (with arrows), the rest follows.
-  4. "The best you can do after 4…Qg5 is 5.O-O, which guards g2. But 5…Qxe5 still wins your knight for
+  ✓ "3…Nd4 sets a trap. This card's move, 4.Nxd4, is safe: it takes their knight."   plays the answer;
+     the reason is what it takes, else the piece it attacks that matters (targets), else none.
+  ✗ "The trap: 33% of players at your level grab a pawn with 4.Nxe5. Then 4…Qg5 attacks two things at
+     once: your knight on e5 and your pawn on g2. Most of them (45%) save the knight with 5.Nxf7. Then
+     5…Qxg2 6.Rf1 Qxe4+ 7.Be2 Nf3# is checkmate."  ONE line: the bait, its reply, then the usual line —
+     the user's moves are the ones players at their level choose most, the opponent's are Stockfish's
+     best; it ends at mate or once the user is BIG_LOSS down and the next move is no capture. A double
+     attack (the reply's, or the first one inside the usual line) holds there with its arrows.
+  ✗ "The best you can do after 4…Qg5 is 5.O-O, which guards g2. But 5…Qxe5 still wins your knight for
      a pawn."  Stockfish's line (the punishment's own), left out when it is the usual line.
 Opportunity — no such bait:
-  1. "2…f6 hands you the advantage. This card's move, 3.Nxe5, takes it."  When the answer takes an
-     unguarded piece, that is the reason, in the same step with its arrow: "4.Ng5 leaves their knight on
-     g5 unguarded. This card's move, 4…Qxg5, takes it: it wins a knight."
-  2. (when every recapture loses, or the answer attacks two things) "Why it works: …" / "Why: …".
+  ✓ "2…f6 hands you the advantage. This card's move, 3.Nxe5, takes it."  When the answer takes an
+     unguarded piece, that is the reason, with its arrow: "4.Ng5 leaves their knight on g5 unguarded.
+     This card's move, 4…Qxg5, takes it: it wins a knight." When every recapture loses, the box goes on
+     with that line: "… Taking back with 3…fxe5 loses: 4.Qh5+ Ke7 5.Qxe5+, and you are clearly
+     winning." (its own ✓ box only when the first already plays another line); when the answer attacks
+     two things: "… Why: 4.Nd5 attacks two things at once: …", with the arrows.
 Common mistake — no trap, but the same bait (a move players at the user's level often play that leaves
 them more than a pawn down):
-  1. "Common mistake: 30% of players at your level play 5…Nf6 here. Then 6.Nxc6 … wins your bishop for
+  ✗ "Common mistake: 30% of players at your level play 5…Nf6 here. Then 6.Nxc6 … wins your bishop for
      a pawn."  Plays the move and its punishment.
 
 The front (front_lines): each punishment line the card plays after a wrong move follows the same rule
@@ -169,14 +173,26 @@ def _outcome(board: chess.Board, moves: list[chess.Move], me: bool, start: chess
     return f"wins {punish.trade_words(start, lead + moves, me)}."
 
 
+def _why_safe(board: chess.Board, move: chess.Move) -> str:
+    """Why the card's move: ': it takes their knight' / ': it attacks their knight on e4' (the piece it
+    attacks that matters, targets) / '' (nothing it takes or attacks matters)."""
+    victim = board.piece_at(move.to_square)
+    if victim is not None and victim.piece_type in punish.VALUE:
+        return f": it takes their {punish.NAME[victim.piece_type]}"
+    after = _play(board, move)
+    ts = targets(after, move.to_square)
+    return f": it attacks {_thing(after, ts[0], 'their')}" if ts else ""
+
+
 def danger(card: Card, bt: dict, engine, explorer, band: list[int]) -> list[dict]:
     n = len(card.path)
     start = _board(card.path)
     me = start.turn
     base = punish.material(start, me)
     mistake, answer = move_label(n - 1, card.path[-1]), move_label(n, card.answer)
-    steps = [{"text": f"{mistake} sets a trap. This card's move, {answer}, is safe.",
-              "setup": [], "play": [start.parse_san(card.answer).uci()], "arrows": []}]
+    ans = start.parse_san(card.answer)
+    boxes = [{"mark": "check", "text": f"{mistake} sets a trap. This card's move, {answer}, is safe{_why_safe(start, ans)}.",
+              "setup": [], "play": [ans.uci()], "arrows": []}]
 
     bait_mv = chess.Move.from_uci(bt["move"])
     grabbed = start.piece_at(bait_mv.to_square)
@@ -197,10 +213,9 @@ def danger(card: Card, bt: dict, engine, explorer, band: list[int]) -> list[dict
     words, arrows = attack_words(after_hit, hit.to_square, "your")
     if not words and after_hit.is_check():
         words = " is check"
-    steps.append({"text": f"The trap: {round(bt['share'])}% of players at your level {how} {bt['san']}. "
-                          f"Then {hit_label}{words}.",
-                  "setup": [], "play": _uci([bait_mv, hit]), "arrows": arrows})
+    texts = [f"The trap: {round(bt['share'])}% of players at your level {how} {bt['san']}. Then {hit_label}{words}."]
     trap_moves = [bait_mv, hit]
+    line, at = list(trap_moves), ({1: arrows} if arrows else {})   # at: index of a move in `line` -> arrows held there
     attacked = targets(after_hit, hit.to_square)
 
     usual = usual_line(after_hit, me, base, engine, explorer, band)
@@ -210,7 +225,7 @@ def danger(card: Card, bt: dict, engine, explorer, band: list[int]) -> list[dict
         lead = f"Most of them ({round(usual['shares'][0])}%) {_verb(after_hit, first, attacked)} " \
                f"{move_label(after_hit.ply(), after_hit.san(first))}."
         split, at_split = None, None
-        if not arrows:                       # an opponent's double attack inside the line ends a step there
+        if not arrows:                       # an opponent's double attack inside the line holds there
             b = after_hit.copy()
             for i, m in enumerate(um):
                 b.push(m)
@@ -221,17 +236,20 @@ def danger(card: Card, bt: dict, engine, explorer, band: list[int]) -> list[dict
             w, arr = attack_words(at_split, um[split].to_square, "your")
             b1 = _play(after_hit, first)
             then = f" Then {_seq(b1, um[1:split + 1])}{w}." if split >= 1 else f"{w}."
-            steps.append({"text": lead + then, "setup": _uci(trap_moves), "play": _uci(um[:split + 1]), "arrows": arr})
-            b2 = at_split
             rest = um[split + 1:]
-            steps.append({"text": f"{_seq(b2, rest)} {_outcome(b2, rest, me, start)}",
-                          "setup": _uci(trap_moves + um[:split + 1]), "play": _uci(rest), "arrows": []})
+            texts += [lead + then, f"{_seq(at_split, rest)} {_outcome(at_split, rest, me, start)}"]
+            at[len(line) + split] = arr
         else:
             tail = um[1:]
             b1 = _play(after_hit, first)
             then = f" Then {_seq(b1, tail)} {_outcome(b1, tail, me, start)}" if tail else \
                    f" That {_outcome(after_hit, [first], me, start)}"
-            steps.append({"text": lead + then, "setup": _uci(trap_moves), "play": _uci(um), "arrows": []})
+            texts.append(lead + then)
+        line += um
+    trap = {"mark": "x", "text": " ".join(texts), "setup": [], "play": _uci(line), "arrows": []}
+    if at:
+        trap["at"] = at
+    boxes.append(trap)
 
     best_line = [chess.Move.from_uci(u) for u in bt["reply"][1:]]
     if best_line and _uci(best_line) != _uci(um[:len(best_line)]):
@@ -241,10 +259,10 @@ def danger(card: Card, bt: dict, engine, explorer, band: list[int]) -> list[dict
         b1 = _play(after_hit, best)
         rest = best_line[1:]
         tail = f" But {_seq(b1, rest)} still {_outcome(b1, rest, me, start)}" if rest else ""
-        steps.append({"text": f"The best you can do after {hit_label} is "
-                              f"{move_label(after_hit.ply(), after_hit.san(best))}{guard}.{tail}",
+        boxes.append({"mark": "x", "text": f"The best you can do after {hit_label} is "
+                                           f"{move_label(after_hit.ply(), after_hit.san(best))}{guard}.{tail}",
                       "setup": _uci(trap_moves), "play": _uci(best_line), "arrows": []})
-    return steps
+    return boxes
 
 
 def _play(board: chess.Board, move: chess.Move) -> chess.Board:
@@ -312,27 +330,37 @@ def opportunity(card: Card, engine) -> list[dict]:
     if -r["cp"] >= WINNING_CP:
         text += ", and you are clearly winning"
     arrow = [[chess.square_name(ans.from_square), chess.square_name(ans.to_square)]] if loose else []
-    steps = [{"text": text + ".", "setup": [], "play": _uci(line if won else [ans]), "arrows": arrow}]
+    box = {"mark": "check", "text": text + ".", "setup": [], "play": _uci(line if won else [ans]), "arrows": arrow}
+    boxes = [box]
 
     retake = _losing_recapture(after, ans, engine) if start.is_capture(ans) else None
     if retake and _uci(line[1:2]) == [retake[0].uci()]:
-        retake = None                          # the first step's line already shows that recapture
+        retake = None                          # the box's line already shows that recapture
     if retake:
         back, reply_line = retake
-        steps.append({"text": f"Why it works: taking back with {move_label(after.ply(), after.san(back))} loses. "
-                              f"{_seq(_play(after, back), reply_line)}, and you are clearly winning.",
-                      "setup": [ans.uci()], "play": _uci([back] + reply_line), "arrows": []})
+        took, follow = move_label(after.ply(), after.san(back)), _seq(_play(after, back), reply_line)
+        if len(box["play"]) == 1:              # the box plays only the answer: the recapture's line goes on from it
+            box["text"] += f" Taking back with {took} loses: {follow}, and you are clearly winning."
+            box["play"] += _uci([back] + reply_line)
+        else:                                  # the box already plays another line: this one gets its own
+            boxes.append({"mark": "check", "text": f"Why it works: taking back with {took} loses. {follow}, "
+                                                   "and you are clearly winning.",
+                          "setup": [ans.uci()], "play": _uci([back] + reply_line), "arrows": []})
     elif not loose:
         words, arrows = attack_words(after, ans.to_square, "their")
         if words:
-            steps.append({"text": f"Why: {answer}{words}.", "setup": [], "play": [ans.uci()], "arrows": arrows})
-    return steps
+            box["text"] += f" Why: {answer}{words}."
+            if len(box["play"]) == 1:
+                box["arrows"] = arrows
+            else:
+                box["at"] = {0: arrows}         # held right after the answer, before the line goes on
+    return boxes
 
 
 def common_mistake(card: Card, bt: dict) -> list[dict]:
-    """A card with no trap but with bait (twins.bait): one step naming the move players at the user's
+    """A card with no trap but with bait (twins.bait): one ✗ box naming the move players at the user's
     level often play here, playing it and its punishment (`bt["text"]` says what it loses)."""
-    return [{"text": f"Common mistake: {round(bt['share'])}% of players at your level play {bt['san']} here. "
+    return [{"mark": "x", "text": f"Common mistake: {round(bt['share'])}% of players at your level play {bt['san']} here. "
                      f"Then {bt['text']}",
              "setup": [], "play": [bt["move"]] + bt["reply"], "arrows": []}]
 
@@ -341,7 +369,8 @@ def callout(card: Card, engine, explorer, band: list[int], verdicts: dict[str, l
     """(tag, Callout JSON) for the back: ('danger', …) when the opponent's mistake comes with bait the
     user's level often takes, ('opportunity', …) when it does not; ('mistake', …) when the opponent's
     move is no mistake but the bait is there; None otherwise.
-    The JSON: {"kind", "steps": [{text, setup, play, arrows}]} (card script parseCallout)."""
+    The JSON: {"kind", "steps": [{mark, text, setup, play, arrows, at?}]} (card script parseCallout): one
+    entry per ✓ / ✗ box."""
     bt = bait(card, explorer, band, verdicts)
     if not is_trap(card, engine):
         return ("mistake", json.dumps({"kind": "mistake", "steps": common_mistake(card, bt)}, ensure_ascii=False)) \

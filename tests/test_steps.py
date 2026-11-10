@@ -130,25 +130,28 @@ def test_danger() -> None:
     eng, ex, v = nd4_world()
     co = steps.callout(card("White", ND4, "Nxd4"), eng, ex, [1000], v)
     st = json.loads(co[1])["steps"] if co else []
-    check("danger: tag and four steps", co is not None and co[0] == "danger" and len(st) == 4, str(co))
+    check("danger: tag and three boxes, ✓ ✗ ✗", co is not None and co[0] == "danger"
+          and [s.get("mark") for s in st] == ["check", "x", "x"], str(co))
     texts = [s["text"] for s in st]
-    check("danger step 1: the trap named, the card's move safe; plays the answer",
-          texts[:1] == ["3…Nd4 sets a trap. This card's move, 4.Nxd4, is safe."] and st[0]["play"] == ["f3d4"], str(texts[:1]))
-    check("danger step 2: the share, the grab, the double attack; plays bait + reply; two arrows",
+    check("danger ✓: the trap named, the card's move safe and why (what it takes); plays the answer",
+          texts[:1] == ["3…Nd4 sets a trap. This card's move, 4.Nxd4, is safe: it takes their knight."]
+          and st[0]["play"] == ["f3d4"], str(texts[:1]))
+    check("danger ✗: the share, the grab, the double attack, then the usual line to mate — one box",
           texts[1:2] == ["The trap: 33% of players at your level grab a pawn with 4.Nxe5. Then 4…Qg5 attacks two things "
-                         "at once: your knight on e5 and your pawn on g2."]
-          and st[1]["play"] == ["f3e5", "d8g5"] and st[1]["arrows"] == [["g5", "e5"], ["g5", "g2"]], str(st[1:2]))
-    check("danger step 3: the usual line at the user's level, to mate; set up after the trap",
-          texts[2:3] == ["Most of them (45%) save the knight with 5.Nxf7. Then 5…Qxg2 6.Rf1 Qxe4+ 7.Be2 Nf3# is checkmate."]
-          and st[2]["setup"] == ["f3e5", "d8g5"] and len(st[2]["play"]) == 6, str(st[2:3]))
-    check("danger step 4: Stockfish's best, what it guards, what it still loses (counted from before the bait)",
-          texts[3:4] == ["The best you can do after 4…Qg5 is 5.O-O, which guards g2. But 5…Qxe5 still wins your knight for a pawn."],
-          str(texts[3:4]))
+                         "at once: your knight on e5 and your pawn on g2. Most of them (45%) save the knight with 5.Nxf7. "
+                         "Then 5…Qxg2 6.Rf1 Qxe4+ 7.Be2 Nf3# is checkmate."], str(texts[1:2]))
+    check("danger ✗: plays bait + reply + the whole usual line from the card's position; the arrows hold after the reply",
+          st[1:2] and st[1]["setup"] == [] and st[1]["play"] == ucis(ND4, "Nxe5 Qg5 Nxf7 Qxg2 Rf1 Qxe4+ Be2 Nf3#")
+          and st[1]["at"] == {"1": [["g5", "e5"], ["g5", "g2"]]} and st[1]["arrows"] == [], str(st[1:2]))
+    check("danger ✗ best defence: Stockfish's best, what it guards, what it still loses (counted from before the bait)",
+          texts[2:3] == ["The best you can do after 4…Qg5 is 5.O-O, which guards g2. But 5…Qxe5 still wins your knight for a pawn."],
+          str(texts[2:3]))
     eng, ex, v = nd4_world()
     ex.table[board(f"{ND4} Nxe5 Qg5").epd()] = [("Nxf7", 5)]          # 5 games: too few to speak for the level
     st = json.loads(steps.callout(card("White", ND4, "Nxd4"), eng, ex, [1000], v)[1])["steps"]
-    check("danger: too few games after the trap → no 'most of them' step", len(st) == 3
-          and not any(s["text"].startswith("Most") for s in st), str([s["text"][:30] for s in st]))
+    check("danger: too few games after the trap → the ✗ box stops at the trap, no 'most of them'", len(st) == 3
+          and not any("Most of them" in s["text"] for s in st) and st[1]["play"] == ucis(ND4, "Nxe5 Qg5"),
+          str([s["text"][:30] for s in st]))
 
 
 def test_danger_split() -> None:
@@ -163,19 +166,19 @@ def test_danger_split() -> None:
     v = {N.card_key(card("White", p, "d3")): [pun(p, "f3", "Qh4+ g3 Nxg3 hxg3 Qxh1")]}
     st = json.loads(steps.callout(card("White", p, "d3"), eng, ex, [1000], v)[1])["steps"]
     texts = [s["text"] for s in st]
-    check("split: five steps", len(st) == 5, str(texts))
-    check("split step 2: a bait that attacks a piece says so; a check says so",
-          texts[1:2] == ["The trap: 17% of players at your level attack their knight on e4 with 5.f3. Then 5…Qh4+ is check."],
-          str(texts[1:2]))
-    check("split step 3: the usual line stops at the double attack, with its arrows",
-          texts[2:3] == ["Most of them (87%) block the check with 6.g3. Then 6…Nxg3 attacks two things at once: your queen "
-                         "on e2 and your rook on h1."] and st[2]["arrows"] == [["g3", "e2"], ["g3", "h1"]], str(st[2:3]))
-    check("split step 4: the rest of the usual line, until the material settles",
-          texts[3:4] == ["7.Ng6+ Nxe2+ 8.Nxh4 Nxc1 wins your bishop and a pawn."] and
-          st[3]["setup"] == ucis(p, "f3 Qh4+ g3 Nxg3"), str(st[3:4]))
-    check("split step 5: the best try still loses",
-          texts[4:5] == ["The best you can do after 5…Qh4+ is 6.g3. But 6…Nxg3 7.hxg3 Qxh1 still wins your rook and a pawn "
-                         "for a knight."], str(texts[4:5]))
+    check("split: three boxes, not five", len(st) == 3, str(texts))
+    check("split ✓: the reason is the piece the card's move attacks",
+          texts[:1] == ["4…d5 sets a trap. This card's move, 5.d3, is safe: it attacks their knight on e4."], str(texts[:1]))
+    check("split ✗: bait that attacks a piece, the check, the usual line to its double attack, the rest — one box",
+          texts[1:2] == ["The trap: 17% of players at your level attack their knight on e4 with 5.f3. Then 5…Qh4+ is check. "
+                         "Most of them (87%) block the check with 6.g3. Then 6…Nxg3 attacks two things at once: your queen "
+                         "on e2 and your rook on h1. 7.Ng6+ Nxe2+ 8.Nxh4 Nxc1 wins your bishop and a pawn."], str(texts[1:2]))
+    check("split ✗: one line from the card's position; the double attack's arrows hold after 6…Nxg3",
+          st[1:2] and st[1]["play"] == ucis(p, "f3 Qh4+ g3 Nxg3 Ng6+ Nxe2+ Nxh4 Nxc1")
+          and st[1]["at"] == {"3": [["g3", "e2"], ["g3", "h1"]]}, str(st[1:2]))
+    check("split ✗ best defence: a different line, so its own box",
+          texts[2:3] == ["The best you can do after 5…Qh4+ is 6.g3. But 6…Nxg3 7.hxg3 Qxh1 still wins your rook and a pawn "
+                         "for a knight."] and st[2]["setup"] == ucis(p, "f3 Qh4+"), str(texts[2:3]))
 
 
 def test_opportunity() -> None:
@@ -183,8 +186,8 @@ def test_opportunity() -> None:
     eng = Engine({"e4 e5 Nf3 Nc6 Bc4 Bc5": (30, ""), f"{p} Qxg5": (-700, "d4 Qxg2")}, {p: ("x", 690)})
     co = steps.callout(card("Black", p, "Qxg5"), eng, Explorer({}), [1000], {})
     st = json.loads(co[1])["steps"]
-    check("opportunity: an unguarded piece taken is ONE step: why, what it wins, clearly winning; the arrow; plays the answer",
-          co[0] == "opportunity" and [s["text"] for s in st] ==
+    check("opportunity: an unguarded piece taken is ONE ✓ box: why, what it wins, clearly winning; the arrow; plays the answer",
+          co[0] == "opportunity" and [s.get("mark") for s in st] == ["check"] and [s["text"] for s in st] ==
           ["4.Ng5 leaves their knight on g5 unguarded. This card's move, 4…Qxg5, takes it: it wins a knight, "
            "and you are clearly winning."]
           and st[0]["arrows"] == [["d8", "g5"]] and st[0]["play"] == ["d8g5"], str(st))
@@ -199,26 +202,35 @@ def test_opportunity() -> None:
     eng = Engine({"e4 e5 Nf3": (-20, ""), f"{d} Nxe5": (-180, "Qe7 Nf3 d5 d3 dxe4 dxe4 Qxe4+"),
                   f"{d} Nxe5 fxe5": (500, "Qh5+ Ke7 Qxe5+ Kf7")}, {d: ("x", 160)})
     st = json.loads(steps.callout(card("White", d, "Nxe5"), eng, Explorer({}), [1000], {})[1])["steps"]
-    check("opportunity: a pawn won back later is no gain; every recapture losing gives 'why it works'",
-          [s["text"] for s in st] == ["2…f6 hands you the advantage. This card's move, 3.Nxe5, takes it.",
-                                      "Why it works: taking back with 3…fxe5 loses. 4.Qh5+ Ke7 5.Qxe5+, and you are clearly "
-                                      "winning."] and st[1]["setup"] == ucis(d, "Nxe5"), str(st))
+    check("opportunity: a pawn won back later is no gain; every recapture losing goes on in the same ✓ box",
+          [s["text"] for s in st] == ["2…f6 hands you the advantage. This card's move, 3.Nxe5, takes it. Taking back with "
+                                      "3…fxe5 loses: 4.Qh5+ Ke7 5.Qxe5+, and you are clearly winning."]
+          and st[0]["play"] == ucis(d, "Nxe5 fxe5 Qh5+ Ke7 Qxe5+") and st[0]["mark"] == "check", str(st))
     eng.__init__({"e4 e5 Nf3": (-20, ""), f"{d} Nxe5": (-180, "Qe7 Nf3 d5 d3 dxe4 dxe4 Qxe4+"),
                   f"{d} Nxe5 fxe5": (100, "Qh5+ Ke7")}, {d: ("x", 160)})
     st = json.loads(steps.callout(card("White", d, "Nxe5"), eng, Explorer({}), [1000], {})[1])["steps"]
-    check("opportunity: a recapture that holds → no 'why it works'", len(st) == 1, str([s["text"] for s in st]))
+    check("opportunity: a recapture that holds → no 'taking back' line", len(st) == 1 and "aking back" not in st[0]["text"]
+          and len(st[0]["play"]) == 1, str([s["text"] for s in st]))
 
     deep = "e4 e5 Nf3 Nc6 Bc4 Nf6 d3 h6 c3 d6 O-O Bg4 Nbd2 d5"
     eng = Engine({"e4 e5 Nf3 Nc6 Bc4 Nf6 d3 h6 c3 d6 O-O Bg4 Nbd2": (-30, ""), f"{deep} exd5": (-200, "Nxd5 Qb3"),
                   f"{deep} exd5 Qxd5": (900, "Bxd5"), f"{deep} exd5 Nxd5": (100, "Qb3")}, {deep: ("x", 150)})
     st = json.loads(steps.callout(card("White", deep, "exd5"), eng, Explorer({}), [1000], {})[1])["steps"]
-    check("opportunity: one recapture loses but another holds → no 'why it works'", len(st) == 1, str([x["text"] for x in st]))
+    check("opportunity: one recapture loses but another holds → no 'taking back' line", len(st) == 1
+          and "aking back" not in st[0]["text"] and len(st[0]["play"]) == 1, str([x["text"] for x in st]))
     stafford = "e4 e5 Nf3 Nf6 Nxe5 Nc6"
     eng = Engine({"e4 e5 Nf3 Nf6 Nxe5": (-30, ""), f"{stafford} Nxc6": (-150, "dxc6 d3 Bc5")}, {stafford: ("x", 150)})
     st = json.loads(steps.callout(card("White", stafford, "Nxc6"), eng, Explorer({}), [1000], {})[1])["steps"]
     check("opportunity: already a pawn up and nothing more won → 'you stay a pawn up'",
           st[0]["text"] == "3…Nc6 hands you the advantage: you stay a pawn up. This card's move, 4.Nxc6, takes it.",
           st[0]["text"])
+    fork = "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5"
+    eng = Engine({"e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5": (30, ""), f"{fork} Nxf7": (-250, "")}, {fork: ("x", 400)})
+    st = json.loads(steps.callout(card("White", fork, "Nxf7"), eng, Explorer({}), [1000], {})[1])["steps"]
+    check("opportunity: a double attack is the 'why' inside the same ✓ box, with its arrows",
+          [s["text"] for s in st] == ["5…Nxd5 hands you the advantage. This card's move, 6.Nxf7, takes it: it wins a pawn. "
+                                      "Why: 6.Nxf7 attacks two things at once: their queen on d8 and their rook on h8."]
+          and st[0]["arrows"] == [["f7", "d8"], ["f7", "h8"]], str(st))
     calm = Engine({"e4 e5 Nf3 Nf6 Nxe5": (-30, "")}, {stafford: ("x", 40)})
     check("no mistake → no callout", steps.callout(card("White", stafford, "Nxc6"), calm, Explorer({}), [1000], {}) is None)
 
@@ -229,8 +241,8 @@ def test_mistake() -> None:
     v = {N.card_key(card("White", ND4, "Nxd4")): [pun(ND4, "Nxe5", "Qg5 O-O Qxe5", "4…Qg5 5.O-O Qxe5 wins your knight for a pawn.")]}
     co = steps.callout(card("White", ND4, "Nxd4"), calm, ex, [1000], v)
     st = json.loads(co[1])["steps"] if co else []
-    check("mistake: no trap but common bait → tag 'mistake', one step: the share, the move, its punishment",
-          co is not None and co[0] == "mistake" and [s["text"] for s in st] ==
+    check("mistake: no trap but common bait → tag 'mistake', one ✗ box: the share, the move, its punishment",
+          co is not None and co[0] == "mistake" and [s.get("mark") for s in st] == ["x"] and [s["text"] for s in st] ==
           ["Common mistake: 33% of players at your level play 4.Nxe5 here. Then 4…Qg5 5.O-O Qxe5 wins your knight for a pawn."],
           str(co))
     check("mistake: the step plays the move and its whole punishment, from the card's position",

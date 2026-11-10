@@ -16,15 +16,15 @@
   box-sizing: border-box;
   max-width: 520px;
   margin: 0 auto;
-  padding: 12px 0 20px;
+  padding: 6px 0 4px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
   -webkit-user-select: none;
   user-select: none;
 }
 .dc-data { display: none; }
-/* The board runs edge to edge; everything else keeps a 16 px side margin and is centred. */
+/* Everything keeps a 16 px side margin and is centred; the board is as wide as the rest (smaller on a short window). */
 .dc > :not(.dc-board) { margin-left: 16px; margin-right: 16px; }
 .dc-deck { font-size: 13px; color: #a3abb4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 /* The breadcrumb: "White · Sicilian Defense" (the side from the Side field, the name from Opening). */
@@ -33,8 +33,13 @@
 .dc-muted { font-size: 14px; color: #a3abb4; }
 
 /* prompt row */
-.dc-head { display: flex; align-items: center; justify-content: center; gap: 6px 14px; min-height: 28px; flex-wrap: wrap; }
-.dc-prompt { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
+.dc-head { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 28px; }
+.dc-prompt { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 8px; row-gap: 0;
+  max-width: 100%; font-size: 17px; font-weight: 600; }
+/* opening cards: the opening's name on the prompt line; a long one wraps under it, without the dot */
+.dc-prompt-name { font-size: 14px; font-weight: 500; color: #a3abb4; text-align: center; }
+.dc-prompt-name::before { content: "· "; }
+.dc-prompt-name.dc-wrapped::before { content: none; }
 .dc-dot { width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 1px solid #8b949e; background: #f8f7f4; }
 .dc-side-b .dc-dot { background: #15171a; }
 .dc-strip { display: flex; align-items: center; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -44,7 +49,8 @@
 /* board */
 .dc-board {
   position: relative;
-  width: 100%;
+  width: var(--dc-board, calc(100% - 32px));   /* lined up with the text; set by the card script */
+  align-self: center;
   aspect-ratio: 1 / 1;
   border-radius: 0;
   overflow: hidden;
@@ -103,6 +109,10 @@
 .dc-banner-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .dc-banner-title { font-size: 15px; font-weight: 600; }
 .dc-banner-sub { font-size: 13px; color: #a3abb4; }
+/* backs: the result on one line, the Danger / Opportunity / Blunder chip at its end, 44 px like ◀ Pause ▶ */
+.dc[data-face="back"] .dc-banner { min-height: 44px; align-items: center; padding: 8px 12px; }
+.dc[data-face="back"] .dc-banner-sub:empty { display: none; }
+.dc-banner .dc-tags { margin-left: auto; flex: none; }
 
 /* buttons */
 .dc-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -128,13 +138,17 @@
 .dc-chip.dc-chip-danger { background: #4a2a1c !important; color: #f7b98f !important; }
 .dc-chip.dc-chip-opportunity { background: #1e3d2a !important; color: #9fe0b4 !important; }
 .dc-chip.dc-chip-blunder { background: #4a2a1c !important; color: #f7b98f !important; }
-.dc a.dc-link { display: block; text-align: center; font-size: 13px; color: #8fc1ff !important; margin-top: 8px; }
+.dc .dc-deck a.dc-deck-link { color: #8fc1ff !important; text-decoration: none !important; }
 .dc-steps { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: -2px; }
 .dc-steps:empty { display: none; }
 .dc-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .dc-arrow-line { stroke: #f0883e; stroke-width: 0.17; stroke-linecap: round; opacity: 0.9; }
 .dc-arrow-head { fill: #f0883e; opacity: 0.9; }
 .dc-strip.dc-strip-tap { flex-wrap: wrap; justify-content: center; gap: 2px; }
+/* the front's strip: the back's move chips as plain text, its "?" chip as wide as the answer, so both wrap alike */
+.dc .dc-strip span.dc-mv { padding: 3px 4px; border-radius: 6px; color: #a3abb4; }
+.dc .dc-strip span.dc-mv.dc-mv-answer { background: #2b3138; color: #e8e6e3; font-weight: 600; padding: 3px 8px; }
+.dc .dc-strip .dc-mv-answer, .dc .dc-next { box-sizing: border-box; text-align: center; }
 
 /* Anki's own stylesheet (desktop night mode, its button styles) outranks plain class rules, so the
    colours and button shapes the card depends on are pinned here. */
@@ -246,17 +260,8 @@
 .dc-ply.dc-ply-now.dc-ply-wrong { background: #8a4f22; color: #fff; }
 .dc.dc-term .dc-buttons button, .dc.dc-term .dc-buttons button:hover, .dc.dc-term .dc-buttons button:active { height: 38px !important; }
 
-/* "Grade card": a plain element, not a button (AnkiMobile shows the answer on a tap there; see the
-   card script's canFlip). Hidden until the front has something to grade. */
-.dc-flip { display: none; align-items: center; justify-content: center; height: 52px; border-radius: 10px;
-  background: #1d3a57; color: #d6e9fb; font-size: 16px; font-weight: 600; cursor: pointer; }
-.dc.dc-can-flip .dc-flip { display: flex; }
-/* term front: Grade card holds the button row's third slot from the start, so nothing moves. Until every
-   move is played it is a disabled button (a tap there neither flips nor counts), then the lit bar. */
-.dc.dc-term .dc-buttons .dc-flip { height: 38px; font-size: 14px; }
-.dc.dc-term .dc-buttons button.dc-flip-wait { background: transparent !important; color: #5d656e !important;
-  border: 1px dashed #3a4047 !important; cursor: default; }
-.dc.dc-term.dc-can-flip .dc-buttons button.dc-flip-wait { display: none !important; }
+/* term front: Undo · Start over */
+.dc.dc-term[data-face="front"] .dc-buttons { grid-template-columns: repeat(2, 1fr); }
 
 /* pausing and stepping a line: the ◀ Pause ▶ row stands in for the Hint row (front) or the banner
    (back) while a line plays, at that element's height */

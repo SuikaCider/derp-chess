@@ -39,9 +39,10 @@ To review on a phone, sync Anki afterwards; the script and pieces travel with th
 
 **On AnkiMobile:** each square is a button, so a tap on the board should reach the card rather than
 flip it. If tapping still shows the answer, turn off the tap gestures in AnkiMobile's review settings.
-The "Grade card" bar under a played front is a plain element on purpose: AnkiMobile has no way for a
-card to show its answer, so the bar relies on AnkiMobile's own tap (question-side tap zones set to Show
-Answer, the default); desktop Anki and AnkiDroid get their show-answer call.
+There is no show-answer button: a tap on the front's message box, the name or empty space shows the
+answer. On AnkiMobile that is its own tap (question-side tap zones set to Show Answer, the default), since
+AnkiMobile has no way for a card to show its answer; desktop Anki and AnkiDroid get their show-answer call.
+Space works as always.
 
 ## A note's fields
 
@@ -50,9 +51,9 @@ Answer, the default); desktop Anki and AnkiDroid get their show-answer call.
 `Reached` · `Punishments` (JSON list: `move` UCI, `san`, `kind` = `blunder` / `worse` / `close`, `reply` UCI
 moves played out, `text`; a `close` move is still a miss but the card does not turn orange) · `Twin`
 (the back's "Don't confuse with" text, e.g. `after 4.d3 → 4…Nf6`; empty when the card has no
-near-twin) · `Callout` (JSON `{kind, steps: [{text, setup, play, arrows}]}`: the back's numbered steps
-under the Danger / Opportunity chip, each a button — `setup` UCI moves placed at once, `play` animated,
-then `arrows` `[[from, to], …]`; empty otherwise). The
+near-twin) · `Callout` (JSON `{kind, steps: [{mark, text, setup, play, arrows, at}]}`: the back's ✓ / ✗
+boxes (`mark` `check` / `x`), each a button — `setup` UCI moves placed at once, `play` animated, `at`
+`{move index: arrows}` held mid-line, then `arrows` `[[from, to], …]`; empty otherwise). The
 back shows only the `danger` / `opportunity` tags, as chips; the `side::` / `move::` / `opening::` tags
 stay in Anki's browser. The back's move strip is buttons: a tap replays the line from that move.
 

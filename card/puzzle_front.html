@@ -22,7 +22,6 @@
     <button type="button" data-act="ctl-pause">Pause</button>
     <button type="button" data-act="ctl-next" aria-label="Forward one move">▶</button>
   </div>
-  <div class="dc-flip" aria-label="Show the answer">Grade card</div>
   <div class="dc-data" hidden>
     <div data-f="Key">{{Key}}</div>
     <div data-f="Bottom">{{Bottom}}</div>
@@ -41,11 +40,11 @@
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 15) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 16) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v15.js';
+  s.src = '_derp_chess_v16.js';
   s.onload = go;
-  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v15.js (re-run sync.py).'; };
+  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v16.js (re-run sync.py).'; };
   document.head.appendChild(s);
 })();
 </script>

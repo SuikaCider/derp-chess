@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 10.
+ * Derp Chess card script, note type version 16.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,8 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 15;
+  var VERSION = 16;
+  var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var STEP_MS = 450;       // pause between moves when a line plays out (◀ Pause ▶ can stop it)
@@ -408,7 +409,6 @@
       st.hint = false;
       if (placement(st.pos) === placement(card.target)) {
         st.result = 'right';
-        canFlip(el);
         paint(true);
         setFeel('right');
         remember(card.key, missed ? 'missed' : 'right');
@@ -417,7 +417,6 @@
         return;
       }
       missed = true;
-      canFlip(el);
       remember(card.key, 'missed');
       st.busy = true;
       var pun = findPunishment(card.start, card.punishments, st.pos);
@@ -496,7 +495,6 @@
       st.last = null;
       st.busy = true;
       st.result = 'shown';
-      canFlip(el);
       paint(true);
       setBanner(el, '', game ? 'Your game, the last few moves…' : 'Playing the line from move 1…', '');
       var moves = game ? card.line.slice(sf) : card.line.concat([card.answer]);
@@ -566,8 +564,8 @@
   // holds the answer, and the banner says how the front went.
   var BACK_BANNER = {
     right: ['check', 'right', 'Correct, first try', ''],
-    missed: ['x', 'wrong', 'Missed first', 'Grade this one Again.'],
-    shown: ['', 'wrong', 'Line watched', 'Grade this one Again.']
+    missed: ['x', 'wrong', 'Missed first: grade Again', ''],
+    shown: ['', 'wrong', 'Line watched: grade Again', '']
   };
 
   // The tags the back shows as chips (PRD §7): only the ones the app gives a meaning; side::, move::,
@@ -708,7 +706,7 @@
 
   function mountBack(el, card, board) {
     var outcome = recall(card.key);
-    var b = BACK_BANNER[outcome] || ['', '', 'No move tried', 'The card’s move: ' + card.answerSan];
+    var b = BACK_BANNER[outcome] || ['', '', 'No move tried', ''];
     setFeel(b[1]);
     setBanner(el, b[0], b[2], b[3]);
     var answerMarks = { lastFrom: card.answer.slice(0, 2), lastTo: card.answer.slice(2, 4) };
@@ -850,7 +848,6 @@
       drawPieces(board, playMoves(played), animate);
       paintBubbles(bubbles, played.length, []);
       remember(key, played.join(' '));
-      el.classList.toggle('dc-can-flip', played.length >= moves.length);   // lights Grade card in its slot
     }
 
     function tap(sq) {
@@ -923,29 +920,32 @@
 
   // ---------------------------------------------------------------- entry point
 
-  // The "Grade card" bar at the foot of a front: shown once there is something to grade (an opening
-  // card's move judged or its line watched; a term card's moves all played). It is a plain <div> on
-  // purpose: on AnkiMobile a tap on a plain element is a review tap, which shows the answer (taps on
-  // <button>s go to the card instead); desktop Anki and AnkiDroid get their own show-answer call.
-  // AnkiMobile has no such call; the unofficial one fakes a second tap, which on the answer side
-  // could grade the card, so it is not used.
-  function canFlip(el) { el.classList.add('dc-can-flip'); }
+  // Showing the answer: no button for it. On AnkiMobile a tap on a plain element (the message box, the
+  // name, empty space) is a review tap, which shows the answer; taps on <button>s and the board go to the
+  // card. AnkiMobile gives card scripts no show-answer call (the unofficial one fakes a second tap, which
+  // on the answer side could grade the card), so the card leaves that tap to AnkiMobile. Desktop Anki and
+  // AnkiDroid get the same click through their own show-answer call; Space works as always.
+  function flipOnTap(el) {
+    el.addEventListener('click', function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest('button, a, .dc-board')) return;
+      flip();
+    });
+  }
 
   function flip() {
     if (typeof root.pycmd === 'function') root.pycmd('ans');
     else if (root.AnkiDroidJS && typeof root.showAnswer === 'function') root.showAnswer();
   }
 
-  function mount(el) {
+  function mountCard(el) {
     if (!el) return;
     clearTimers();
     token++;
     setFeel('');            // the page body outlives the card on desktop Anki
-    var bar = el.querySelector('.dc-flip');
-    if (bar) bar.addEventListener('click', flip);
+    if (el.getAttribute('data-face') !== 'back') flipOnTap(el);
     if (el.getAttribute('data-kind') === 'term') { mountTerm(el); return; }
     var deck = el.querySelector('.dc-deck');
-    if (deck) deck.textContent = deck.textContent.replace(/::/g, ' › ');
+    if (deck && !deck.children.length) deck.textContent = deck.textContent.replace(/::/g, ' › ');
     var card = readCard(el);
     var prompt = el.querySelector('.dc-prompt-text');
     if (prompt) prompt.textContent = field(el, 'Prompt') || (card.side === 'w' ? 'White to move' : 'Black to move');
@@ -953,6 +953,100 @@
     var board = buildBoard(el.querySelector('.dc-board'), (field(el, 'Bottom') || card.side) === 'b');   // a puzzle keeps the user's side at the bottom
     if (card.face === 'back') mountBack(el, card, board);
     else mountFront(el, card, board);
+  }
+
+  // ---------------------------------------------------------------- fitting the phone screen
+
+  // Every message the front's banner can show for this card (keep in step with mountFront's setBanner
+  // calls): the banner keeps the height of the tallest, so nothing under it moves after a miss.
+  function frontMessages(el, card) {
+    var c = [['', 'Tap a piece, then the square it moves to.', 'One move. The card checks the final position.'],
+             ['', 'Hint: the ringed piece moves.', 'Where it goes is still up to you.'],
+             ['check', card.answerSan + ' — correct', 'You missed first, so this one is an Again.'],
+             ['check', card.answerSan + ' — correct', 'Show the answer, then grade yourself.'],
+             ['x', field(el, 'Miss') || 'Not this card’s move', 'Try again.']];
+    var intro = field(el, 'Intro');
+    if (intro) c.push(['', intro, 'Tap a piece, then the square it moves to.']);
+    if (field(el, 'ShowFrom')) c.push(['', 'Back at the puzzle', 'You watched the game, so this one is an Again. Now find the move.']);
+    else c.push(['', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.']);
+    card.punishments.forEach(function (p) {
+      var text = p.text || '';
+      if (p.kind === 'close') { c.push(['', p.san + ' is not this card’s move', (text ? text + ' ' : '') + 'Try again.']); return; }
+      var title = p.san + ' is incorrect';
+      c.push(['x', title, 'Watch the reply…'], ['x', title, text], ['x', title, (text ? text + ' ' : '') + 'Try again.']);
+      var arr = p.arrows || {};
+      Object.keys(arr).forEach(function (k) { c.push(['x', title, arr[k].text || '']); });
+    });
+    return c;
+  }
+
+  function reserveBanner(el) {
+    var ban = el.querySelector('.dc-banner'), ic = el.querySelector('.dc-icon');
+    var t = el.querySelector('.dc-banner-title'), s = el.querySelector('.dc-banner-sub');
+    if (!ban || !ic || !t || !s || el.getAttribute('data-face') === 'back') return;
+    var keep = [ic.className, ic.innerHTML, t.textContent, s.textContent], most = 0;
+    ban.style.minHeight = '';
+    frontMessages(el, readCard(el)).forEach(function (m) {
+      setBanner(el, m[0], m[1], m[2]);
+      most = Math.max(most, ban.getBoundingClientRect().height);
+    });
+    ic.className = keep[0]; ic.innerHTML = keep[1]; t.textContent = keep[2]; s.textContent = keep[3];
+    ban.style.minHeight = Math.ceil(most) + 'px';
+  }
+
+  // The front's strip drawn like the back's: the back's move chips (plain text here) and the "?" chip as
+  // wide as the answer, so the strip wraps the same on both faces and the board stays put on the flip.
+  function frontStrip(el) {
+    if (el.getAttribute('data-face') === 'back' || el.getAttribute('data-kind') === 'term') return;
+    var strip = el.querySelector('.dc-strip'), next = el.querySelector('.dc-next'), txt = el.querySelector('.dc-strip-text');
+    if (!strip || !next) return;
+    var chip = next.textContent.trim(), labels = parseMoves(txt ? txt.textContent : '');
+    if (labels.length === parseMoves(field(el, 'Line')).length) {     // tappableStrip makes the back's chips only then
+      strip.innerHTML = '';
+      strip.classList.add('dc-strip-tap');
+      labels.forEach(function (l) {
+        var b = document.createElement('span');
+        b.className = 'dc-mv';
+        b.textContent = l;
+        strip.appendChild(b);
+      });
+      next = document.createElement('span');
+      next.className = 'dc-mv dc-mv-answer';
+      strip.appendChild(next);
+    }
+    next.textContent = field(el, 'AnswerSAN');
+    var wide = next.getBoundingClientRect().width;
+    next.textContent = chip || '?';
+    next.style.minWidth = Math.ceil(wide) + 'px';
+  }
+
+  // A long opening name wraps under the prompt: then it drops its leading dot.
+  function nameDot(el) {
+    var n = el.querySelector('.dc-prompt-name'), t = el.querySelector('.dc-prompt-text');
+    if (!n || !t) return;
+    n.classList.remove('dc-wrapped');
+    n.classList.toggle('dc-wrapped', n.getBoundingClientRect().top > t.getBoundingClientRect().top + 4);
+  }
+
+  // One board size for the window, the same on every card and both faces: as wide as the text; a window
+  // shorter than the card's budget (BOARD_REST + board) makes it smaller, never under 240 px.
+  function sizeBoard(el) {
+    var w = el.getBoundingClientRect().width - 32, h = (root.innerHeight || 0) - BOARD_REST;
+    el.style.setProperty('--dc-board', Math.floor(Math.max(240, h > 0 ? Math.min(w, h) : w)) + 'px');
+  }
+
+  var onResize = null;
+  function mount(el) {
+    if (!el) return;
+    mountCard(el);
+    frontStrip(el);
+    nameDot(el);
+    sizeBoard(el);
+    reserveBanner(el);
+    if (!root.addEventListener) return;
+    if (onResize) root.removeEventListener('resize', onResize);
+    onResize = function () { nameDot(el); sizeBoard(el); };
+    root.addEventListener('resize', onResize);
   }
 
   var api = {

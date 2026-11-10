@@ -58,6 +58,16 @@ MUTANTS = [  # (label, file, old text, new text) in derp_chess/steps.py
     ("front: worse stays worse", "steps.py", "v.update(kind=\"blunder\", reply=_uci(line)", "v.update(kind=v[\"kind\"], reply=_uci(line)"),
     ("mistake's punishment cut short", "steps.py", "\"play\": [bt[\"move\"]] + bt[\"reply\"],", "\"play\": [bt[\"move\"]] + bt[\"reply\"][:1],"),
     ("danger and opportunity swapped", "steps.py", "    if bt:\n        kind, steps = \"danger\"", "    if not bt:\n        kind, steps = \"danger\""),
+    ("✓ reason: no 'takes'", "steps.py", "    if victim is not None and victim.piece_type in punish.VALUE:\n        return f\": it takes",
+     "    if False:\n        return f\": it takes"),
+    ("✓ reason: no 'attacks'", "steps.py", "return f\": it attacks {_thing(after, ts[0], 'their')}\" if ts else \"\"", "return \"\""),
+    ("double attack held one move early", "steps.py", "            at[len(line) + split] = arr", "            at[len(line) + split - 1] = arr"),
+    ("trap box marked ✓", "steps.py", "trap = {\"mark\": \"x\",", "trap = {\"mark\": \"check\","),
+    ("usual line in its own box", "steps.py", "        line += um\n", "        boxes.append({\"mark\": \"x\", \"text\": \"\", \"setup\": [], \"play\": _uci(um), \"arrows\": []})\n"),
+    ("recapture always a second box", "steps.py", "        if len(box[\"play\"]) == 1:              # the box plays only the answer",
+     "        if False:              # the box plays only the answer"),
+    ("double-attack 'why' dropped", "steps.py", "            box[\"text\"] += f\" Why: {answer}{words}.\"", "            pass"),
+    ("double-attack arrows dropped", "steps.py", "                box[\"arrows\"] = arrows", "                pass"),
 ]
 
 

@@ -1,5 +1,5 @@
 <div id="dc" class="dc" data-face="back">
-  <div class="dc-deck" data-side="{{Bottom}}">{{Header}}</div>
+  <div class="dc-deck" data-side="{{Bottom}}">{{#Link}}<a class="dc-deck-link" href="{{Link}}">{{Header}} ↗</a>{{/Link}}{{^Link}}{{Header}}{{/Link}}</div>
   <div class="dc-head">
     <div class="dc-prompt"><span class="dc-dot"></span><span class="dc-prompt-text"></span></div>
     <div class="dc-strip"><span class="dc-strip-text">{{Strip}}</span><span class="dc-next">{{AnswerSAN}}</span></div>
@@ -11,6 +11,7 @@
       <div class="dc-banner-title"></div>
       <div class="dc-banner-sub"></div>
     </div>
+    <div class="dc-tags"></div>
   </div>
   <div class="dc-buttons dc-ctl">
     <button type="button" data-act="ctl-prev" aria-label="Back one move">◀</button>
@@ -18,9 +19,7 @@
     <button type="button" data-act="ctl-next" aria-label="Forward one move">▶</button>
   </div>
   <div class="dc-answer">
-    <div class="dc-tags"></div>
     <div class="dc-steps"></div>
-    {{#Link}}<a class="dc-link" href="{{Link}}">Open this game on lichess at this move</a>{{/Link}}
   </div>
   <div class="dc-data" hidden>
     <div data-f="Key">{{Key}}</div>
@@ -42,9 +41,9 @@
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 15) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 16) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v15.js';
+  s.src = '_derp_chess_v16.js';
   s.onload = go;
   document.head.appendChild(s);
 })();
