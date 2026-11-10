@@ -5,7 +5,8 @@ card, to look at or screenshot without Anki — card_harness.py does the same fo
     .venv/bin/python tests/render_real.py OUT_DIR [FILTER]
 
 FILTER picks the cards: `danger`, `opportunity`, `callout` (both), `twin`, or moves the card's path
-starts with (`"e4 e5 Nf3 Nc6 Bc4 Nd4"`); none = every card with a callout. Writes OUT_DIR/cardN/pages/
+starts with (`"e4 e5 Nf3 Nc6 Bc4 Nd4"`); none = every card with a callout. `puzzle` renders every Mode 2
+puzzle card instead (derp_chess/puzzles.py, as sync builds them; puzzle_*.html), one folder each. Writes OUT_DIR/cardN/pages/
 <w|b>-back.html (and -front), and prints per card its folder, side, a hash step that plays its first
 step with arrows (`btn:stepK`) and the moves that step plays (to size --virtual-time-budget: about
 1500 + 700 per move). Reads the caches; a position not cached is fetched or searched like sync does.
@@ -27,12 +28,48 @@ sys.path.insert(0, str(ROOT / "tests"))
 import card_harness  # noqa: E402
 from derp_chess import games as G  # noqa: E402
 from derp_chess import notes as N  # noqa: E402
-from derp_chess import punish, steps, twins  # noqa: E402
+from derp_chess import punish, puzzles, steps, twins  # noqa: E402
 from derp_chess import settings as settings_mod  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
 from derp_chess.explorer import Explorer  # noqa: E402
 from derp_chess.tree import build  # noqa: E402
 from sync import Cut  # noqa: E402
+
+
+def render(d: Path, deck: str, fields: dict, tags: list[str], puzzle: bool = False) -> None:
+    """One note as harness pages in d/pages (the card folder copied to d/card; a puzzle's templates in place)."""
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(ROOT / "card", d / "card", ignore=shutil.ignore_patterns("__pycache__"))
+    if puzzle:
+        for face in ("front", "back"):
+            shutil.copy(d / "card" / f"puzzle_{face}.html", d / "card" / f"{face}.html")
+    (d / "card" / "prototype_notes.json").write_text(json.dumps(
+        {"deck": deck, "notes": [{"fields": fields, "tags": tags}]}, ensure_ascii=False), encoding="utf-8")
+    card_harness.CARD = d / "card"
+    sys.argv = ["card_harness", str(d / "pages")]
+    with contextlib.redirect_stdout(io.StringIO()):
+        card_harness.main()
+
+
+def render_puzzles(out: Path, s: dict) -> int:
+    sf, li = s["stockfish"], s["lichess"]
+    user, since = li.get("username", "").strip(), li.get("games_since", "").strip()
+    games, _ = G.fetch(user, since, li.get("games_speeds", ["rapid"]), li["token"].strip(), s["_dir"] / "games")
+    scan = Engine(sf["path"], sf["version"], int(s.get("puzzles", {}).get("depth", 14)), sf["threads"],
+                  s["_dir"] / "cache" / "stockfish")
+    deep = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], s["_dir"] / "cache" / "stockfish")
+    try:
+        notes, _ = puzzles.build(games, user, since, scan, deep, s["anki"]["parent_deck"].strip())
+    finally:
+        scan.close()
+        deep.close()
+    for i, n in enumerate(notes):
+        d = out / f"puzzle{i}"
+        render(d, n["deck"], n["fields"], n["tags"], puzzle=True)
+        f = n["fields"]
+        print(f"  {d}  {f['Side']}  {n['tags'][0]:<11} {f['Header']} → {f['AnswerSAN']}")
+    print(f"\n➡️ {len(notes)} puzzle card(s) rendered under {out} (pages named by the side to move: <w|b>-front.html)")
+    return 0
 
 
 def main() -> int:
@@ -41,6 +78,8 @@ def main() -> int:
         return 1
     out, flt = Path(sys.argv[1]), (sys.argv[2] if len(sys.argv) == 3 else "callout")
     s = settings_mod.load()
+    if flt == "puzzle":
+        return render_puzzles(out, s)
     base, sf, c, li = s["_dir"], s["stockfish"], s["cards"], s["lichess"]
     cut = Cut(c["top_replies_first_move"], c["top_replies_after"], c["min_reach_percent"],
               float(c.get("own_games_min_share_percent", 3.0)))
@@ -70,15 +109,7 @@ def main() -> int:
             note["fields"]["Punishments"] = json.dumps(steps.front_lines(cd, puns[k], en, ex, s["band"]["ratings"]),
                                                        ensure_ascii=False)
             d = out / f"card{n}"
-            shutil.rmtree(d, ignore_errors=True)
-            shutil.copytree(ROOT / "card", d / "card")
-            (d / "card" / "prototype_notes.json").write_text(json.dumps(
-                {"deck": "08 Chess::1 Openings", "notes": [{"fields": note["fields"], "tags": note["tags"]}]},
-                ensure_ascii=False), encoding="utf-8")
-            card_harness.CARD = d / "card"
-            sys.argv = ["card_harness", str(d / "pages")]
-            with contextlib.redirect_stdout(io.StringIO()):
-                card_harness.main()
+            render(d, "08 Chess::1 Openings", note["fields"], note["tags"])
             st = json.loads(co[1])["steps"] if co else []
             pick = next((j for j, x in enumerate(st) if x["arrows"]), max(len(st) - 1, 0))
             moves = len(st[pick]["setup"]) + len(st[pick]["play"]) if st else 0
