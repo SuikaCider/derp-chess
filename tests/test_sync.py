@@ -741,10 +741,53 @@ def test_new_field_dry_run() -> None:
           (counts["current"], counts["updated"]) == (2, 1) and a.writes == [], str(counts))
 
 
+def test_batched_card_reads() -> None:
+    class CountingAnki(FakeAnki):
+        def __init__(self):
+            super().__init__(reverse_due=True)
+            self.card_reads = []
+
+        def a_cardsInfo(self, cards):
+            self.card_reads.append(list(cards))
+            return super().a_cardsInfo(cards)
+
+    a = CountingAnki()
+    notes = wave_notes()
+    r = sync.Report(out=lambda *_: None)
+    sync.sync_notes(a, notes, False, r)
+    a.card_reads.clear()
+    for c in a.cards.values():
+        c["deckName"] = "Wrong deck"
+    sync.sync_notes(a, notes, False, r)
+    check("note sync batches initial and fresh post-write card reads",
+          len(a.card_reads) == 2 and all(len(ids) == 3 for ids in a.card_reads) and not r.failures,
+          str((a.card_reads, r.failures)))
+    check("batched note sync verifies moved cards in their destination deck",
+          all(c["deckName"] == notes[0]["deck"] for c in a.cards.values()))
+    a.card_reads.clear()
+    sync.sync_order(a, notes, False, r)
+    check("ordering batches initial and fresh post-write card reads",
+          len(a.card_reads) == 2 and all(len(ids) == 3 for ids in a.card_reads) and not r.failures,
+          str((a.card_reads, r.failures)))
+    a.card_reads.clear()
+    keys = {n["fields"]["Key"] for n in notes}
+    sync.sync_suspension(a, notes, set(), keys, False, r, model=sync.MODEL)
+    check("suspension reads all cards once and verifies all changed cards",
+          len(a.card_reads) == 1 and len(a.card_reads[0]) == 3
+          and all(c["queue"] == -1 for c in a.cards.values()) and not r.failures)
+    a.card_reads.clear()
+    a.writes.clear()
+    sync.sync_notes(a, notes, True, r)
+    sync.sync_order(a, notes, True, r)
+    sync.sync_suspension(a, notes, keys, keys, True, r, model=sync.MODEL)
+    check("dry-run batches each phase and writes nothing",
+          len(a.card_reads) == 3 and all(len(ids) == 3 for ids in a.card_reads) and not a.writes)
+
+
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
     for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
-              test_puzzle_sync, test_new_field_dry_run):
+              test_puzzle_sync, test_new_field_dry_run, test_batched_card_reads):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

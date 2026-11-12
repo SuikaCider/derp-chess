@@ -1,11 +1,14 @@
 """The user's own lichess games (PRD §4): which opponent moves they have met, position by position.
 
 Games are downloaded on every sync (new games keep arriving) and saved to ~/DerpChess/games/, so a
-sync without internet reuses the last download. Only standard games from the start position count.
+sync without internet reuses the last download for the same speeds and start date. Legacy copies
+are filtered and reported as partial because their download coverage is unknown. Only standard games
+from the start position count.
 """
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import urllib.parse
 import urllib.request
@@ -13,6 +16,7 @@ from pathlib import Path
 
 import chess
 
+from . import cache
 from .explorer import AGENT, key
 
 URL = "https://lichess.org/api/games/user/{user}"
@@ -29,7 +33,10 @@ def since_ms(day: str) -> int | None:
 def fetch(username: str, since: str, speeds: list[str], token: str, folder: Path) -> tuple[list[dict], str]:
     """(games, where they came from). Downloads, saves, and falls back to the last saved download."""
     folder.mkdir(parents=True, exist_ok=True)
-    saved = folder / f"{username.lower()}.ndjson"
+    filters = json.dumps([sorted(set(speeds)), since_ms(since)])
+    digest = hashlib.sha256(filters.encode()).hexdigest()[:16]
+    saved = folder / f"{username.lower()}-{digest}.ndjson"
+    legacy = folder / f"{username.lower()}.ndjson"
     q = {"moves": "true", "tags": "false", "clocks": "false", "evals": "false", "opening": "false",
          "perfType": ",".join(speeds)}
     if since_ms(since) is not None:
@@ -40,13 +47,39 @@ def fetch(username: str, since: str, speeds: list[str], token: str, folder: Path
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             text = r.read().decode()
-        saved.write_text(text)
-        where = "downloaded"
-    except Exception as e:  # noqa: BLE001 - offline or lichess down: the last download still counts
-        if not saved.is_file():
-            return [], f"NOT downloaded ({e}); no saved copy, so no own-games moves this run"
-        text, where = saved.read_text(), f"saved copy (download failed: {e})"
-    return [json.loads(ln) for ln in text.splitlines() if ln.strip()], where
+        downloaded = parse_games(text)
+        cache.write_text(saved, text)
+        return downloaded, "downloaded"
+    except Exception as e:  # noqa: BLE001 - a failed download must preserve the last valid copy
+        reason = str(e)
+    for source in (saved, legacy):
+        try:
+            games = parse_games(source.read_text())
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+        if source == saved:
+            return games, f"saved copy for these filters (download failed: {reason})"
+        # Old copies have no request metadata. Use only demonstrably matching games,
+        # and never claim the old export covers the newly requested period or speeds.
+        start = since_ms(since)
+        games = [g for g in games if g.get("speed") in speeds
+                 and (start is None or g.get("createdAt", 0) >= start)]
+        return games, (f"legacy saved copy (download failed: {reason}); filtered to requested speeds/date; "
+                       "coverage unknown, games may be missing until a download succeeds")
+    return [], (f"NOT downloaded ({reason}); no valid saved copy for the requested speeds/date, "
+                "so no own-games moves this run")
+
+
+def parse_games(text: str) -> list[dict]:
+    """Validate a complete export before replacing a previous download."""
+    games = [json.loads(ln) for ln in text.splitlines() if ln.strip()]
+    for game in games:
+        if not isinstance(game, dict) or not isinstance(game.get("id"), str) \
+                or not isinstance(game.get("moves", ""), str):
+            raise ValueError("invalid game export")
+        if "createdAt" in game and type(game["createdAt"]) is not int:
+            raise ValueError("invalid game date")
+    return games
 
 
 def player_id(game: dict, color: str) -> str:

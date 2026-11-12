@@ -26,7 +26,7 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 16
+MODEL_VERSION = 17
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
           "Opening", "FullLine", "Reached", "Punishments", "Twin", "Callout"]
@@ -125,6 +125,16 @@ def install_note_type(anki: Anki, dry_run: bool) -> str | None:
     media = media_files()
     media_bytes = sum(len(b) for _, b in media)
 
+    failure_count = len(failures)
+    existing_models = set(anki("modelNames"))
+    for model, fields, _, _ in MODELS:
+        if model in existing_models:
+            have = anki("modelFieldNames", modelName=model)
+            if have != fields[:len(have)]:
+                print(f'  STOP note type "{model}" has fields {have}; this version expects {fields}')
+                print("\nNext: rename or migrate the old note type in Anki, then re-run")
+                return None
+
     # ---- media
     to_upload = []
     for name, data in media:
@@ -138,7 +148,13 @@ def install_note_type(anki: Anki, dry_run: bool) -> str | None:
             got = anki("retrieveMediaFile", filename=name)
             if got is False or base64.b64decode(got) != data:
                 fail(f"media {name}: read back differs from the file on disk")
-    # older card scripts (_derp_chess_v1.js after a bump to v2) are ours and rebuildable from git
+    if len(failures) != failure_count:
+        return None
+    actions = [install_model(anki, name, fields, front, back, css, dry_run) for name, fields, front, back in MODELS]
+    if None in actions or len(failures) != failure_count:
+        return None
+
+    # Existing templates may need old scripts until every model update has been verified.
     stale = [n for n in anki("getMediaFilesNames", pattern="_derp_chess_v*.js") if n != SCRIPT]
     if not dry_run:
         for name in stale:
@@ -150,9 +166,7 @@ def install_note_type(anki: Anki, dry_run: bool) -> str | None:
           f"{len(to_upload)} {'to upload' if dry_run else 'uploaded'} · "
           f"{len(media) - len(to_upload)} already current · "
           f"{len(stale)} old script(s) {'to remove' if dry_run else 'removed'}")
-
-    actions = [install_model(anki, name, fields, front, back, css, dry_run) for name, fields, front, back in MODELS]
-    return None if None in actions else actions[0]
+    return actions[0] if len(failures) == failure_count else None
 
 
 def install_model(anki: Anki, model: str, fields: list[str], front_file: str, back_file: str, css: str,

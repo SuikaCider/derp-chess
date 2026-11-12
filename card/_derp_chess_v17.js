@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 16.
+ * Derp Chess card script, note type version 17.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 16;
+  var VERSION = 17;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -369,12 +369,34 @@
     var st;
     var missed = false;     // any wrong move on this showing of the card
     var cur = null;         // the line playing now (stepper), if any
+    var promotion = document.createElement('div');
+    promotion.className = 'dc-buttons dc-promotion';
+    promotion.hidden = true;
+    promotion.setAttribute('aria-label', 'Choose promotion piece');
+    el.querySelector('.dc-banner-text').appendChild(promotion);
+    [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].forEach(function (choice) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = choice[1];
+      button.setAttribute('data-promotion', choice[0]);
+      button.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!st.promotion) return;
+        var uci = st.promotion + choice[0];
+        st.promotion = null;
+        st.pos = applyMove(st.pos, uci);
+        judge(uci);
+      });
+      promotion.appendChild(button);
+    });
 
     function fresh() {
-      return { pos: card.start, sel: null, last: card.line[card.line.length - 1] || null, result: null, hint: false, busy: false };
+      return { pos: card.start, sel: null, last: card.line[card.line.length - 1] || null, result: null, hint: false, busy: false, promotion: null };
     }
 
     function paint(animate) {
+      promotion.hidden = !st.promotion;
       var last = st.last;
       markSquares(board, {
         lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null,
@@ -459,7 +481,7 @@
     }
 
     function tap(sq) {
-      if (st.busy || st.result || card.error) return;
+      if (st.busy || st.result || st.promotion || card.error) return;
       var m = st.pos[sq];
       if (m && m.pc.charAt(0) === card.side) {
         st.sel = st.sel === sq ? null : sq;
@@ -468,6 +490,13 @@
       }
       if (!st.sel) return;
       var uci = st.sel + sq;
+      var moving = st.pos[st.sel].pc;
+      if ((moving === 'wP' && sq.charAt(1) === '8') || (moving === 'bP' && sq.charAt(1) === '1')) {
+        st.promotion = uci;
+        paint(false);
+        setBanner(el, '', 'Promote to which piece?', '');
+        return;
+      }
       st.pos = applyMove(st.pos, uci);
       judge(uci);
     }
@@ -516,7 +545,7 @@
     }
 
     function toggleHint() {
-      if (st.busy || st.result) return;
+      if (st.busy || st.result || st.promotion) return;
       st.hint = !st.hint;
       paint(true);
       idleBanner();

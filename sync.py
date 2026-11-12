@@ -148,11 +148,18 @@ def label_of(n: dict) -> str:
     return n["fields"].get("FullLine") or n["fields"].get("Name") or n["fields"]["Key"]
 
 
+def cards_by_id(anki, infos) -> dict[int, dict]:
+    """Read all cards for these notes in one request, indexed independently of response order."""
+    ids = list(dict.fromkeys(cid for info in infos for cid in info["cards"]))
+    return {c["cardId"]: c for c in anki("cardsInfo", cards=ids)} if ids else {}
+
+
 def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = MODEL, label: str = "NOTES") -> dict:
     existing = {}
     ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     for info in anki("notesInfo", notes=ids) if ids else []:
         existing[info["fields"]["Key"]["value"]] = info
+    before_cards = cards_by_id(anki, existing.values())
     counts = {"added": 0, "updated": 0, "current": 0, "moved": 0}
     for n in notes:
         old = existing.get(n["fields"]["Key"])
@@ -172,18 +179,19 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
             counts["updated"] += 1
             if not dry_run:
                 anki("updateNote", note={"id": old["noteId"], "fields": n["fields"], "tags": n["tags"]})
-        cards = anki("cardsInfo", cards=old["cards"])
+        cards = [before_cards[cid] for cid in old["cards"]]
         stray = [c["cardId"] for c in cards if c["deckName"] != n["deck"]]
         counts["moved"] += len(stray)
         if stray and not dry_run:
             anki("changeDeck", cards=stray, deck=n["deck"])
     if not dry_run and notes:
         back = anki("notesInfo", notes=[existing[n["fields"]["Key"]]["noteId"] for n in notes])
+        after_cards = cards_by_id(anki, back)
         for n, info in zip(notes, back):
             bad = [f for f, v in n["fields"].items() if info["fields"][f]["value"] != v]
             if bad or sorted(info["tags"]) != n["tags"]:
                 r.fail(f"note {label_of(n)}: read back differs in {bad or 'tags'}")
-            for c in anki("cardsInfo", cards=info["cards"]):
+            for c in (after_cards[cid] for cid in info["cards"]):
                 if c["deckName"] != n["deck"]:
                     r.fail(f"note {label_of(n)}: card in {c['deckName']}, not {n['deck']}")
     verb = (lambda a, b: a) if dry_run else (lambda a, b: b)
@@ -200,6 +208,7 @@ def sync_order(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
     A dry run counts a note not yet in Anki as added last, as Anki would add it."""
     ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     by_key = {i["fields"]["Key"]["value"]: i for i in anki("notesInfo", notes=ids)} if ids else {}
+    before_cards = cards_by_id(anki, by_key.values())
     cards, missing = [], 0
     for n in notes:
         info = by_key.get(n["fields"]["Key"])
@@ -207,7 +216,7 @@ def sync_order(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
             missing += 1
             cards.append({"cardId": None, "type": 0, "due": 10**12 + missing})   # dry run: not added yet
         else:
-            cards.append(anki("cardsInfo", cards=info["cards"])[0])
+            cards.append(before_cards[info["cards"][0]])
     new = [c for c in cards if c["type"] == 0]
     want = sorted(c["due"] for c in new)
     moves = [(c["cardId"], pos) for c, pos in zip(new, want) if c["due"] != pos]
@@ -264,6 +273,7 @@ def sync_suspension(anki, notes: list[dict], open_keys: set[str], known: set[str
     among them is reported as opening)."""
     ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     by_key = {i["fields"]["Key"]["value"]: i for i in anki("notesInfo", notes=ids)} if ids else {}
+    before_cards = cards_by_id(anki, by_key.values())
     plan: dict[str, list] = {"suspend": [], "unsuspend": []}
     opened: list[dict] = []
     counts = {"open": 0, "suspended": 0, "studied": 0}
@@ -276,7 +286,7 @@ def sync_suspension(anki, notes: list[dict], open_keys: set[str], known: set[str
             if not want:
                 opened.append(n)
             continue
-        c = anki("cardsInfo", cards=info["cards"])[0]
+        c = before_cards[info["cards"][0]]
         if c["type"] != 0:
             counts["studied"] += 1
             continue

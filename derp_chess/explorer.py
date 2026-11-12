@@ -15,6 +15,8 @@ from pathlib import Path
 
 import chess
 
+from . import cache
+
 URL = "https://explorer.lichess.ovh/lichess"
 AGENT = "derp-chess"
 
@@ -37,11 +39,25 @@ class Explorer:
     def moves(self, board: chess.Board, ratings: list[int]) -> tuple[int, list[dict]]:
         """(games at this position, [{san, games}, …] most played first) for players in `ratings`."""
         f = self._file(board, ratings)
-        if f.is_file():
-            data = json.loads(f.read_text())
-        else:
+
+        def validate(data):
+            if not isinstance(data["moves"], list):
+                raise ValueError("invalid moves")
+            for item in [data] + data["moves"]:
+                for result in ("white", "draws", "black"):
+                    if type(item[result]) is not int or item[result] < 0:
+                        raise ValueError("invalid game count")
+            for move in data["moves"]:
+                board.parse_san(move["san"])
+                opening = move.get("opening")
+                if opening is not None and not isinstance(opening, dict):
+                    raise ValueError("invalid opening")
+
+        data = cache.read_json(f, validate)
+        if data is None:
             data = self._fetch(board, ratings)
-            f.write_text(json.dumps(data))
+            validate(data)
+            cache.write_text(f, json.dumps(data))
         total = data["white"] + data["draws"] + data["black"]
         moves = [{"san": m["san"], "games": m["white"] + m["draws"] + m["black"],
                   "opening": (m.get("opening") or {}).get("name")} for m in data["moves"]]

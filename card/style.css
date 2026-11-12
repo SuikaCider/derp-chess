@@ -268,3 +268,6 @@
 .dc .dc-ctl { display: none; align-content: center; }
 .dc.dc-playing .dc-ctl { display: grid; }
 .dc.dc-playing .dc-hide-playing { display: none !important; }
+
+.dc .dc-promotion { grid-template-columns: repeat(2, 1fr); margin-top: 8px; }
+.dc .dc-promotion[hidden] { display: none; }
