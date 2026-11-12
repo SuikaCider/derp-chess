@@ -42,6 +42,22 @@ setTimeout(function () {
   const banner = document.querySelector('.dc-banner-title').textContent;
   document.querySelector('[data-promotion=n]').click();
   check(document.querySelector('.dc-banner-title').textContent === banner, 'cancelled choice cannot answer');
+  document.getElementById('dc').outerHTML = original;
+  const opportunity = document.getElementById('dc');
+  opportunity.querySelectorAll('.dc-promotion').forEach(element => element.remove());
+  for (const [name, value] of [['Bottom', 'w'], ['Intro', 'You played a3, but a much better one was available. Can you find it?']]) {
+    const field = document.createElement('div');
+    field.setAttribute('data-f', name);
+    field.hidden = true;
+    field.textContent = value;
+    opportunity.appendChild(field);
+  }
+  window.DerpChess.mount(opportunity);
+  check(opportunity.querySelector('.dc-banner-title').textContent.startsWith('You played a3'), 'opportunity instruction shown');
+  clickSquare('a7'); clickSquare('a8');
+  check(!opportunity.querySelector('.dc-promotion').hidden, 'opportunity starts on current board and accepts input immediately');
+  opportunity.querySelector('[data-act=reset]').click();
+  check(opportunity.querySelector('.dc-banner-title').textContent.startsWith('You played a3'), 'reset preserves opportunity instruction');
   const report = document.createElement('pre');
   report.id = 'promotion-results';
   report.textContent = results.join('\n');
@@ -73,7 +89,7 @@ class PromotionTests(unittest.TestCase):
                                  capture_output=True, text=True, timeout=45)
             self.assertEqual(run.returncode, 0, run.stderr[-2000:])
             report = run.stdout.split('<pre id="promotion-results">', 1)[-1].split('</pre>', 1)[0]
-            self.assertEqual(report.count('PASS '), 34, report)
+            self.assertEqual(report.count('PASS '), 37, report)
             self.assertNotIn('FAIL ', report)
 
 

@@ -280,7 +280,7 @@ def test_boxes() -> None:
     after = lex.copy(); after.push(lex.parse_san("Ke1"))
     box = P.blunder_box(lex, lex.parse_san("Ke1"), [after.parse_san("Rg1#")], Engine({}))
     check("blunder box: what the move changed + what it led to, on its own",
-          box["text"] == "39.Ke1 took your king off f2, where it guarded g1. Then 39…Rg1# is checkmate.", box["text"])
+          box["text"] == "You played 39.Ke1. This took your king off f2, where it guarded g1. Then 39…Rg1# is checkmate.", box["text"])
     check("blunder box: plays from one move back: your move, then the punishment; ✗",
           box["undo"] == 1 and box["play"] == ucis(LEX, "Ke1 Rg1#") and box["mark"] == "x")
     check("blunder box: the guard arrow before the move, the check arrow after the punishment",
@@ -288,60 +288,60 @@ def test_boxes() -> None:
     inst = P.instead_box(lex, lex.parse_san("Ke1"), [after.parse_san("Rg1#")], lex.parse_san("Kf1"),
                          Engine({LEX + " Kf1 Rg1+": (0, "Kxg1")}))
     check("instead box: the guard kept, the punishment answered, played out; ✓",
-          inst["text"] == "Instead: 39.Kf1. It keeps g1 guarded, so 39…Rg1+ is answered by 40.Kxg1."
+          inst["text"] == "Better was 39.Kf1. This keeps g1 guarded. If your opponent plays 39…Rg1+, you can capture their rook with 40.Kxg1."
           and inst["play"] == ucis(LEX, "Kf1 Rg1+ Kxg1") and inst["undo"] == 1 and inst["mark"] == "check", inst["text"])
 
     kang = board(KANG)
     after = kang.copy(); after.push(kang.parse_san("Rd6+"))
     box = P.blunder_box(kang, kang.parse_san("Rd6+"), [after.parse_san("cxd6")], Engine({}))
     check("blunder box: a piece put where it is taken says so once", box["text"] ==
-          "26.Rd6+ put your rook on d6, where their pawn on c7 takes it." and box["at"] == {"0": [["c7", "d6"]]}, box)
+          "You played 26.Rd6+. This put your rook on d6, where their pawn on c7 takes it." and box["at"] == {"0": [["c7", "d6"]]}, box)
     inst = P.instead_box(kang, kang.parse_san("Rd6+"), [after.parse_san("cxd6")], kang.parse_san("Nxa7"), Engine({}))
-    check("instead box: the piece stays safe", inst["text"] == "Instead: 26.Nxa7, and your rook stays safe.", inst["text"])
+    check("instead box: the piece stays safe", inst["text"] == "Better was 26.Nxa7. This avoids losing your rook to 26…cxd6.", inst["text"])
 
     push = board(PUSH)
     after = push.copy(); after.push(push.parse_san("Bh5"))
     pun = [after.parse_san("Qxg5")]
     box = P.blunder_box(push, push.parse_san("Bh5"), pun, Engine({turned(PUSH): (300, "Qxg5")}))
     check("blunder box: a threat that was already there", box["text"] ==
-          "9.Bh5 ignored a threat that was already there: 9…Qxg5 wins your knight." and box["at"]["-1"] == [["d8", "g5"]], box)
+          "You played 9.Bh5. Your opponent already threatened 9…Qxg5. 9…Qxg5 wins your knight." and box["at"]["-1"] == [["d8", "g5"]], box)
     inst = P.instead_box(push, push.parse_san("Bh5"), pun, push.parse_san("d3"), Engine({PUSH + " d3 Qxg5": (0, "Bxg5")}))
-    check("instead box: answered by another piece", inst["text"] == "Instead: 9.d3. Then 9…Qxg5 is answered by 10.Bxg5.", inst["text"])
+    check("instead box: answered by another piece", inst["text"] == "Better was 9.d3. If your opponent plays 9…Qxg5, you can capture their queen with 10.Bxg5.", inst["text"])
     inst = P.instead_box(push, push.parse_san("Bh5"), pun, push.parse_san("d3"), Engine({PUSH + " d3 Qxg5": (0, "a3")}))
-    check("instead box: no capture in reply → just the move", inst["text"] == "Instead: 9.d3." and inst["play"] == ucis(PUSH, "d3"))
+    check("instead box: no capture in reply → just the move", inst["text"] == "Better was 9.d3." and inst["play"] == ucis(PUSH, "d3"))
     e4 = board("e4 d5")
     inst = P.instead_box(e4, e4.parse_san("a3"), [mv("e4 d5 a3", "dxe4")], e4.parse_san("exd5"), Engine({}))
     check("instead box: the threatened piece moves out of danger",
-          inst["text"] == "Instead: 2.exd5, which takes your pawn out of danger.", inst["text"])
+          inst["text"] == "Better was 2.exd5. This moves your pawn away from the capture on e4.", inst["text"])
     b6 = board("e4 e5 Qh5 Nc6 Bc4")
     inst = P.instead_box(b6, b6.parse_san("Nf6"), [mv("e4 e5 Qh5 Nc6 Bc4 Nf6", "Qxf7#")], b6.parse_san("g6"), Engine({}))
-    check("instead box: the punishment no longer possible", inst["text"] == "Instead: 3…g6, so 4.Qxf7# is not possible.", inst["text"])
+    check("instead box: the punishment no longer possible", inst["text"] == "Better was 3…g6. Your opponent can no longer play 4.Qxf7#.", inst["text"])
 
     fork = board(REAL[: REAL.rindex(" Bg4")])
     long_ = line(FORK_AT, "Qa4+ c6 Qxd4 Qxd4 cxd4")
     box = P.blunder_box(fork, fork.parse_san("Bg4"), long_, Engine({}))
     check("blunder box: a longer punishment plays inside the box, its arrows on its first move",
-          box["text"] == "9…Bg4 allowed this: 10.Qa4+ checks your king and attacks your knight on d4 at the same time. "
+          box["text"] == "You played 9…Bg4. 10.Qa4+ checks your king and attacks your knight on d4 at the same time. "
                          "That knight is now attacked twice and guarded only once. Then 10…c6 11.Qxd4 Qxd4 12.cxd4 wins your knight."
           and box["play"] == ucis(REAL[: REAL.rindex(" Bg4")], "Bg4 Qa4+ c6 Qxd4 Qxd4 cxd4") and sorted(box["at"]["1"]) ==
           [["a4", "d4"], ["a4", "e8"], ["c3", "d4"]], box["text"])
     box = P.blunder_box(fork, fork.parse_san("Bg4"), long_, Engine({turned(REAL[: REAL.rindex(" Bg4")]): (300, "Qa4+ c6 Qxd4")}))
     check("blunder box: … or names the threat that was already there",
-          box["text"].startswith("9…Bg4 ignored a threat that was already there. 10.Qa4+ checks"), box["text"])
+          box["text"].startswith("You played 9…Bg4. Your opponent already threatened 10.Qa4+. 10.Qa4+ checks"), box["text"])
     pawn_takes = Engine({turned(REAL[: REAL.rindex(" Bg4")]): (300, "cxd4")})
     box = P.blunder_box(fork, fork.parse_san("Bg4"), long_, pawn_takes)
     check("blunder box: an earlier, different threat is named when the punishment uses it",
-          box["text"].startswith("You were already in trouble before your move: 10.cxd4 was threatened. 10.Qa4+ checks")
+          box["text"].startswith("You played 9…Bg4. Your move leaves the threat of 10.cxd4. 10.Qa4+ checks")
           and box["at"]["-1"] == [["c3", "d4"]], box["text"])
     box = P.blunder_box(fork, fork.parse_san("Bg4"), long_[:3], pawn_takes)
-    check("blunder box: … and left out when the punishment does not use it", box["text"].startswith("9…Bg4 allowed this:"),
+    check("blunder box: … and left out when the punishment does not use it", box["text"].startswith("You played 9…Bg4. 10.Qa4+ checks"),
           box["text"])
 
     opp = P.opportunity_boxes(A_MOVES.split(), 4, line("e4 e5 Nf3 Qh4", "Nxh4"), {"kind": "worse", "reply": [], "text": P.OPP_WORSE})
-    check("opportunity: ✗ You played X. What it cost.", opp[0]["text"] == "You played 3.Nc3. It missed the chance to win their queen."
+    check("opportunity: ✗ You played X. What it cost.", opp[0]["text"] == "You played 3.Nc3. You missed the chance to win their queen."
           and opp[0]["play"] == ucis("e4 e5 Nf3 Qh4", "Nc3") and opp[0]["mark"] == "x", opp[0]["text"])
     check("opportunity: ✓ X is better. Why (what their last move allowed).",
-          opp[1]["text"] == "3.Nxh4 is better. It wins their queen. 2…Qh4 put their queen on h4, where your knight on f3 takes it."
+          opp[1]["text"] == "Better was 3.Nxh4. It wins their queen. 2…Qh4 put their queen on h4, where your knight on f3 takes it."
           and opp[1]["at"] == {"-1": [["f3", "h4"]]} and opp[1]["mark"] == "check", opp[1]["text"])
     lost = P.opportunity_boxes(A_MOVES.split(), 4, line("e4 e5 Nf3 Qh4", "Nxh4"),
                                {"kind": "blunder", "reply": ["h4e4"], "text": "3…Qxe4+ wins a pawn."})
@@ -350,12 +350,12 @@ def test_boxes() -> None:
     moves = (DISCOVERY_AT + " Qd5").split()
     opp = P.opportunity_boxes(moves, 21, line(DISCOVERY_AT, "Nf3+ gxf3 Qxa4 fxg4"), None)
     check("opportunity: ✓ a longer win: It <first move>. Then <the rest>.",
-          opp[1]["text"] == "11…Nf3+ is better. It checks their king and opens your queen's attack on their queen on a4 at the "
+          opp[1]["text"] == "Better was 11…Nf3+. It checks their king and opens your queen's attack on their queen on a4 at the "
                             "same time. Then 12.gxf3 Qxa4 13.fxg4 wins their queen for a knight and a bishop."
           and sorted(opp[1]["at"]["0"]) == [["e4", "a4"], ["f3", "e1"]], opp[1]["text"])
     mate = P.opportunity_boxes("e4 e5 Qh5 Nc6 Bc4 Nf6 d3".split(), 6, line("e4 e5 Qh5 Nc6 Bc4 Nf6", "Qxf7#"), None)
     check("opportunity: a missed mate", [x["text"] for x in mate] ==
-          ["You played 4.d3. It missed a checkmate.", "4.Qxf7# is better. It is checkmate."], [x["text"] for x in mate])
+          ["You played 4.d3. You missed a checkmate.", "Better was 4.Qxf7#. It is checkmate."], [x["text"] for x in mate])
 
 
 def test_notes() -> None:
@@ -371,7 +371,7 @@ def test_notes() -> None:
     check("opportunity: the user's side to move and at the bottom", f["Side"] == "w" and f["Bottom"] == "w")
     check("opportunity: header, prompt, no intro",
           f["Header"].startswith("Your game vs Opp · ") and f["Header"].endswith(" · move 3")
-          and f["Prompt"] == "White to move · find the best move" and f["Intro"] == "", f["Header"])
+          and f["Prompt"] == "White to move · find the best move" and f["Intro"] == "You played 3.Nc3, but a much better one was available. Can you find it?", f["Header"])
     check("opportunity: the strip from the start (under six half-moves)", f["Strip"] == "1.e4 e5 2.Nf3 Qh4" and f["ShowFrom"] == "0")
     check("opportunity: lichess link at the position", f["Link"] == "https://lichess.org/gA/white#4")
     puns = {p["move"]: p for p in json.loads(f["Punishments"])}
@@ -381,8 +381,8 @@ def test_notes() -> None:
     st = json.loads(f["Callout"])
     check("opportunity: back = ✗ the move played, ✓ the better move (no game history)",
           st["kind"] == "opportunity" and [x["text"] for x in st["steps"]] == [
-              "You played 3.Nc3. It missed the chance to win their queen.",
-              "3.Nxh4 is better. It wins their queen. 2…Qh4 put their queen on h4, where your knight on f3 takes it."]
+              "You played 3.Nc3. You missed the chance to win their queen.",
+              "Better was 3.Nxh4. It wins their queen. 2…Qh4 put their queen on h4, where your knight on f3 takes it."]
           and [x["mark"] for x in st["steps"]] == ["x", "check"], st)
     check("opportunity: swing kept for the order", n["swing"] == round(m.opportunity, 1))
 
@@ -395,7 +395,7 @@ def test_notes() -> None:
           f["Line"] == " ".join(ucis("", "e4 e5 Qh5 Nc6 Bc4 Nf6")) and f["Side"] == "w" and f["Bottom"] == "b")
     check("blunder: answer = the punishment", f["Answer"] == "h5f7" and f["AnswerSAN"] == "4.Qxf7#")
     check("blunder: deck at the top level without a parent", n["deck"] == "2 Puzzles")
-    check("blunder: the user's move plays in", f["Intro"] == "You played 3…Nf6. What will your opponent do?")
+    check("blunder: the user's move plays in", f["Intro"] == "You played 3…Nf6. Move White’s pieces to find how your opponent could punish it.")
     check("blunder: prompt + miss words",
           f["Prompt"] == "White to move (you were black)" and f["Miss"] == "Not the punishing move")
     check("blunder: strip = the last six half-moves", f["Strip"] == "1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6" and f["ShowFrom"] == "0")
@@ -407,7 +407,7 @@ def test_notes() -> None:
     check("blunder: a harmless wrong move lets the user off the hook", any(p["text"] == P.BLU_WORSE for p in puns.values()))
     st = json.loads(f["Callout"])["steps"]
     check("blunder: back = ✗ your move and what it led to, ✓ Instead (both one move back, no game history)",
-          [s["text"] for s in st] == ["3…Nf6 allowed 4.Qxf7#, which is checkmate.", "Instead: 3…g6, so 4.Qxf7# is not possible."]
+          [s["text"] for s in st] == ["You played 3…Nf6. Your opponent can play 4.Qxf7#, which is checkmate.", "Better was 3…g6. Your opponent can no longer play 4.Qxf7#."]
           and [s["undo"] for s in st] == [1, 1] and st[1]["play"] == ucis("e4 e5 Qh5 Nc6 Bc4", "g6"), st)
     before = board(REAL[: REAL.rindex(" Bg4")])
     knight = P.Moment(17, before.parse_san("Bg4").uci(), ucis(REAL[: REAL.rindex(" Bg4")], "Nf5"), [], 0, 40, 0, 5)

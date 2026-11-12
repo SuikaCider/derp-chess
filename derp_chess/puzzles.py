@@ -300,17 +300,17 @@ def blunder_box(before: chess.Board, played: chess.Move, line: list[chess.Move],
     ch = changed(before, played, punisher, "your")
     at: dict[str, list] = {}
     if t and t[1] == punisher:
-        why = f"{you} ignored a threat that was already there" + (f": {then}." if single else ".")
+        why = f"Your opponent already threatened {_label(after, punisher)}." + (f" {then}." if single else "")
         at["-1"] = [_arrow(punisher)]
     elif ch:
-        why = ch[0] + (f" Then {then}." if single and punisher.to_square != played.to_square else "")
+        why = "This " + ch[0].removeprefix(you + " ") + (f" Then {then}." if single and punisher.to_square != played.to_square else "")
         at["-1" if ch[2] else "0"] = ch[1]
     elif t and t[1] in line:
-        why = f"You were already in trouble before your move: {_label(t[0], t[1])} was threatened." + \
+        why = f"Your move leaves the threat of {_label(t[0], t[1])}." + \
             (f" Then {then}." if single else "")
         at["-1"] = [_arrow(t[1])]
     else:
-        why = f"{you} allowed {_label(after, punisher)}, which {outcome(after, line, 'your')}." if single else f"{you} allowed this:"
+        why = f"Your opponent can play {_label(after, punisher)}, which {outcome(after, line, 'your')}." if single else ""
     first, arrows, rest = line_words(after, line, False)
     if single:                                    # a one-move punishment: only a check arrow (the text says the rest)
         pb = after.copy()
@@ -320,7 +320,7 @@ def blunder_box(before: chess.Board, played: chess.Move, line: list[chess.Move],
         at["1"] = arrows
     if not single:
         why += f" {first} Then {rest}" if first else f" {punish.sequence_text(after, line, after.ply())} {outcome(after, line, 'your')}."
-    return {"text": why, "setup": [], "play": [played.uci()] + [m.uci() for m in line], "arrows": [], "at": at,
+    return {"text": f"You played {you}. {why.strip()}", "setup": [], "play": [played.uci()] + [m.uci() for m in line], "arrows": [], "at": at,
             "undo": 1, "mark": "x"}
 
 
@@ -334,23 +334,23 @@ def instead_box(before: chess.Board, played: chess.Move, line: list[chess.Move],
     play = [held.uci()]
     if punisher not in hb.legal_moves:
         if punisher.to_square == played.to_square:
-            text = f"Instead: {hl}, and your {NAME[after.piece_at(played.to_square).piece_type]} stays safe."
+            text = f"Better was {hl}. This avoids losing your {NAME[after.piece_at(played.to_square).piece_type]} to {_label(after, punisher)}."
         elif punisher.to_square == held.from_square:
-            text = f"Instead: {hl}, which takes your {NAME[before.piece_at(held.from_square).piece_type]} out of danger."
+            text = f"Better was {hl}. This moves your {NAME[before.piece_at(held.from_square).piece_type]} away from the capture on {chess.square_name(punisher.to_square)}."
         else:
-            text = f"Instead: {hl}, so {_label(after, punisher)} is not possible."
+            text = f"Better was {hl}. Your opponent can no longer play {_label(after, punisher)}."
     else:
         pb = hb.copy()
         pb.push(punisher)
         pv = engine.line(pb)["pv"]
         reply = chess.Move.from_uci(pv[0]) if pv else None
         if reply is not None and reply.to_square == punisher.to_square:
-            answered = f"{_label(hb, punisher)} is answered by {_label(pb, reply)}."
-            text = (f"Instead: {hl}. It keeps {chess.square_name(punisher.to_square)} guarded, so {answered}"
-                    if reply.from_square == held.to_square else f"Instead: {hl}. Then {answered}")
+            answered = f"If your opponent plays {_label(hb, punisher)}, you can capture their {NAME[pb.piece_at(punisher.to_square).piece_type]} with {_label(pb, reply)}."
+            text = (f"Better was {hl}. This keeps {chess.square_name(punisher.to_square)} guarded. {answered}"
+                    if reply.from_square == held.to_square else f"Better was {hl}. {answered}")
             play += [punisher.uci(), reply.uci()]
         else:
-            text = f"Instead: {hl}."
+            text = f"Better was {hl}."
     return {"text": text, "setup": [], "play": play, "arrows": [], "at": {}, "undo": 1, "mark": "check"}
 
 
@@ -363,20 +363,20 @@ def opportunity_boxes(moves: list[str], ply: int, line: list[chess.Move], mine: 
     if mine and mine["kind"] == "blunder":
         box1 = {"text": f"You played {_label(b, played)}. {mine['text']}", "play": [played.uci()] + mine["reply"]}
     else:
-        chance = "It missed a checkmate." if missed == "is checkmate" else f"It missed the chance to win {missed[5:]}."
+        chance = "You missed a checkmate." if missed == "is checkmate" else f"You missed the chance to win {missed[5:]}."
         box1 = {"text": f"You played {_label(b, played)}. {chance}", "play": [played.uci()]}
     best = _label(b, line[0])
     at: dict[str, list] = {}
     if len(line) > 1:
         first, arrows, rest = line_words(b, line, True)
         if first:
-            text, at = f"{best} is better. It {first[len(best) + 1:]} Then {rest}", {"0": arrows} if arrows else {}
+            text, at = f"Better was {best}. It {first[len(best) + 1:]} Then {rest}", {"0": arrows} if arrows else {}
         else:
-            text = f"{best} is better. {punish.sequence_text(b, line, b.ply())} {missed}."
+            text = f"Better was {best}. {punish.sequence_text(b, line, b.ply())} {missed}."
     else:
         last = board_at(moves, ply - 1)
         ch = changed(last, last.parse_san(moves[ply - 1]), line[0], "their") if ply else None
-        text = f"{best} is better. It {missed}." + (f" {ch[0]}" if ch else "")
+        text = f"Better was {best}. It {missed}." + (f" {ch[0]}" if ch else "")
         if ch and not ch[2]:
             at = {"-1": ch[1]}
     return [dict(box1, setup=[], arrows=[], at={}, undo=0, mark="x"),
@@ -465,7 +465,9 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
         "Prompt": (f"{side} to move · find the best move" if kind == "opportunity"
                    else f"{side} to move (you were {me_name})"),
         "Miss": "Not the best move" if kind == "opportunity" else "Not the punishing move",
-        "Intro": "" if kind == "opportunity" else f"You played {game_label}. What will your opponent do?",
+        "Intro": (f"You played {game_label}, but a much better one was available. Can you find it?"
+                  if kind == "opportunity" else
+                  f"You played {game_label}. Move {side}’s pieces to find how your opponent could punish it."),
         "ShowFrom": str(lo),
         "Punishments": json.dumps(puns, ensure_ascii=False),
         "Callout": json.dumps({"kind": kind, "steps": st}, ensure_ascii=False),

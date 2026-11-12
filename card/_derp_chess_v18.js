@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 17.
+ * Derp Chess card script, note type version 18.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 17;
+  var VERSION = 18;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -410,6 +410,7 @@
     function idleBanner() {
       if (card.error) { setBanner(el, 'x', card.error, 'Edit the note to fix it.'); return; }
       if (st.hint) setBanner(el, '', 'Hint: the ringed piece moves.', 'Where it goes is still up to you.');
+      else if (field(el, 'Intro')) setBanner(el, '', field(el, 'Intro'), 'Tap a piece, then the square it moves to.');
       else setBanner(el, '', 'Tap a piece, then the square it moves to.', 'One move. The card checks the final position.');
     }
 
@@ -554,7 +555,7 @@
     st = fresh();
     remember(card.key, null);   // a new showing of this card starts clean
     var intro = field(el, 'Intro');
-    if (intro) {                // a Blunder puzzle: the user's own move plays in, then the board is theirs
+    if (intro && field(el, 'Bottom') !== card.side) { // Blunder: play in the user's move
       st.pos = playMoves(card.line.slice(0, -1));
       st.last = card.line[card.line.length - 2] || null;
       st.busy = true;
