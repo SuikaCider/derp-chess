@@ -397,7 +397,7 @@ def test_notes() -> None:
     check("blunder: deck at the top level without a parent", n["deck"] == "2 Puzzles")
     check("blunder: the user's move plays in", f["Intro"] == "You played 3…Nf6. What will your opponent do?")
     check("blunder: prompt + miss words",
-          f["Prompt"] == "White to move · your opponent's turn" and f["Miss"] == "Not the punishing move")
+          f["Prompt"] == "White to move (you were black)" and f["Miss"] == "Not the punishing move")
     check("blunder: strip = the last six half-moves", f["Strip"] == "1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6" and f["ShowFrom"] == "0")
     check("blunder: link from the user's side, after the move", f["Link"] == "https://lichess.org/gB/black#6")
     puns = {p["move"]: p for p in json.loads(f["Punishments"])}

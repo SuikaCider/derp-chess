@@ -462,7 +462,8 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
         "Strip": strip,
         "Next": move_label(plies, "?"),
         "Header": f"Your game vs {opponent_name(game, me)} · {when.day} {when:%b} · move {plies // 2 + 1}",
-        "Prompt": f"{side} to move · " + ("find the best move" if kind == "opportunity" else "your opponent's turn"),
+        "Prompt": (f"{side} to move · find the best move" if kind == "opportunity"
+                   else f"{side} to move (you were {me_name})"),
         "Miss": "Not the best move" if kind == "opportunity" else "Not the punishing move",
         "Intro": "" if kind == "opportunity" else f"You played {game_label}. What will your opponent do?",
         "ShowFrom": str(lo),
