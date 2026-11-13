@@ -12,8 +12,10 @@ moves. Per game the biggest Opportunity and the biggest Blunder, each confirmed 
 a move that is the game's Opportunity never also makes its Blunder card (the Blunder's back would
 show the Opportunity's answer), so the Blunder card takes the game's next one.
 
-Opportunity card: the user finds the best move. Blunder card: the user's move plays in, then the user
-moves the opponent's pieces and finds the punishment. Both use the opening card's mechanics (a wrong
+Opportunity card: the user finds the best move. Blunder card: the user sees the position before their
+mistake and finds their own better move. The deep engine must confirm an alternative worth at least
+MIN_HOLD_CP, no forced mate against the user, and at least MIN_SWING win-chance points better than
+the move played. This practical holding threshold is a selection heuristic. Both use the opening card's mechanics (a wrong
 move plays its punishment, Hint, Show game = the last few moves, = Again). The back has two boxes,
 each standing on its own: ✗ what the user played and why it was bad, ✓ what was better and why
 (blunder_box / instead_box, opportunity_boxes); each plays its moves, arrows on the move they explain.
@@ -34,6 +36,7 @@ from .notes import move_label
 
 MIN_SWING = 20.0       # win-chance points (0–100)
 MIN_GAIN = 2           # pawns won for a concrete payoff
+MIN_HOLD_CP = -100     # practical holding heuristic: the alternative is at most one pawn worse
 PAYOFF_PLIES = 6       # the payoff must come within this many half-moves of Stockfish's line
 SHOW_BACK = 6          # Show game replays this many half-moves before the puzzle
 DECK = "2 Puzzles"
@@ -44,9 +47,8 @@ FIELDS = ["Key", "Side", "Bottom", "Line", "Answer", "AnswerSAN", "Strip", "Next
 GAME_MOVE = "That's what you played in the game. "
 OPP_WORSE = "This lets the chance slip."
 OPP_CLOSE = "Nearly as strong, but there is a stronger move."
-BLU_WORSE = "That lets you off the hook."
-BLU_CLOSE = "Also strong, but not the strongest punishment."
-BLU_PUNISH = "And you would punish that: "
+BLU_WORSE = "There is a better way to meet the threat."
+BLU_CLOSE = "Nearly as strong, but there is a stronger move."
 NAME = punish.NAME | {chess.KING: "king"}
 TIMES = {1: "once", 2: "twice", 3: "three times", 4: "four times"}
 
@@ -150,10 +152,20 @@ def confirmer(moves: list[str], me: bool, engine):
         else:
             at = b.copy()
             at.push(chess.Move.from_uci(m.played))
-            pv, first, side, base = engine.line(at)["pv"], m.reply[0] if m.reply else None, not me, punish.material(b, not me)
+            m.extra.pop("confirmed_hold", None)
+            held, after = engine.line(b), engine.line(at)
+            if not held["pv"] or held["pv"][0] == m.played:
+                return None
+            if held["cp"] < MIN_HOLD_CP or (held["mate"] is not None and held["mate"] < 0):
+                return None
+            if win_chance(held["cp"]) - win_chance(-after["cp"]) < MIN_SWING:
+                return None
+            pv, first, side, base = after["pv"], m.reply[0] if m.reply else None, not me, punish.material(b, not me)
         if not pv or pv[0] != first:
             return None
         k = payoff(at, pv, side, base)
+        if k and kind == "blunder":
+            m.extra["confirmed_hold"] = held["pv"][0]
         return pv[:k] if k else None
     return confirm
 
@@ -422,21 +434,16 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
     moves = game["moves"].split()
     before = board_at(moves, m.ply)
     played = chess.Move.from_uci(m.played)
-    if kind == "opportunity":
-        b, plies = before, m.ply
-    else:
-        b, plies = before.copy(), m.ply + 1
-        b.push(played)
+    b, plies = before, m.ply
     game_label = move_label(m.ply, before.san(played))
     line = [chess.Move.from_uci(u) for u in line_uci]
-    answer = line[0]
+    answer = line[0] if kind == "opportunity" else chess.Move.from_uci(m.extra.get("confirmed_hold", m.best[0]))
     puns = punish.for_card(b, answer, engine)
     for p in puns:
         if kind == "opportunity":
             p["text"] = {"worse": OPP_WORSE, "close": OPP_CLOSE}.get(p["kind"], p["text"])
-        else:                                   # the user moves the opponent's pieces: what is lost is theirs
-            p["text"] = {"worse": BLU_WORSE, "close": BLU_CLOSE}.get(p["kind"]) or \
-                BLU_PUNISH + p["text"].replace("wins your ", "wins their ")
+        else:
+            p["text"] = {"worse": BLU_WORSE, "close": BLU_CLOSE}.get(p["kind"], p["text"])
     if kind == "opportunity":
         mine = next((p for p in puns if p["move"] == m.played), None)
         st = opportunity_boxes(moves, m.ply, line, mine)
@@ -447,7 +454,24 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
         mine["text"] = GAME_MOVE + mine["text"]
     else:
         st = [blunder_box(before, played, line, engine),
-              instead_box(before, played, line, chess.Move.from_uci(m.best[0]), engine)]
+              instead_box(before, played, line, answer, engine)]
+        for step in st:
+            step["undo"] = 0
+        after = before.copy()
+        after.push(played)
+        result = outcome(after, line, "your")
+        if len(line) == 1:
+            consequence = f"{_label(after, line[0])}, which {result}"
+        elif result == "is checkmate":
+            consequence = f"{_label(after, line[0])}, leading to checkmate"
+        else:
+            consequence = f"{_label(after, line[0])}, followed by a line that {result}"
+        mine = next((p for p in puns if p["move"] == m.played), None)
+        if mine is None:
+            mine = {"move": m.played, "san": before.san(played)}
+            puns.append(mine)
+        mine.update(kind="blunder", reply=line_uci,
+                    text=GAME_MOVE + f"{punish.sequence_text(after, line, after.ply())} {result}.")
     strip, lo = _strip(moves, plies)
     side = "White" if b.turn == chess.WHITE else "Black"
     when = dt.datetime.fromtimestamp(game.get("createdAt", 0) / 1000)
@@ -462,12 +486,11 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
         "Strip": strip,
         "Next": move_label(plies, "?"),
         "Header": f"Your game vs {opponent_name(game, me)} · {when.day} {when:%b} · move {plies // 2 + 1}",
-        "Prompt": (f"{side} to move · find the best move" if kind == "opportunity"
-                   else f"{side} to move (you were {me_name})"),
-        "Miss": "Not the best move" if kind == "opportunity" else "Not the punishing move",
+        "Prompt": f"{side} to move · find the best move",
+        "Miss": "Not the best move",
         "Intro": (f"You played {game_label}, but a much better one was available. Can you find it?"
                   if kind == "opportunity" else
-                  f"You played {game_label}. Move {side}’s pieces to find how your opponent could punish it."),
+                  f"You played {game_label}. This allows {consequence}. What should you have played instead?"),
         "ShowFrom": str(lo),
         "Punishments": json.dumps(puns, ensure_ascii=False),
         "Callout": json.dumps({"kind": kind, "steps": st}, ensure_ascii=False),
@@ -487,7 +510,7 @@ def build(games: list[dict], username: str, since: str, scan, deep, parent: str)
         if not picked:
             counts["none"] += 1
         for kind, m, line in picked:
-            notes.append(note(game, me, kind, m, line, scan, parent))
+            notes.append(note(game, me, kind, m, line, deep if kind == "blunder" else scan, parent))
             counts[kind] += 1
     notes.sort(key=lambda n: (-n["swing"], n["fields"]["Key"]))
     return notes, counts

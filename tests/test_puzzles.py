@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -218,6 +219,39 @@ def test_confirm() -> None:
     check("confirm: no payoff in the deeper line (a pawn) → no",
           lambda: P.confirmer(B_MOVES.split(), chess.BLACK, Engine(nopay))("blunder", shallow) is None)
 
+    check("confirm: retains the deep holding move", b.extra.get("confirmed_hold") == "g7g6", b.extra)
+    hopeless = dict(B_TABLE, **{"e4 e5 Qh5 Nc6 Bc4": (-101, "g6")})
+    check("confirm: an alternative worse than the holding floor is rejected",
+          P.confirmer(B_MOVES.split(), chess.BLACK, Engine(hopeless))("blunder", b) is None)
+    check("confirm: a rejected moment clears its previous answer", "confirmed_hold" not in b.extra)
+    edge = dict(B_TABLE, **{"e4 e5 Qh5 Nc6 Bc4": (-100, "g6")})
+    check("confirm: the holding floor is inclusive",
+          bool(P.confirmer(B_MOVES.split(), chess.BLACK, Engine(edge))("blunder", b)))
+    mating = Engine(B_TABLE)
+    mating.t[board("e4 e5 Qh5 Nc6 Bc4").epd()]["mate"] = -3
+    check("confirm: a forced mate against the user is rejected even with a misleading cp",
+          P.confirmer(B_MOVES.split(), chess.BLACK, mating)("blunder", b) is None)
+    unchanged = dict(B_TABLE, **{"e4 e5 Qh5 Nc6 Bc4": (0, "Nf6")})
+    check("confirm: the move played cannot also be the solution",
+          P.confirmer(B_MOVES.split(), chess.BLACK, Engine(unchanged))("blunder", b) is None)
+    marginal = dict(B_TABLE, **{"e4 e5 Qh5 Nc6 Bc4 Nf6": (100, "Qxf7#")})
+    check("confirm: a small deep improvement is rejected even with a concrete line",
+          P.confirmer(B_MOVES.split(), chess.BLACK, Engine(marginal))("blunder", b) is None)
+    changed_best = dict(B_TABLE, **{"e4 e5 Qh5 Nc6 Bc4": (0, "Qe7")})
+    confirmed = P.confirmer(B_MOVES.split(), chess.BLACK, Engine(changed_best))("blunder", b)
+    check("confirm: deep alternative can differ from the shallow best",
+          bool(confirmed) and b.extra.get("confirmed_hold") == "d8e7")
+    n = P.note(game("deep", B_MOVES, "black"), chess.BLACK, "blunder", b, confirmed, Engine(changed_best), "")
+    check("note: uses the confirmed alternative on front and back",
+          n["fields"]["Answer"] == "d8e7"
+          and json.loads(n["fields"]["Callout"])["steps"][1]["play"][0] == "d8e7")
+    earlier = P.moments(B_MOVES.split(), chess.BLACK, Engine(B_TABLE))[1]
+    earlier.blunder, earlier.blu_k = 80, 1
+    fallback = dict(B_TABLE, **{"e4 e5 Qh5": (-500, "Nc6")})
+    picked = P.choose([earlier, b], P.confirmer(B_MOVES.split(), chess.BLACK, Engine(fallback)))
+    check("choose: skips the bigger hopeless candidate and selects the next holding puzzle",
+          [(kind, moment.ply) for kind, moment, _ in picked] == [("blunder", 5)], picked)
+
 
 def test_words() -> None:
     b = board(DISCOVERY_AT)
@@ -391,29 +425,45 @@ def test_notes() -> None:
     m = P.moments(B_MOVES.split(), chess.BLACK, en)[2]
     n = P.note(gb, chess.BLACK, "blunder", m, ucis("e4 e5 Qh5 Nc6 Bc4 Nf6", "Qxf7#"), en, "")
     f = n["fields"]
-    check("blunder: the position after the user's move, the opponent to move, the user at the bottom",
-          f["Line"] == " ".join(ucis("", "e4 e5 Qh5 Nc6 Bc4 Nf6")) and f["Side"] == "w" and f["Bottom"] == "b")
-    check("blunder: answer = the punishment", f["Answer"] == "h5f7" and f["AnswerSAN"] == "4.Qxf7#")
+    check("blunder: position before the mistake, user's pieces to move and at the bottom",
+          f["Line"] == " ".join(ucis("", "e4 e5 Qh5 Nc6 Bc4")) and f["Side"] == "b" and f["Bottom"] == "b")
+    check("blunder: answer = the user's better move", f["Answer"] == "g7g6" and f["AnswerSAN"] == "3…g6")
+    check("blunder: same moment keeps its key", f["Key"] == "gB#5")
+    with patch.object(P.punish, "for_card", return_value=[]):
+        omitted = P.note(gb, chess.BLACK, "blunder", m, ["h5f7"], en, "")
+    recovered = json.loads(omitted["fields"]["Punishments"])
+    check("blunder: confirmed punishment survives a missing per-move verdict",
+          len(recovered) == 1 and recovered[0]["move"] == "g8f6"
+          and recovered[0]["reply"] == ["h5f7"] and recovered[0]["kind"] == "blunder")
     check("blunder: deck at the top level without a parent", n["deck"] == "2 Puzzles")
-    check("blunder: the user's move plays in", f["Intro"] == "You played 3…Nf6. Move White’s pieces to find how your opponent could punish it.")
+    check("blunder: front names the mistake and punishment, asks for an alternative",
+          f["Intro"] == "You played 3…Nf6. This allows 4.Qxf7#, which is checkmate. What should you have played instead?")
     check("blunder: prompt + miss words",
-          f["Prompt"] == "White to move (you were black)" and f["Miss"] == "Not the punishing move")
-    check("blunder: strip = the last six half-moves", f["Strip"] == "1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6" and f["ShowFrom"] == "0")
-    check("blunder: link from the user's side, after the move", f["Link"] == "https://lichess.org/gB/black#6")
+          f["Prompt"] == "Black to move · find the best move" and f["Miss"] == "Not the best move")
+    check("blunder: strip ends before the mistake", f["Strip"] == "1.e4 e5 2.Qh5 Nc6 3.Bc4" and f["ShowFrom"] == "0")
+    check("blunder: link from the user's side, before the move", f["Link"] == "https://lichess.org/gB/black#5")
     puns = {p["move"]: p for p in json.loads(f["Punishments"])}
-    qh7 = puns.get(ucis("e4 e5 Qh5 Nc6 Bc4 Nf6", "Qxh7")[0], {})
-    check("blunder: a wrong move plays the user's punishment, theirs to lose",
-          qh7.get("text") == P.BLU_PUNISH + "4…Rxh7 wins their queen for a pawn.", qh7)
-    check("blunder: a harmless wrong move lets the user off the hook", any(p["text"] == P.BLU_WORSE for p in puns.values()))
+    nf6 = puns.get("g8f6", {})
+    check("blunder: replaying the game mistake gives the opponent's mate",
+          nf6.get("text") == P.GAME_MOVE + "4.Qxf7# is checkmate." and nf6.get("reply") == ["h5f7"], nf6)
+    check("blunder: close alternatives have own-side wording", any(p["text"] == P.BLU_CLOSE for p in puns.values()))
     st = json.loads(f["Callout"])["steps"]
-    check("blunder: back = ✗ your move and what it led to, ✓ Instead (both one move back, no game history)",
+    check("blunder: both back boxes start from the displayed pre-mistake position",
           [s["text"] for s in st] == ["You played 3…Nf6. Your opponent can play 4.Qxf7#, which is checkmate.", "Better was 3…g6. Your opponent can no longer play 4.Qxf7#."]
-          and [s["undo"] for s in st] == [1, 1] and st[1]["play"] == ucis("e4 e5 Qh5 Nc6 Bc4", "g6"), st)
+          and [s["undo"] for s in st] == [0, 0] and st[0]["play"] == ["g8f6", "h5f7"]
+          and st[1]["play"] == ucis("e4 e5 Qh5 Nc6 Bc4", "g6"), st)
+    slower = P.Moment(2, "g2g4", ["e2e4"], [], 0, 40)
+    longer_mate = P.note(game("slow", "f3 e5 g4", "white"), chess.WHITE, "blunder", slower,
+                         ucis("f3 e5 g4", "Nc6 Nc3 Qh4#"), Engine({}), "")
+    check("blunder: a multi-move mate describes the eventual outcome",
+          longer_mate["fields"]["Intro"] == "You played 2.g4. This allows 2…Nc6, leading to checkmate. What should you have played instead?")
     before = board(REAL[: REAL.rindex(" Bg4")])
     knight = P.Moment(17, before.parse_san("Bg4").uci(), ucis(REAL[: REAL.rindex(" Bg4")], "Nf5"), [], 0, 40, 0, 5)
     g = game("gD", REAL + " Qa4+", "black")
     n = P.note(g, chess.BLACK, "blunder", knight, ucis(FORK_AT, "Qa4+ c6 Qxd4 Qxd4 cxd4"), Engine({}), "")
-    check("blunder: the strip starts with … when it is cut", n["fields"]["Strip"].startswith("… ") and n["fields"]["ShowFrom"] == "12")
+    check("blunder: the strip starts with … when it is cut", n["fields"]["Strip"].startswith("… ") and n["fields"]["ShowFrom"] == "11")
+    check("blunder: a multi-move material win names whose piece is lost",
+          n["fields"]["Intro"] == "You played 9…Bg4. This allows 10.Qa4+, followed by a line that wins your knight. What should you have played instead?")
 
 
 def test_build() -> None:

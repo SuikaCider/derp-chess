@@ -17,6 +17,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 MUTANTS = [  # (label, file, old text, new text)
+    ("retirement ignores source coverage", "sync.py", 'if source != "downloaded":', 'if False:'),
+    ("retirement claims manual suspensions", "sync.py",
+     'if RETIRED_TAG in info["tags"] or any(cards[cid]["queue"] != -1 for cid in info["cards"]):', 'if True:'),
+    ("retirement suspension not verified", "sync.py",
+     'if len(got) != len(targets) or any(value != expected for value in got):', 'if False:'),
     ("Black moves numbered with '.'", "derp_chess/notes.py",
      'return f"{n}.{san}" if plies_before % 2 == 0 else f"{n}…{san}"', 'return f"{n}.{san}"'),
     ("move numbers off by one", "derp_chess/notes.py", "n = plies_before // 2 + 1", "n = plies_before // 2"),

@@ -188,7 +188,7 @@ class FakeAnki:
 
     def __call__(self, action, **p):
         if action in ("createDeck", "cloneDeckConfigId", "setDeckConfigId", "saveDeckConfig", "addNote",
-                      "updateNote", "changeDeck", "setSpecificValueOfCard", "suspend", "unsuspend"):
+                      "updateNote", "changeDeck", "setSpecificValueOfCard", "suspend", "unsuspend", "addTags", "removeTags"):
             self.writes.append(action)
             if action in self.drop:
                 return 1 if action in ("createDeck", "addNote", "cloneDeckConfigId") else None
@@ -245,6 +245,14 @@ class FakeAnki:
 
     def a_updateNote(self, note):
         self.notes[note["id"]].update(fields=dict(note["fields"]), tags=list(note["tags"]))
+
+    def a_addTags(self, notes, tags):
+        for nid in notes:
+            self.notes[nid]["tags"] = sorted(set(self.notes[nid]["tags"]) | set(tags.split()))
+
+    def a_removeTags(self, notes, tags):
+        for nid in notes:
+            self.notes[nid]["tags"] = sorted(set(self.notes[nid]["tags"]) - set(tags.split()))
 
     def a_suspend(self, cards):
         for c in cards:
@@ -784,10 +792,70 @@ def test_batched_card_reads() -> None:
           len(a.card_reads) == 3 and all(len(ids) == 3 for ids in a.card_reads) and not a.writes)
 
 
+def test_retire_blunders() -> None:
+    a = FakeAnki()
+    r = sync.Report(out=lambda *_: None)
+    old = [puzzle_note(k, 40) for k in ("g1#1", "g1#3", "g1#5", "g2#1", "g1#7")]
+    old[2]["tags"] = ["opportunity"]
+    sync.sync_notes(a, old, False, r, model=P.MODEL)
+    run(a, wave_notes())
+    by_key = {n["fields"]["Key"]: nid for nid, n in a.notes.items()}
+    retired_id, manual_id = by_key["g1#1"], by_key["g1#7"]
+    a.cards[retired_id + 1].update(type=2, queue=2, interval=21, due=800)
+    a.cards[manual_id + 1]["queue"] = -1
+    current = [old[1]]
+    before = copy.deepcopy(a.cards)
+    a.writes.clear()
+    check("retirement dry-run reports only obsolete eligible Blunder and writes nothing",
+          sync.retire_blunders(a, current, {"g1"}, True, r) == 1 and not a.writes and a.cards == before)
+    sync.retire_blunders(a, current, set(), False, r)
+    check("retirement with empty eligible games changes nothing", a.cards == before and not a.writes)
+    sync.retire_blunders(a, current, {"g1"}, False, r)
+    check("retirement suspends studied obsolete Blunder while preserving schedule",
+          a.cards[retired_id + 1] == dict(before[retired_id + 1], queue=-1)
+          and sync.RETIRED_TAG in a.notes[retired_id]["tags"] and not r.failures)
+    check("retirement leaves opportunities, current keys, other games and openings unchanged",
+          all(c == before[cid] for cid, c in a.cards.items() if cid != retired_id + 1))
+    check("retirement never claims manually suspended obsolete cards",
+          sync.RETIRED_TAG not in a.notes[manual_id]["tags"])
+    selected = [old[0], old[4]]
+    selected[0]["fields"]["Prompt"] = "Find your better move"
+    sync.sync_notes(a, selected, False, r, model=P.MODEL)
+    check("same-key migration updates fields in place and preserves retirement marker",
+          a.notes[retired_id]["fields"]["Prompt"] == "Find your better move"
+          and sync.RETIRED_TAG in a.notes[retired_id]["tags"])
+    sync.retire_blunders(a, selected, set(), False, r)
+    check("reselected retired card restores its schedule and clears ownership marker",
+          a.cards[retired_id + 1] == before[retired_id + 1]
+          and sync.RETIRED_TAG not in a.notes[retired_id]["tags"] and not r.failures)
+    check("reselected manual suspension stays suspended", a.cards[manual_id + 1]["queue"] == -1)
+    for dropped in ("addTags", "suspend"):
+        bad = FakeAnki(drop={dropped})
+        report = sync.Report(out=lambda *_: None)
+        sync.sync_notes(bad, [puzzle_note("g1#1", 40)], False, report, model=P.MODEL)
+        sync.retire_blunders(bad, [], {"g1"}, False, report)
+        check(f"retirement detects lost {dropped}", bool(report.failures))
+    for dropped in ("unsuspend", "removeTags"):
+        bad = FakeAnki()
+        report = sync.Report(out=lambda *_: None)
+        selected = [puzzle_note("g1#1", 40)]
+        sync.sync_notes(bad, selected, False, report, model=P.MODEL)
+        sync.retire_blunders(bad, [], {"g1"}, False, report)
+        bad.drop.add(dropped)
+        sync.retire_blunders(bad, selected, set(), False, report)
+        check(f"retirement detects lost {dropped}", bool(report.failures))
+    game = {"id": "g1", "moves": "e4 e5", "players": {"white": {"user": {"id": "me"}}}}
+    games = [game, dict(game, id="bad", moves="e4 invalid"), dict(game, id="empty", moves="")]
+    check("retirement eligibility requires a fully valid game from a fresh download",
+          sync.retirement_game_ids(games, "me", "", "downloaded") == {"g1"}
+          and not sync.retirement_game_ids(games, "me", "", "saved copy")
+          and not sync.retirement_game_ids([], "me", "", "downloaded"))
+
+
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
     for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
-              test_puzzle_sync, test_new_field_dry_run, test_batched_card_reads):
+              test_puzzle_sync, test_new_field_dry_run, test_batched_card_reads, test_retire_blunders):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

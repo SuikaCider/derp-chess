@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const { core } = require(path.join(here, '..', 'card', '_derp_chess_v18.js'));
+const { core } = require(path.join(here, '..', 'card', '_derp_chess_v19.js'));
 const { startPosition, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
 const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, '..', 'card', 'prototype_notes.json');
 const notes = JSON.parse(readFileSync(notesPath, 'utf8')).notes;

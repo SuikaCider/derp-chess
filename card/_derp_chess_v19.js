@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 18.
+ * Derp Chess card script, note type version 19.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 18;
+  var VERSION = 19;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -368,6 +368,7 @@
   function mountFront(el, card, board) {
     var st;
     var missed = false;     // any wrong move on this showing of the card
+    var shown = false;      // watching a replay keeps this showing an Again, including after Reset
     var cur = null;         // the line playing now (stepper), if any
     var promotion = document.createElement('div');
     promotion.className = 'dc-buttons dc-promotion';
@@ -434,13 +435,14 @@
         st.result = 'right';
         paint(true);
         setFeel('right');
-        remember(card.key, missed ? 'missed' : 'right');
+        remember(card.key, shown ? 'shown' : missed ? 'missed' : 'right');
         setBanner(el, 'check', card.answerSan + ' — correct',
+          shown ? 'You watched the replay, so this one is an Again.' :
           missed ? 'You missed first, so this one is an Again.' : 'Show the answer, then grade yourself.');
         return;
       }
       missed = true;
-      remember(card.key, 'missed');
+      remember(card.key, shown ? 'shown' : 'missed');
       st.busy = true;
       var pun = findPunishment(card.start, card.punishments, st.pos);
       if (pun && pun.kind === 'close') {
@@ -517,7 +519,8 @@
       clearTimers();
       token++;
       setFeel('');
-      if (!missed) remember(card.key, 'shown');
+      shown = true;
+      remember(card.key, 'shown');
       st = fresh();
       var sf = parseInt(field(el, 'ShowFrom'), 10), game = !isNaN(sf);
       var base = game ? playMoves(card.line.slice(0, sf)) : startPosition();

@@ -55,6 +55,7 @@ GATHER_ASCENDING = 1        # Anki deck options: new cards gathered by "ascendin
 PRESET = {"parent": "Derp Chess", "openings": "Derp Chess · Openings", "terminology": "Derp Chess · Terminology",
           "puzzles": "Derp Chess · Puzzles"}
 DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 3}
+RETIRED_TAG = "derp_chess::retired"
 DEFAULT_PUZZLE_DEPTH = 14   # Mode 2 scans every move of every game: a shallower search, each card confirmed at sync's depth
 
 
@@ -159,6 +160,10 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
     ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     for info in anki("notesInfo", notes=ids) if ids else []:
         existing[info["fields"]["Key"]["value"]] = info
+    if model == puzzles_mod.MODEL:
+        # Keep retirement ownership until reconciliation has verified the card is restored.
+        notes = [dict(n, tags=sorted(set(n["tags"]) | {RETIRED_TAG}))
+                 if RETIRED_TAG in existing.get(n["fields"]["Key"], {}).get("tags", []) else n for n in notes]
     before_cards = cards_by_id(anki, existing.values())
     counts = {"added": 0, "updated": 0, "current": 0, "moved": 0}
     for n in notes:
@@ -316,6 +321,69 @@ def sync_suspension(anki, notes: list[dict], open_keys: set[str], known: set[str
     return dict(counts, opened=len(opened), suspended_now=len(plan["suspend"]))
 
 
+def retirement_game_ids(games: list[dict], username: str, since: str, source: str) -> set[str]:
+    """Only a fresh export with fully valid moves can retire that game's old puzzles."""
+    if source != "downloaded":
+        return set()
+    eligible = set()
+    for game, _ in puzzles_mod.user_games(games, username, since):
+        moves = game.get("moves", "").split()
+        if not moves:
+            continue
+        try:
+            puzzles_mod.board_at(moves, len(moves))
+        except ValueError:
+            continue
+        eligible.add(game["id"])
+    return eligible
+
+
+def retire_blunders(anki, notes: list[dict], eligible_games: set[str], dry_run: bool, r: Report) -> int:
+    """Suspend obsolete Blunders and restore only cards previously retired by this sync."""
+    current = {n["fields"]["Key"] for n in notes}
+    model = puzzles_mod.MODEL
+    ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
+    infos = anki("notesInfo", notes=ids) if ids else []
+    cards = cards_by_id(anki, infos)
+    obsolete, restore = [], []
+    for info in infos:
+        key = info["fields"]["Key"]["value"]
+        if key in current and RETIRED_TAG in info["tags"]:
+            restore.append(info)
+        elif "blunder" in info["tags"] and key not in current and key.partition("#")[0] in eligible_games:
+            # Unmarked suspended cards belong to the user, so never claim or restore them.
+            if RETIRED_TAG in info["tags"] or any(cards[cid]["queue"] != -1 for cid in info["cards"]):
+                obsolete.append(info)
+    suspend = [cid for info in obsolete for cid in info["cards"] if cards[cid]["queue"] != -1]
+    unsuspend = [cid for info in restore for cid in info["cards"] if cards[cid]["queue"] == -1]
+    mark = [info["noteId"] for info in obsolete if RETIRED_TAG not in info["tags"]]
+    if not dry_run:
+        if mark:
+            anki("addTags", notes=mark, tags=RETIRED_TAG)
+            back = anki("notesInfo", notes=mark)
+            if len(back) != len(mark) or any(RETIRED_TAG not in info["tags"] for info in back):
+                r.fail("obsolete Blunder retirement tag did not read back")
+                return 0
+        for action, targets, expected in (("suspend", suspend, True), ("unsuspend", unsuspend, False)):
+            if targets:
+                anki(action, cards=targets)
+                got = anki("areSuspended", cards=targets)
+                if len(got) != len(targets) or any(value != expected for value in got):
+                    r.fail(f"Blunder retirement {action}: cards did not read back in the expected state")
+                    return len(suspend)
+        if restore:
+            restored = [info["noteId"] for info in restore]
+            anki("removeTags", notes=restored, tags=RETIRED_TAG)
+            back = anki("notesInfo", notes=restored)
+            if len(back) != len(restored) or any(RETIRED_TAG in info["tags"] for info in back):
+                r.fail("restored Blunder retirement tag was not removed")
+    r.out(f"  RETIRE     obsolete Blunder cards {'to suspend' if dry_run else 'suspended'} {len(suspend)}"
+          f" · {'to restore' if dry_run else 'restored'} {len(restore)} · notes and review history retained")
+    if not eligible_games:
+        r.out("    skipped new retirements: no freshly downloaded games with complete valid moves")
+    return len(suspend)
+
+
 def pull_ankiweb(anki, out=print) -> str | None:
     """Sync with AnkiWeb before any write, so a card studied on another device is never taken for a new
     one (re-ordering it here would undo that review at the next sync). Returns a reason to stop, or None."""
@@ -374,6 +442,7 @@ def main() -> int:
     intervals, opened = read_intervals(anki), read_open(anki)
 
     own, games = {"White": {}, "Black": {}}, []
+    where = "no games"
     if user:
         games, where = games_mod.fetch(user, since, li.get("games_speeds", ["rapid"]), li.get("token", "").strip(),
                                        base / "games")
@@ -485,6 +554,9 @@ def main() -> int:
     sync_order(anki, term_notes, args.dry_run, r, model=terms_mod.MODEL, label="TERM ORDER")
     pcounts = sync_notes(anki, puzzle_notes, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZLES")
     sync_order(anki, puzzle_notes, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZ ORDER")
+    eligible_games = retirement_game_ids(games, user, since, where)
+    if not r.failures:
+        retire_blunders(anki, puzzle_notes, eligible_games, args.dry_run, r)
     failures = install_card.failures + r.failures
 
     print()
