@@ -12,7 +12,7 @@ it writes, each read back afterwards (an open Anki editor can silently undo a wr
   - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
   - three presets of its own, copied from the parent deck's preset the first time, so no other deck's
     options ever change: new cards a day 5 (parent) · 1 (1 Openings and its subdecks) · 1 (0 Terminology) ·
-    3 (2 Puzzles),
+    2 (2 Puzzles),
     new cards shown by ascending position
   - one note per card, matched by its Key (the position): a re-run updates, never duplicates; sync
     never deletes a note.
@@ -28,6 +28,7 @@ Needs Anki open with AnkiConnect. Every lichess / Stockfish answer comes from th
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import sys
 import time
@@ -54,8 +55,10 @@ MODEL = install_card.MODEL
 GATHER_ASCENDING = 1        # Anki deck options: new cards gathered by "ascending position"
 PRESET = {"parent": "Derp Chess", "openings": "Derp Chess · Openings", "terminology": "Derp Chess · Terminology",
           "puzzles": "Derp Chess · Puzzles"}
-DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 3}
+DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 2}
 RETIRED_TAG = "derp_chess::retired"
+INTRODUCED_PREFIX = "derp_chess::introduced::"
+DEFAULT_PUZZLES_PER_WEEK = 15
 DEFAULT_PUZZLE_DEPTH = 14   # Mode 2 scans every move of every game: a shallower search, each card confirmed at sync's depth
 
 
@@ -161,9 +164,13 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
     for info in anki("notesInfo", notes=ids) if ids else []:
         existing[info["fields"]["Key"]["value"]] = info
     if model == puzzles_mod.MODEL:
-        # Keep retirement ownership until reconciliation has verified the card is restored.
-        notes = [dict(n, tags=sorted(set(n["tags"]) | {RETIRED_TAG}))
-                 if RETIRED_TAG in existing.get(n["fields"]["Key"], {}).get("tags", []) else n for n in notes]
+        # Preserve admission history and retirement ownership across regenerated fields/tags.
+        preserved = []
+        for n in notes:
+            old_tags = existing.get(n["fields"]["Key"], {}).get("tags", [])
+            metadata = {tag for tag in old_tags if tag == RETIRED_TAG or tag.startswith(INTRODUCED_PREFIX)}
+            preserved.append(dict(n, tags=sorted(set(n["tags"]) | metadata)))
+        notes = preserved
     before_cards = cards_by_id(anki, existing.values())
     counts = {"added": 0, "updated": 0, "current": 0, "moved": 0}
     for n in notes:
@@ -319,6 +326,31 @@ def sync_suspension(anki, notes: list[dict], open_keys: set[str], known: set[str
         name = n["fields"].get("Name")
         r.out(f"    opens    {name:<52} {n['fields']['Strip']}" if name else f"    opens    {label_of(n)}")
     return dict(counts, opened=len(opened), suspended_now=len(plan["suspend"]))
+
+
+def admit_puzzles(anki, notes: list[dict], limit: int, r: Report, today: dt.date | None = None) -> tuple[list[dict], int]:
+    """Admit ranked new puzzles within this local ISO week's budget; existing notes always update."""
+    if limit < 0:
+        raise ValueError("new_puzzles_per_week must be nonnegative")
+    year, week, _ = (today or dt.datetime.now().date()).isocalendar()
+    tag = f"{INTRODUCED_PREFIX}{year}-W{week:02d}"
+    model = puzzles_mod.MODEL
+    ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
+    infos = anki("notesInfo", notes=ids) if ids else []
+    existing = {info["fields"]["Key"]["value"] for info in infos}
+    used = sum(tag in info["tags"] for info in infos)
+    remaining = max(0, limit - used)
+    admitted, deferred, added = [], 0, 0
+    for n in notes:
+        if n["fields"]["Key"] in existing:
+            admitted.append(n)
+        elif added < remaining:
+            admitted.append(dict(n, tags=sorted(set(n["tags"]) | {tag})))
+            added += 1
+        else:
+            deferred += 1
+    r.out(f"  WEEK       {year}-W{week:02d} · introduced {used}/{limit} · to add {added} · deferred {deferred}")
+    return admitted, deferred
 
 
 def retirement_game_ids(games: list[dict], username: str, since: str, source: str) -> set[str]:
@@ -552,8 +584,9 @@ def main() -> int:
     tcounts = sync_notes(anki, term_notes, args.dry_run, r, model=terms_mod.MODEL, label="TERMS")
     susp = sync_suspension(anki, term_notes, open_keys, known, args.dry_run, r)
     sync_order(anki, term_notes, args.dry_run, r, model=terms_mod.MODEL, label="TERM ORDER")
-    pcounts = sync_notes(anki, puzzle_notes, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZLES")
-    sync_order(anki, puzzle_notes, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZ ORDER")
+    admitted_puzzles, deferred_puzzles = admit_puzzles(anki, puzzle_notes, int(a.get("new_puzzles_per_week", DEFAULT_PUZZLES_PER_WEEK)), r)
+    pcounts = sync_notes(anki, admitted_puzzles, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZLES")
+    sync_order(anki, admitted_puzzles, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZ ORDER")
     eligible_games = retirement_game_ids(games, user, since, where)
     if not r.failures:
         retire_blunders(anki, puzzle_notes, eligible_games, args.dry_run, r)
@@ -570,7 +603,7 @@ def main() -> int:
         print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} ({osusp['opened']} to open, "
               f"{osusp['suspended']} waiting suspended) · new cards re-positioned {order['moved']}"
               f" · term cards +{tcounts['added']} ~{tcounts['updated']}, {susp['opened']} to open · puzzles "
-              f"+{pcounts['added']} ~{pcounts['updated']} · decks and presets: lines above")
+              f"+{pcounts['added']} ~{pcounts['updated']} · {deferred_puzzles} puzzles deferred · decks and presets: lines above")
         print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
         if done:
             print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
@@ -579,7 +612,7 @@ def main() -> int:
         print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} and ::Black "
               f"({osusp['opened']} opened now, {osusp['suspended']} waiting suspended) · {order['new']} new cards in "
               f"learning order · {len(term_notes)} term cards ({susp['open']} open, {susp['opened']} opened now) · "
-              f"{len(puzzle_notes)} puzzles (+{pcounts['added']}) · all writes read back")
+              f"{len(admitted_puzzles)} selected puzzles (+{pcounts['added']}, {deferred_puzzles} deferred) · all writes read back")
         if done:
             print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
                   " or pick a new opening")

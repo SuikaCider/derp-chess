@@ -852,8 +852,43 @@ def test_retire_blunders() -> None:
           and not sync.retirement_game_ids([], "me", "", "downloaded"))
 
 
+def test_weekly_admission() -> None:
+    a = FakeAnki()
+    r = sync.Report(out=lambda *_: None)
+    today = sync.dt.date(2026, 11, 14)
+    notes = [puzzle_note(f"weekly{i}#1", 100 - i) for i in range(20)]
+    admitted, deferred = sync.admit_puzzles(a, notes, 15, r, today)
+    check("weekly limit admits the first 15 ranked notes without writing",
+          len(admitted) == 15 and deferred == 5 and not a.writes
+          and [n["fields"]["Key"] for n in admitted] == [n["fields"]["Key"] for n in notes[:15]])
+    # Simulate interruption after just four successful adds.
+    sync.sync_notes(a, admitted[:4], False, r, model=P.MODEL)
+    retry, deferred = sync.admit_puzzles(a, notes, 15, r, today)
+    check("weekly retry counts successful adds and keeps existing updates",
+          len(retry) == 15 and deferred == 5)
+    sync.sync_notes(a, retry, False, r, model=P.MODEL)
+    retry, deferred = sync.admit_puzzles(a, notes, 15, r, today)
+    check("repeated sync cannot admit another batch this week",
+          len(retry) == 15 and deferred == 5 and len(a.notes) == 15)
+    sync.sync_notes(a, notes[:15], False, r, model=P.MODEL)
+    check("regeneration preserves the admission week",
+          all(sync.INTRODUCED_PREFIX + "2026-W46" in n["tags"] for n in a.notes.values()))
+    next_week, deferred = sync.admit_puzzles(a, notes, 15, r, sync.dt.date(2026, 11, 16))
+    check("next ISO week admits deferred notes while keeping existing updates",
+          len(next_week) == 20 and deferred == 0
+          and all(sync.INTRODUCED_PREFIX + "2026-W47" in n["tags"] for n in next_week[15:]))
+    zero, deferred = sync.admit_puzzles(a, notes, 0, r, today)
+    check("zero quota still updates existing notes", len(zero) == 15 and deferred == 5)
+    legacy = FakeAnki()
+    sync.sync_notes(legacy, notes[:1], False, r, model=P.MODEL)
+    result, deferred = sync.admit_puzzles(legacy, notes, 1, r, today)
+    check("legacy untagged notes are updated without consuming new quota", len(result) == 2 and deferred == 18)
+    check("weekly admission writes read back", not r.failures, r.failures)
+
+
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
+    test_weekly_admission()
     for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
               test_puzzle_sync, test_new_field_dry_run, test_batched_card_reads, test_retire_blunders):
         try:

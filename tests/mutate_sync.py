@@ -17,6 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 MUTANTS = [  # (label, file, old text, new text)
+    ("weekly prior additions ignored", "sync.py", 'remaining = max(0, limit - used)', 'remaining = limit'),
+    ("weekly existing updates consume quota", "sync.py", 'if n["fields"]["Key"] in existing:', 'if False:'),
+    ("weekly history removed on update", "sync.py", ' or tag.startswith(INTRODUCED_PREFIX)', ''),
     ("retirement ignores source coverage", "sync.py", 'if source != "downloaded":', 'if False:'),
     ("retirement claims manual suspensions", "sync.py",
      'if RETIRED_TAG in info["tags"] or any(cards[cid]["queue"] != -1 for cid in info["cards"]):', 'if True:'),

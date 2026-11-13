@@ -38,7 +38,9 @@ ankiconnect_url = "http://127.0.0.1:8765"
 new_per_day_parent = 5        # everything under the parent deck
 new_per_day_openings = 1      # 1 Openings (White and Black share it)
 new_per_day_terminology = 1   # 0 Terminology
-new_per_day_puzzles = 3       # 2 Puzzles: puzzles from your own games (Mode 2)
+new_per_day_puzzles = 2       # 2 Puzzles: puzzles from your own games (Mode 2)
+
+new_puzzles_per_week = 15    # total newly added puzzles per local ISO calendar week
 
 [stockfish]
 path = "stockfish"   # the command name, or the full path to the program
