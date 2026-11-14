@@ -27,6 +27,7 @@ from pathlib import Path
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
 MODEL_VERSION = 19
+USER_NOTES = "Notes for Claude"
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
           "Opening", "FullLine", "Reached", "Punishments", "Twin", "Callout"]
@@ -130,7 +131,7 @@ def install_note_type(anki: Anki, dry_run: bool) -> str | None:
     for model, fields, _, _ in MODELS:
         if model in existing_models:
             have = anki("modelFieldNames", modelName=model)
-            if have != fields[:len(have)]:
+            if not compatible_fields(have, fields):
                 print(f'  STOP note type "{model}" has fields {have}; this version expects {fields}')
                 print("\nNext: rename or migrate the old note type in Anki, then re-run")
                 return None
@@ -169,6 +170,15 @@ def install_note_type(anki: Anki, dry_run: bool) -> str | None:
     return actions[0] if len(failures) == failure_count else None
 
 
+def compatible_fields(have, generated):
+    """Accept the user-owned field in either migration position, plus the generated prefix."""
+    if USER_NOTES in have:
+        if have.index(USER_NOTES) not in (0, 1):
+            return False
+        have = [f for f in have if f != USER_NOTES]
+    return have == generated[:len(have)]
+
+
 def install_model(anki: Anki, model: str, fields: list[str], front_file: str, back_file: str, css: str,
                   dry_run: bool) -> str | None:
     front = (CARD_DIR / front_file).read_text(encoding="utf-8")
@@ -176,26 +186,33 @@ def install_model(anki: Anki, model: str, fields: list[str], front_file: str, ba
     exists = model in anki("modelNames")
     if exists:
         have = anki("modelFieldNames", modelName=model)
-        if have != fields[:len(have)]:
+        if not compatible_fields(have, fields):
             print(f"  STOP note type \"{model}\" has fields {have}; this version expects {fields}")
             print("\nNext: rename or migrate the old note type in Anki, then re-run")
             return None
-        new_fields = fields[len(have):]          # a newer version only appends fields: add them, empty
+        generated_have = [f for f in have if f != USER_NOTES]
+        new_fields = fields[len(generated_have):]
+        needs_user_field = USER_NOTES not in have
+        needs_reposition = USER_NOTES in have and have.index(USER_NOTES) != 1
         tpl = anki("modelTemplates", modelName=model).get(TEMPLATE, {})
         same_tpl = tpl.get("Front") == front and tpl.get("Back") == back
         same_css = anki("modelStyling", modelName=model).get("css") == css
-        action = "current" if same_tpl and same_css and not new_fields else "update"
+        action = "current" if same_tpl and same_css and not new_fields and not needs_user_field and not needs_reposition else "update"
     else:
         same_tpl = same_css = False
         new_fields = []
         action = "create"
     if not dry_run:
         if action == "create":
-            anki("createModel", modelName=model, inOrderFields=fields, css=css, isCloze=False,
+            anki("createModel", modelName=model, inOrderFields=fields[:1] + [USER_NOTES] + fields[1:], css=css, isCloze=False,
                  cardTemplates=[{"Name": TEMPLATE, "Front": front, "Back": back}])
         elif action == "update":
-            for i, name in enumerate(new_fields, len(fields) - len(new_fields)):
+            if needs_user_field:
+                anki("modelFieldAdd", modelName=model, fieldName=USER_NOTES, index=1)
+            for i, name in enumerate(new_fields, 1 + len(fields) - len(new_fields)):
                 anki("modelFieldAdd", modelName=model, fieldName=name, index=i)
+            if needs_reposition:
+                anki("modelFieldReposition", modelName=model, fieldName=USER_NOTES, index=1)
             if not same_tpl:
                 anki("updateModelTemplates", model={"name": model, "templates": {TEMPLATE: {"Front": front, "Back": back}}})
             if not same_css:
@@ -205,11 +222,11 @@ def install_model(anki: Anki, model: str, fields: list[str], front_file: str, ba
             fail(f"note type {model} templates: read back differs from {front_file} / {back_file}")
         if anki("modelStyling", modelName=model).get("css") != css:
             fail(f"note type {model} styling: read back differs from style.css")
-        if anki("modelFieldNames", modelName=model) != fields:
+        if anki("modelFieldNames", modelName=model) != fields[:1] + [USER_NOTES] + fields[1:]:
             fail(f"note type {model} fields: read back differs from {fields}")
     added = f" (+{len(new_fields)} new: {', '.join(new_fields)})" if new_fields else ""
     print(f"  NOTE TYPE  {model:<16} {action if dry_run else action + ('d' if action.endswith('e') else '')}"
-          f" · {len(fields)} fields{added} · 1 template")
+          f" · {len(fields) + 1} fields{added} · 1 template")
     return action
 
 

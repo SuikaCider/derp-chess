@@ -244,7 +244,8 @@ class FakeAnki:
         return nid
 
     def a_updateNote(self, note):
-        self.notes[note["id"]].update(fields=dict(note["fields"]), tags=list(note["tags"]))
+        self.notes[note["id"]]["fields"].update(note["fields"])
+        self.notes[note["id"]]["tags"] = list(note["tags"])
 
     def a_addTags(self, notes, tags):
         for nid in notes:
@@ -648,6 +649,10 @@ class FakeModels:
             if action not in self.drop:
                 self.fields.insert(p["index"], p["fieldName"])
             return None
+        if action == "modelFieldReposition":
+            self.fields.remove(p["fieldName"])
+            self.fields.insert(p["index"], p["fieldName"])
+            return None
         if action == "modelTemplates":
             return {install_card.TEMPLATE: dict(self.tpl)}
         if action == "updateModelTemplates":
@@ -684,7 +689,8 @@ def test_model_fields() -> None:
           a == "update" and m.fields == old and not m.added, f"{a} {m.added}")
     a = install_card.install_model(m, sync.MODEL, N.FIELDS, "front.html", "back.html", css, dry_run=False)
     check("fields: the missing field is added at the end, read back",
-          a == "update" and m.fields == N.FIELDS and m.added == [(N.FIELDS[-1], len(N.FIELDS) - 1)]
+          a == "update" and m.fields == N.FIELDS[:1] + [install_card.USER_NOTES] + N.FIELDS[1:]
+          and m.added == [(install_card.USER_NOTES, 1), (N.FIELDS[-1], len(N.FIELDS))]
           and not install_card.failures, f"{a} {m.added} {install_card.failures}")
     a = install_card.install_model(m, sync.MODEL, N.FIELDS, "front.html", "back.html", css, dry_run=True)
     check("fields: once added, the note type is current", a == "current", a)
