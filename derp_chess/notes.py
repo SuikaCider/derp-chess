@@ -8,6 +8,7 @@ tag: `opening::<name>` (the nearest opening name, nested at its ":" and ","), `s
 """
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 import chess
@@ -156,10 +157,37 @@ def ordered(white: list[Card], black: list[Card], apart: set[frozenset[str]] = f
     if not apart:
         return merged
     keys = {id(c): card_key(c) for c in merged}
-    out: list[Card] = []
-    while merged:
-        near = [keys[id(c)] for c in out[max(0, len(out) - gap + 1):]]
-        pick = next((i for i, c in enumerate(merged)
-                     if not any(frozenset((keys[id(c)], k)) in apart for k in near)), 0)
-        out.append(merged.pop(pick))     # none far enough: the next card in line goes anyway
+    return spaced(merged, lambda c: keys[id(c)], apart, gap)
+
+
+def spaced(items: list, key_of, apart: set[frozenset[str]], gap: int = TWIN_GAP) -> list:
+    """`items` in their order, except that an item landing fewer than `gap` places after its near-twin
+    (`apart`) waits for the next place that is far enough, and the items behind it move up."""
+    pending, out = list(items), []
+    while pending:
+        near = [key_of(c) for c in out[max(0, len(out) - gap + 1):]]
+        pick = next((i for i, c in enumerate(pending)
+                     if not any(frozenset((key_of(c), k)) in apart for k in near)), 0)
+        out.append(pending.pop(pick))    # none far enough: the next item in line goes anyway
     return out
+
+
+def recent_counts(reached: dict[str, list[str]], today: dt.date, days: int, min_games: int) -> dict[str, int]:
+    """{position Key: games} for the positions the user reached in at least `min_games` of their games
+    dated within the last `days` days, today included (PRD §6 own-games boost). `reached` = {Key: the
+    ISO date of each game that reached it} (games.reached)."""
+    out = {}
+    for k, dates in reached.items():
+        n = sum(0 <= (today - dt.date.fromisoformat(d)).days < days for d in dates)
+        if n >= min_games:
+            out[k] = n
+    return out
+
+
+def boosted(keys: list[str], counts: dict[str, int], apart: set[frozenset[str]] = frozenset(),
+            gap: int = TWIN_GAP) -> list[str]:
+    """The new-card order with the boosted Keys (`counts`, recent_counts) first, the most often met
+    first (ties keep their place), then every other Key in its place; near-twins stay `gap` apart."""
+    place = {k: i for i, k in enumerate(keys)}
+    first = sorted((k for k in keys if k in counts), key=lambda k: (-counts[k], place[k]))
+    return spaced(first + [k for k in keys if k not in counts], lambda k: k, apart, gap)

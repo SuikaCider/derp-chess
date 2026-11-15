@@ -64,6 +64,7 @@ DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 2}
 RETIRED_TAG = "derp_chess::retired"
 INTRODUCED_PREFIX = "derp_chess::introduced::"
 DEFAULT_PUZZLES_PER_WEEK = 15
+DEFAULT_BOOST_GAMES, DEFAULT_BOOST_DAYS = 4, 14   # own-games boost: met in ≥4 games within 14 days
 DEFAULT_PUZZLE_DEPTH = 14   # Mode 2 scans every move of every game: a shallower search, each card confirmed at sync's depth
 
 
@@ -474,7 +475,8 @@ def build_openings(s, games):
     finally:
         engine.close()
     twin_of = twins.find(white + black, puns)
-    wave = notes_mod.ordered(white, black, twins.apart(white + black, puns))
+    apart = twins.apart(white + black, puns)
+    wave = notes_mod.ordered(white, black, apart)
     notes = [notes_mod.note(cd, parent, twins.text(twin_of[k]) if (k := notes_mod.card_key(cd)) in twin_of else '',
                             callouts.get(k)) for cd in wave]
     for n in notes:
@@ -484,6 +486,7 @@ def build_openings(s, games):
         print(f'  UNKNOWN    opening name: {name}')
     return {'white': [asdict(cd) for cd in white], 'black': [asdict(cd) for cd in black], 'notes': notes,
             'terms': [terms_mod.note(t, parent) for t in term_list],
+            'apart': sorted(sorted(pair) for pair in apart),
             'term_dependencies': {t.key: sorted(t.keys) for t in term_list}}
 
 
@@ -527,12 +530,42 @@ def analyze(s, scope, rebuild_puzzles=False):
         path = base / 'analysis' / 'opening-content.json'
         try:
             openings = pipeline.read_result(path, fingerprint)['payload']
+            if 'apart' not in openings:
+                raise ValueError('saved content predates the own-games boost')
             print('  OPENINGS   reusing completed content; study gates will be read during apply')
         except (OSError, ValueError, KeyError, TypeError):
             openings = build_openings(s, games)
             pipeline.write_result(path, fingerprint, openings)
         result['openings'] = openings
+        cards = {n['fields']['Key'] for n in openings['notes']}
+        result['reached'] = {k: v for k, v in games_mod.reached(games, user, since).items() if k in cards}
     return result
+
+
+def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset()):
+    """Own-games boost (PRD §6): a card whose position the user reached in at least `boost_games` games
+    in the last `boost_days` days opens now and goes first in the new-card order, the most often met
+    first; a `studied` card holds no new-card place, so it is not moved. Adds the boosted Keys to
+    `open_cards`; returns `notes` in the boosted order."""
+    c = s['cards']
+    counts = notes_mod.recent_counts(result.get('reached', {}), today or dt.date.today(),
+                                     int(c.get('boost_days', DEFAULT_BOOST_DAYS)),
+                                     int(c.get('boost_games', DEFAULT_BOOST_GAMES)))
+    by_key = {n['fields']['Key']: n for n in notes}
+    counts = {k: v for k, v in counts.items() if k in by_key}
+    opened = sorted(set(counts) - open_cards)
+    open_cards |= set(counts)
+    apart = {frozenset(pair) for pair in result['openings'].get('apart', [])}
+    order = notes_mod.boosted(list(by_key), {k: v for k, v in counts.items() if k not in studied}, apart)
+    r.out(f"  BOOST      {len(counts)} card(s) met in ≥{c.get('boost_games', DEFAULT_BOOST_GAMES)} games in "
+          f"{c.get('boost_days', DEFAULT_BOOST_DAYS)} days · first in the new-card order · {len(opened)} opened by it")
+    paths = {notes_mod.card_key(cd): cd for side in ('white', 'black')
+             for cd in (Card(**x) for x in result['openings'].get(side, []))}
+    for k in sorted(counts, key=lambda k: -counts[k]):
+        cd = paths.get(k)
+        where = f'{cd.side:<5} {notes_mod.numbered(cd.path)}' if cd else by_key[k]['fields']['Line']
+        r.out(f"    {counts[k]:3}x  {where}{'   (studied: keeps its place)' if k in studied else ''}")
+    return [by_key[k] for k in order]
 
 
 def apply_analysis(s, result, dry_run=False, anki=None):
@@ -562,6 +595,7 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         open_cards = {notes_mod.card_key(cd) for cards in (white, black)
                       for cd in notes_mod.unlocked(cards, intervals, gate, opened)}
         notes = content['notes']
+        boost = boosted_order(s, result, notes, open_cards, r, studied=read_reviewed(anki))
         for cd in notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate):
             print(f'  LINE DONE  {cd.side} {notes_mod.numbered(cd.path + [cd.answer])}')
         known = note_keys(anki, MODEL)
@@ -569,7 +603,7 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         if r.failures:
             return 1
         sync_suspension(anki, notes, open_cards, known, dry_run, r, model=MODEL, label='OPEN')
-        sync_order(anki, notes, dry_run, r)
+        sync_order(anki, boost, dry_run, r)
         if r.failures:
             return 1
         reviewed = read_reviewed(anki)

@@ -74,6 +74,11 @@ too when at least 3% of players at your level play them. When a line runs out of
 "LINE DONE": go deeper (lower `min_reach_percent`) or pick a new opening. Running it again updates
 cards in place; it never duplicates or deletes one. Close any open Anki editor first: it can undo a write.
 
+**Positions you keep meeting come first.** A card whose position you reached in at least 4 of your
+games in the last 14 days (`boost_games`, `boost_days`) opens at once, without waiting for the 7-day
+gate, and goes to the front of your new cards, the most often met first. Near-twins still stay
+apart, and cards you have studied keep their place. Sync lists these cards under `BOOST`.
+
 Before it writes anything, sync syncs Anki with AnkiWeb, so cards you studied on your phone count as
 studied. It then lines up the cards you have not studied yet: shallowest first, White and Black
 taking turns, near-twins at least 7 places apart (below). Cards you have studied keep their place.

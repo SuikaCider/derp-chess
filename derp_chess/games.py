@@ -106,3 +106,28 @@ def met(games: list[dict], username: str, side: str, since: str = "") -> dict[st
             except ValueError:
                 break
     return out
+
+
+def reached(games: list[dict], username: str, since: str = "") -> dict[str, list[str]]:
+    """{position key: the local ISO date of each game where the user reached it, to move after the
+    opponent's move}, both colours, each game counted once per position (PRD §6 own-games boost)."""
+    user, start = username.lower(), since_ms(since)
+    out: dict[str, list[str]] = {}
+    for g in games:
+        side = next((c for c in ("white", "black") if player_id(g, c) == user), None)
+        if side is None or g.get("variant", "standard") != "standard" or g.get("initialFen"):
+            continue
+        if start is not None and g.get("createdAt", 0) < start:
+            continue
+        day = dt.datetime.fromtimestamp(g.get("createdAt", 0) / 1000).date().isoformat()
+        board, seen = chess.Board(), set()
+        for san in g.get("moves", "").split():
+            users_move = board.turn == (chess.WHITE if side == "white" else chess.BLACK)
+            try:
+                board.push_san(san)
+            except ValueError:
+                break
+            if not users_move and (k := key(board)) not in seen:
+                seen.add(k)
+                out.setdefault(k, []).append(day)
+    return out

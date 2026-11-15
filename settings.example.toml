@@ -30,6 +30,8 @@ own_games_min_share_percent = 3.0   # a reply from your own games counts if it h
 black_first_moves = 5         # Black's answers to White's N most common first moves
 near_tie_pawns = 0.3          # engine moves this close count as a tie
 gate_days = 7                 # follow-up cards unlock once a card's interval reaches this many days
+boost_games = 4               # a card whose position you reached in this many of your games...
+boost_days = 14               # ...within this many days opens now and comes first among new cards
 
 [anki]
 parent_deck = "Chess"                     # your existing deck to file the cards under ("" = top level)

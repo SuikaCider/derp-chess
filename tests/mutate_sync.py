@@ -17,6 +17,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 MUTANTS = [  # (label, file, old text, new text)
+    ("boost window includes day 14", "derp_chess/notes.py", "0 <= (today - dt.date.fromisoformat(d)).days < days",
+     "0 <= (today - dt.date.fromisoformat(d)).days <= days"),
+    ("boost threshold off by one", "derp_chess/notes.py", "if n >= min_games:", "if n > min_games:"),
+    ("boost least-met first", "derp_chess/notes.py", "key=lambda k: (-counts[k], place[k])", "key=lambda k: (counts[k], place[k])"),
+    ("boost ignores near-twins", "derp_chess/notes.py",
+     "return spaced(first + [k for k in keys if k not in counts], lambda k: k, apart, gap)",
+     "return first + [k for k in keys if k not in counts]"),
+    ("boost moves studied cards ahead", "sync.py", "{k: v for k, v in counts.items() if k not in studied}", "counts"),
+    ("boost does not open locked cards", "sync.py", "    open_cards |= set(counts)\n", ""),
+    ("reached counts the user's own moves", "derp_chess/games.py", "if not users_move and (k := key(board)) not in seen:",
+     "if (k := key(board)) not in seen:"),
     ("weekly prior additions ignored", "sync.py", 'remaining = max(0, limit - used)', 'remaining = limit'),
     ("weekly existing updates consume quota", "sync.py", 'if n["fields"]["Key"] in existing:', 'if False:'),
     ("weekly history removed on update", "sync.py", ' or tag.startswith(INTRODUCED_PREFIX)', ''),

@@ -136,6 +136,58 @@ def test_order() -> None:
           got == ["d4", "e4", "e4 e5 Bc4", "e4 e5 Nf3"], str(got))
 
 
+def test_boost() -> None:
+    """PRD §6 own-games boost: positions met in >= boost_games games within boost_days open and go first."""
+    import datetime as dt
+    from derp_chess import games as G
+    day = lambda iso: int(dt.datetime.fromisoformat(iso + "T12:00").timestamp() * 1000)   # noqa: E731
+    me = lambda colour: {colour: {"user": {"id": "me"}}}                                   # noqa: E731
+    games = [{"players": me("white"), "moves": "e4 e5 Nf3 Nc6 Bc4", "createdAt": day("2026-11-10")},
+             {"players": me("white"), "moves": "e4 e5 Nf3 Nf6", "createdAt": day("2026-11-11")},
+             {"players": me("black"), "moves": "e4 e5 Nf3 Nc6", "createdAt": day("2026-11-12")},
+             {"players": {"white": {"user": {"id": "other"}}}, "moves": "e4 e5", "createdAt": day("2026-11-12")}]
+    got = G.reached(games, "Me")
+    b = chess.Board()
+    b.push_san("e4"); b.push_san("e5")
+    check("reached: the user's position after the opponent's move, one date per game",
+          got.get(key(b)) == ["2026-11-10", "2026-11-11"], got.get(key(b)))
+    b2 = chess.Board()
+    b2.push_san("e4")
+    check("reached: as Black, the position after White's move counts", got.get(key(b2)) == ["2026-11-12"])
+    for san in ("Nf3", "Nc6", "Bc4"):
+        b.push_san(san)
+    check("reached: a position after the user's own move does not count", key(b) not in got)
+    check("reached: since leaves older games out",
+          all("2026-11-10" not in v for v in G.reached(games, "me", "2026-11-11").values()))
+    today = dt.date(2026, 11, 15)
+    dates = {"a": ["2026-11-15", "2026-11-02", "2026-11-03", "2026-11-04"],      # 13 days back counts
+             "b": ["2026-11-15", "2026-11-14", "2026-11-13", "2026-11-01"],      # 14 days back does not
+             "c": ["2026-11-15"] * 5}
+    check("recent_counts: >= 4 games within 14 days, today included, day 14 out",
+          N.recent_counts(dates, today, 14, 4) == {"a": 4, "c": 5}, N.recent_counts(dates, today, 14, 4))
+    check("recent_counts: the threshold is the setting", set(N.recent_counts(dates, today, 14, 3)) == {"a", "b", "c"})
+    keys = list("pqrstuvw")
+    got = N.boosted(keys, {"t": 5, "v": 9, "r": 5})
+    check("boosted: most often met first, ties keep their place, the rest keep theirs",
+          got == list("vrtpqsuw"), "".join(got))
+    got = N.boosted(keys, {"t": 5, "v": 9}, {frozenset("tv")}, gap=3)
+    check("boosted: near-twins stay apart", got.index("t") - got.index("v") >= 3, "".join(got))
+    check("boosted: no counts → the order is unchanged", N.boosted(keys, {}) == keys)
+    notes = [{"fields": {"Key": k, "Side": "White", "Line": k}} for k in keys]
+    s = {"cards": {"boost_games": 4, "boost_days": 14}}
+    result = {"reached": {"s": ["2026-11-15"] * 4, "zz": ["2026-11-15"] * 9, "p": ["2026-11-15"] * 3},
+              "openings": {"apart": []}}
+    open_cards = {"p"}
+    out = sync.boosted_order(s, result, notes, open_cards, sync.Report(), today)
+    check("boosted_order: a boosted locked card opens", open_cards == {"p", "s"}, open_cards)
+    check("boosted_order: boosted note first, a Key with no note ignored",
+          [n["fields"]["Key"] for n in out] == list("spqrtuvw"), [n["fields"]["Key"] for n in out])
+    result["reached"]["v"] = ["2026-11-15"] * 8
+    out = sync.boosted_order(s, result, notes, set(), sync.Report(), today, studied={"v"})
+    check("boosted_order: a studied card is not moved ahead (it holds no new-card place)",
+          [n["fields"]["Key"] for n in out] == list("spqrtuvw"), [n["fields"]["Key"] for n in out])
+
+
 def test_gate() -> None:
     """PRD §6: follow-ups unlock once their parent card's interval reaches the gate."""
     w = [card("White", "e4 e5", "Nf3", 60), card("White", "e4 c5", "Nf3", 30),
@@ -899,7 +951,7 @@ def test_weekly_admission() -> None:
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
     test_weekly_admission()
-    for t in (test_notes, test_order, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
+    for t in (test_notes, test_order, test_boost, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
               test_puzzle_sync, test_new_field_dry_run, test_batched_card_reads, test_retire_blunders):
         try:
             t()
