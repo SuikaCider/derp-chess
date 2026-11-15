@@ -144,6 +144,16 @@
 .dc-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .dc-arrow-line { stroke: #f0883e; stroke-width: 0.17; stroke-linecap: round; opacity: 0.9; }
 .dc-arrow-head { fill: #f0883e; opacity: 0.9; }
+/* a puzzle front's colour cues: the game move (red) and the reply Intro names (purple), ring + arrow + words */
+.dc-arrow-line.dc-cue-you { stroke: #f2554c; }
+.dc-arrow-head.dc-cue-you { fill: #f2554c; }
+.dc-arrow-line.dc-cue-reply { stroke: #b48cff; }
+.dc-arrow-head.dc-cue-reply { fill: #b48cff; }
+.dc-cue-ring { fill: none; stroke-width: 0.08; opacity: 0.95; }
+.dc-cue-ring.dc-cue-you { stroke: #f2554c; }
+.dc-cue-ring.dc-cue-reply { stroke: #b48cff; }
+.dc .dc-banner-title span.dc-cue-you { color: #ff7a72 !important; }
+.dc .dc-banner-title span.dc-cue-reply { color: #c4a3ff !important; }
 .dc-strip.dc-strip-tap { flex-wrap: wrap; justify-content: center; gap: 2px; }
 /* the front's strip: the back's move chips as plain text, its "?" chip as wide as the answer, so both wrap alike */
 .dc .dc-strip span.dc-mv { padding: 3px 4px; border-radius: 6px; color: #a3abb4; }

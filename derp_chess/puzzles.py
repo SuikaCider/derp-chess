@@ -472,6 +472,11 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
             puns.append(mine)
         mine.update(kind="blunder", reply=line_uci,
                     text=GAME_MOVE + f"{punish.sequence_text(after, line, after.ply())} {result}.")
+    # The front's colour cues: the game move (and, on a Blunder, the reply Intro names) circled with an
+    # arrow, and the same words in Intro coloured to match. The labels are Intro's own words.
+    mine["game_label"] = game_label
+    if kind != "opportunity":
+        mine["reply_label"] = _label(after, line[0])
     strip, lo = _strip(moves, plies)
     side = "White" if b.turn == chess.WHITE else "Black"
     when = dt.datetime.fromtimestamp(game.get("createdAt", 0) / 1000)

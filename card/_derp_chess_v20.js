@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 19.
+ * Derp Chess card script, note type version 20.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 19;
+  var VERSION = 20;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -285,6 +285,7 @@
   }
 
   // Arrows from square to square (a double attack: the attacker to each thing it hits); [] clears them.
+  // A third item ('you' / 'reply') makes it a puzzle front's colour cue: coloured, starting at its ring.
   function drawArrows(board, pairs) {
     var svg = board.arrows;
     if (!svg) return;
@@ -294,16 +295,61 @@
       var x1 = a.col + 0.5, y1 = a.row + 0.5, x2 = b.col + 0.5, y2 = b.row + 0.5;
       var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / len, uy = dy / len;
       var head = 0.42, w = 0.17, ex = x2 - ux * 0.18, ey = y2 - uy * 0.18, bx = ex - ux * head, by = ey - uy * head;
+      var cue = p[2] ? ' dc-cue-' + p[2] : '', start = p[2] ? 0.46 : 0.25;
       var line = document.createElementNS(SVG_NS, 'line');
-      line.setAttribute('x1', x1 + ux * 0.25); line.setAttribute('y1', y1 + uy * 0.25);
+      line.setAttribute('x1', x1 + ux * start); line.setAttribute('y1', y1 + uy * start);
       line.setAttribute('x2', bx); line.setAttribute('y2', by);
-      line.setAttribute('class', 'dc-arrow-line');
+      line.setAttribute('class', 'dc-arrow-line' + cue);
       var tip = document.createElementNS(SVG_NS, 'polygon');
       tip.setAttribute('points', [ex, ey, bx - uy * w * 1.6, by + ux * w * 1.6, bx + uy * w * 1.6, by - ux * w * 1.6].join(' '));
-      tip.setAttribute('class', 'dc-arrow-head');
+      tip.setAttribute('class', 'dc-arrow-head' + cue);
       svg.appendChild(line);
       svg.appendChild(tip);
     });
+  }
+
+  // A puzzle front's colour cues: the game move's piece ringed with an arrow in red, the
+  // reply Intro names in purple. Built from the Punishments entry sync marks with game_label; none = null.
+  function gameCues(card) {
+    var g = null;
+    card.punishments.forEach(function (p) { if (!g && p && p.game_label && p.move) g = p; });
+    if (!g) return null;
+    var c = { you: g.game_label, reply: null, list: [{ uci: g.move, who: 'you' }] };
+    if (g.reply_label && g.reply && g.reply[0]) {
+      c.reply = g.reply_label;
+      c.list.push({ uci: g.reply[0], who: 'reply' });
+    }
+    return c;
+  }
+
+  function drawCues(board, list) {
+    drawArrows(board, list.map(function (c) { return [c.uci.slice(0, 2), c.uci.slice(2, 4), c.who]; }));
+    list.forEach(function (c) {
+      var a = cellOf(c.uci.slice(0, 2), board.flipped);
+      var ring = document.createElementNS(SVG_NS, 'circle');
+      ring.setAttribute('cx', a.col + 0.5); ring.setAttribute('cy', a.row + 0.5); ring.setAttribute('r', 0.44);
+      ring.setAttribute('class', 'dc-cue-ring dc-cue-' + c.who);
+      if (board.arrows) board.arrows.appendChild(ring);
+    });
+  }
+
+  // The banner's Intro with the cued moves' words coloured to match their arrows (text nodes, no HTML).
+  function colourTitle(el, cues) {
+    var t = el.querySelector('.dc-banner-title');
+    if (!t || !cues) return;
+    var text = t.textContent, at = 0;
+    t.textContent = '';
+    [[cues.you, 'you'], [cues.reply, 'reply']].forEach(function (m) {
+      var i = m[0] ? text.indexOf(m[0], at) : -1;
+      if (i < 0) return;
+      t.appendChild(document.createTextNode(text.slice(at, i)));
+      var s = document.createElement('span');
+      s.className = 'dc-cue-' + m[1];
+      s.textContent = m[0];
+      t.appendChild(s);
+      at = i + m[0].length;
+    });
+    t.appendChild(document.createTextNode(text.slice(at)));
   }
 
   function markSquares(board, marks) {
@@ -370,6 +416,9 @@
     var missed = false;     // any wrong move on this showing of the card
     var shown = false;      // watching a replay keeps this showing an Again, including after Reset
     var cur = null;         // the line playing now (stepper), if any
+    var cues = gameCues(card), cuesOn = !!cues;   // the colour cues: up until the first tap; back on Reset or a miss
+    function showCues() { if (cues && cuesOn) drawCues(board, cues.list); }
+    function hideCues() { if (cuesOn) { cuesOn = false; drawArrows(board, []); } }
     var promotion = document.createElement('div');
     promotion.className = 'dc-buttons dc-promotion';
     promotion.hidden = true;
@@ -411,7 +460,7 @@
     function idleBanner() {
       if (card.error) { setBanner(el, 'x', card.error, 'Edit the note to fix it.'); return; }
       if (st.hint) setBanner(el, '', 'Hint: the ringed piece moves.', 'Where it goes is still up to you.');
-      else if (field(el, 'Intro')) setBanner(el, '', field(el, 'Intro'), 'Tap a piece, then the square it moves to.');
+      else if (field(el, 'Intro')) { setBanner(el, '', field(el, 'Intro'), 'Tap a piece, then the square it moves to.'); colourTitle(el, cues); }
       else setBanner(el, '', 'Tap a piece, then the square it moves to.', 'One move. The card checks the final position.');
     }
 
@@ -422,6 +471,8 @@
       controls(el, false);
       st = fresh();
       drawArrows(board, []);
+      cuesOn = !!cues;
+      showCues();
       paint(true);
       setFeel('');
       setBanner(el, icon === undefined ? 'x' : icon, title, sub);
@@ -485,6 +536,7 @@
 
     function tap(sq) {
       if (st.busy || st.result || st.promotion || card.error) return;
+      hideCues();
       var m = st.pos[sq];
       if (m && m.pc.charAt(0) === card.side) {
         st.sel = st.sel === sq ? null : sq;
@@ -510,6 +562,9 @@
       cur = null;
       controls(el, false);
       st = fresh();
+      cuesOn = !!cues;
+      drawArrows(board, []);
+      showCues();
       paint(true);
       setFeel('');
       idleBanner();
@@ -520,6 +575,7 @@
       token++;
       setFeel('');
       shown = true;
+      hideCues();
       remember(card.key, 'shown');
       st = fresh();
       var sf = parseInt(field(el, 'ShowFrom'), 10), game = !isNaN(sf);
@@ -550,6 +606,7 @@
 
     function toggleHint() {
       if (st.busy || st.result || st.promotion) return;
+      hideCues();
       st.hint = !st.hint;
       paint(true);
       idleBanner();
@@ -564,9 +621,14 @@
       st.busy = true;
       paint(false);
       setBanner(el, '', intro, '');
-      later(INTRO_MS, function () { st = fresh(); paint(true); setBanner(el, '', intro, 'Tap a piece, then the square it moves to.'); });
+      colourTitle(el, cues);
+      later(INTRO_MS, function () {
+        st = fresh(); paint(true); showCues();
+        setBanner(el, '', intro, 'Tap a piece, then the square it moves to.'); colourTitle(el, cues);
+      });
     } else {
       paint(false);
+      showCues();
       idleBanner();
     }
 
@@ -1017,13 +1079,15 @@
     var ban = el.querySelector('.dc-banner'), ic = el.querySelector('.dc-icon');
     var t = el.querySelector('.dc-banner-title'), s = el.querySelector('.dc-banner-sub');
     if (!ban || !ic || !t || !s || el.getAttribute('data-face') === 'back') return;
-    var keep = [ic.className, ic.innerHTML, t.textContent, s.textContent], most = 0;
+    var keep = [ic.className, ic.innerHTML, Array.prototype.slice.call(t.childNodes), s.textContent], most = 0;   // the title's nodes: Intro's coloured words survive
     ban.style.minHeight = '';
     frontMessages(el, readCard(el)).forEach(function (m) {
       setBanner(el, m[0], m[1], m[2]);
       most = Math.max(most, ban.getBoundingClientRect().height);
     });
-    ic.className = keep[0]; ic.innerHTML = keep[1]; t.textContent = keep[2]; s.textContent = keep[3];
+    ic.className = keep[0]; ic.innerHTML = keep[1]; s.textContent = keep[3];
+    t.textContent = '';
+    keep[2].forEach(function (n) { t.appendChild(n); });
     ban.style.minHeight = Math.ceil(most) + 'px';
   }
 
