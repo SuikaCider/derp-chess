@@ -152,6 +152,15 @@ class PipelineTests(unittest.TestCase):
         a.writes.clear();sync.sync_order(a,notes,False,r)
         self.assertEqual(a.writes,[])
 
+    def test_one_sync_at_a_time(self):
+        with tempfile.TemporaryDirectory() as d:
+            first=sync.hold_lock(Path(d))
+            self.assertIsNotNone(first)
+            self.assertIsNone(sync.hold_lock(Path(d)))
+            first.close()
+            again=sync.hold_lock(Path(d))
+            self.assertIsNotNone(again); again.close()
+
     def test_duplicate_repair_reads_every_new_card_in_batches(self):
         a=fixtures.FakeAnki(); r=sync.Report(out=lambda _:None)
         notes=fixtures.wave_notes();sync.sync_notes(a,notes,False,r)

@@ -50,6 +50,7 @@ Use matching `--only` scopes when analyzing and applying; the default is `all`.
 `--apply-only --dry-run` previews a saved plan without changing Anki. Every apply still enforces the
 current weekly allowance and reads current review progress. If a write fails, retry `--apply-only`;
 do not repeat analysis. A settings/rules mismatch refuses an old plan and requires fresh analysis.
+Only one `sync.py` runs per data folder at a time: a second one stops at once and changes nothing.
 
 Completed game results, including **no qualifying puzzle**, live in `~/DerpChess/analysis/games/`.
 A changed game is reviewed again; interrupted or invalid games are never marked complete. New games

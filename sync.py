@@ -616,6 +616,22 @@ class Tee:
             stream.flush()
 
 
+def hold_lock(folder: Path):
+    """One sync at a time per data folder: an open, locked file the caller keeps until it exits, or None
+    when another run holds it. The operating system frees the lock when a run ends, even on a crash."""
+    try:
+        import fcntl
+    except ImportError:                     # Windows: no lock
+        return contextlib.nullcontext()
+    handle = (folder / 'sync.lock').open('w')
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description='Analyze new games, save results, then apply to Anki.')
     stages = ap.add_mutually_exclusive_group()
@@ -642,6 +658,9 @@ def main() -> int:
         print(RULE)
         code = 1
         try:
+            lock = hold_lock(s['_dir'])
+            if lock is None:
+                raise RuntimeError('another sync.py is already running on this data folder; wait for it to finish')
             fingerprint = plan_recipe(s, args.only)
             if args.apply_only:
                 result = pipeline.read_result(plan, fingerprint)['payload']
