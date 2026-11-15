@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import card_harness  # noqa: E402
 from derp_chess import games as G  # noqa: E402
 from derp_chess import notes as N  # noqa: E402
-from derp_chess import punish, puzzles, steps, twins  # noqa: E402
+from derp_chess import direction, punish, puzzles, steps, twins  # noqa: E402
 from derp_chess import settings as settings_mod  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
 from derp_chess.explorer import Explorer  # noqa: E402
@@ -105,15 +105,17 @@ def main() -> int:
                 keep = " ".join(cd.path).startswith(flt)
             if not keep:
                 continue
+            co, _ = direction.with_direction(cd, co, en, ex, s["band"]["strong_ratings"],
+                                             round(c["near_tie_pawns"] * 100), direction.load_notes())
             note = N.note(cd, "08 Chess", twins.text(tw[k]) if k in tw else "", co)
             note["fields"]["Punishments"] = json.dumps(steps.front_lines(cd, puns[k], en, ex, s["band"]["ratings"]),
                                                        ensure_ascii=False)
             d = out / f"card{n}"
             render(d, "08 Chess::1 Openings", note["fields"], note["tags"])
-            st = json.loads(co[1])["steps"] if co else []
+            st = json.loads(co[1])["steps"]
             pick = next((j for j, x in enumerate(st) if x["arrows"]), max(len(st) - 1, 0))
             moves = len(st[pick]["setup"]) + len(st[pick]["play"]) if st else 0
-            print(f"  {d}  {note['fields']['Side']}  btn:step{pick}  {moves} moves  {co[0] if co else '-'}  "
+            print(f"  {d}  {note['fields']['Side']}  btn:step{pick}  {moves} moves  {co[0] or '-'}  "
                   f"{N.numbered(cd.path)}")
             n += 1
     finally:

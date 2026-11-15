@@ -1,0 +1,181 @@
+# "Where it heads" notes for the opening card's back (derp_chess/direction.py; PRD §12 "Direction").
+# One note per side (the user's colour) and opening name; a card uses the note whose name is the
+# longest prefix of its opening's name ("Italian Game" covers "Italian Game: Two Knights Defense").
+# Rules (checked on every card a note lands on; a failing note is left off that card):
+#   - every move named is numbered ("3.Bc4", "3…a6") and is the move the card's line or the strong
+#     continuation plays there; no piece move without a number
+#   - every square claim gets an arrow [from, to, "mine" | "theirs"]: that side's piece on `from`
+#     attacks `to` on the card's board after its answer
+# Words for a beginner: no names without what they mean, no engine numbers.
+
+# ---- White ----
+
+[[note]]
+side = "White"
+name = "King's Knight Opening"
+text = "2.Nf3 brings out a knight and attacks Black's e5 pawn."
+arrows = [["f3", "e5", "mine"]]
+
+[[note]]
+side = "White"
+name = "Italian Game"
+text = "The Italian Game: your bishop on c4 aims at f7, Black's weak spot early on."
+arrows = [["c4", "f7", "mine"]]
+
+[[note]]
+side = "White"
+name = "Petrov's Defense"
+text = "The Petrov: Black met 2.Nf3 with 2…Nf6, attacking your e4 pawn instead of defending e5."
+arrows = []
+
+[[note]]
+side = "White"
+name = "Philidor Defense"
+text = "The Philidor: Black guards e5 with 2…d6, which blocks in Black's bishop on f8."
+arrows = []
+
+[[note]]
+side = "White"
+name = "King's Pawn Game"
+text = "Black's second move is a rare one, and strong players punish it straight away."
+arrows = []
+
+[[note]]
+side = "White"
+name = "Elephant Gambit"
+text = "The Elephant Gambit: Black hits e4 at once. After 3.exd5 you are a pawn up and e5 is loose."
+arrows = [["f3", "e5", "mine"]]
+
+[[note]]
+side = "White"
+name = "Sicilian Defense"
+text = "The Sicilian: 1…c5 fights for the centre from the side instead of with a pawn on e5."
+arrows = []
+
+[[note]]
+side = "White"
+name = "French Defense"
+text = "The French: 1…e6 prepares d5, but can leave Black's bishop on c8 stuck behind e6."
+arrows = []
+
+[[note]]
+side = "White"
+name = "Caro-Kann Defense"
+text = "The Caro-Kann: 1…c6 prepares d5, so that pawn is backed up when it arrives."
+arrows = []
+
+[[note]]
+side = "White"
+name = "Scandinavian Defense"
+text = "The Scandinavian: 1…d5 hits your e4 pawn at once. If Black's queen takes back, your knight can attack it."
+arrows = []
+
+# ---- Black ----
+
+[[note]]
+side = "Black"
+name = "King's Pawn Game"
+text = "1…e5 takes your share of the centre and opens lines for your queen and bishop."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "King's Knight Opening"
+text = "White's knight attacks e5; 2…Nc6 defends it and brings out a piece."
+arrows = [["f3", "e5", "theirs"], ["c6", "e5", "mine"]]
+
+[[note]]
+side = "Black"
+name = "Italian Game"
+text = "The Italian Game: White's bishop on c4 aims at f7, the weak spot beside your king, so castle early."
+arrows = [["c4", "f7", "theirs"]]
+
+[[note]]
+side = "Black"
+name = "Ruy Lopez"
+text = "The Ruy Lopez starts with 3.Bb5, hitting the knight that guards e5; 3…a6 asks the bishop to retreat or trade."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "Scotch Game"
+text = "The Scotch: White pushes the d-pawn two squares early to open the centre, so pieces get active fast."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "Four Knights Game"
+text = "The Four Knights: all four knights come out early. It is a calm, solid opening."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "Vienna Game"
+text = "The Vienna: White's queen-side knight comes out first, often to push the f-pawn later. 2…Nf6 eyes e4."
+arrows = [["f6", "e4", "mine"]]
+
+[[note]]
+side = "Black"
+name = "Bishop's Opening"
+text = "The Bishop's Opening: White's bishop aims at f7 at once. 2…Nf6 develops and hits e4."
+arrows = [["c4", "f7", "theirs"], ["f6", "e4", "mine"]]
+
+[[note]]
+side = "Black"
+name = "Petrov's Defense"
+text = "3…Nxe4 takes White's centre pawn, and your pieces come out quickly after."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "Ponziani Opening"
+text = "The Ponziani: 3.c3 prepares d4 but takes c3 from White's knight. 3…Nf6 hits e4 at once."
+arrows = [["f6", "e4", "mine"]]
+
+[[note]]
+side = "Black"
+name = "Center Game Accepted"
+text = "Take with 2…exd4. If White's queen takes back, it is out early and a knight can chase it."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "Center Game"
+text = "The Center Game: White's queen came out early on d4, and 3…Nc6 developed with an attack on it."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "Danish Gambit Accepted"
+text = "The Danish Gambit gives pawns for fast development. Take with 3…dxc3, then develop quickly."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "King's Gambit Accepted"
+text = "The King's Gambit: White gave the f-pawn to open the f-file towards your king; 2…exf4 took it."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "English Opening"
+text = "1.c4 is the English, a start from the side. 1…e5 takes the centre."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "Indian Defense"
+text = "1…Nf6 develops and stops e4 for now, keeping your plans open."
+arrows = [["f6", "e4", "mine"]]
+
+[[note]]
+side = "Black"
+name = "Van't Kruijs Opening"
+text = "1.e3 is a quiet start; take the centre with 1…d5."
+arrows = []
+
+[[note]]
+side = "Black"
+name = "Zukertort Opening"
+text = "1.Nf3 controls the centre from a distance; 1…d5 puts a pawn right in it."
+arrows = []

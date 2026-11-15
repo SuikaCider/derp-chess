@@ -18,13 +18,13 @@ def recipe(settings: dict, scope: str) -> str:
     """Fingerprint output-affecting settings/code, never credentials or daily allowances."""
     package = Path(__file__).parent
     names = ('puzzles', 'punish', 'steps', 'notes', 'engine', 'pipeline') if scope == 'puzzles' else (
-        'tree', 'notes', 'terms', 'twins', 'steps', 'punish', 'engine', 'pipeline')
+        'tree', 'notes', 'terms', 'twins', 'steps', 'punish', 'engine', 'pipeline', 'direction')
     code = {n: hashlib.sha256((package / f'{n}.py').read_bytes()).hexdigest() for n in names}
     if scope == 'openings':
         orchestration = (package.parent / 'sync.py').read_text()
         generation = orchestration.split('def build_openings(', 1)[1].split('def plan_recipe(', 1)[0]
         code['build_openings'] = hashlib.sha256(generation.encode()).hexdigest()
-        code.update({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (package / 'openings').glob('*.tsv')})
+        code.update({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((package / 'openings').glob('*.tsv')) + sorted((package / 'openings').glob('*.toml'))})
     li = settings['lichess']
     config = {k: settings.get(k, {}) for k in ('stockfish', 'puzzles', 'band', 'cards', 'repertoire')}
     if scope == 'puzzles':

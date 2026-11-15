@@ -1,0 +1,173 @@
+"""Direction: two step buttons on an opening card's back (PRD §12 "Direction").
+
+1. **Why <move>** — from the data the card was built from: Stockfish's clear best, or, on a near-tie,
+   which of the tied moves strong players (the 2000+ band) choose most.
+2. **Where it heads** — the opening family's note (openings/direction-notes.toml, one per side and
+   name) and what strong players do next: the strong band's most-played continuation.
+
+A note is checked on every card it lands on (`problems`): each arrow it draws starts on a piece of the
+side it names and attacks its target on the card's board, and every move it names (always numbered,
+"3.Bc4") is the move played at that point of the card's line or the strong continuation. A note that
+fails on a card is left off that card; sync prints why.
+"""
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from pathlib import Path
+
+import chess
+
+NOTES_FILE = Path(__file__).parent / "openings" / "direction-notes.toml"
+LINE_PLIES = 6           # how far the strong continuation is followed
+LINE_MIN_GAMES = 50      # a position with fewer strong-band games ends it
+
+_NUMBERED = re.compile(r"(\d+)(\.|…)(O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)")
+_BARE_PIECE_MOVE = re.compile(r"(?<![\w.…])[KQRBN]x?[a-h][1-8]\b")
+
+
+def load_notes(path: Path = NOTES_FILE) -> list[dict]:
+    """[{side, name, text, arrows: [[from, to, "mine" | "theirs"]]}] in file order."""
+    if not path.exists():
+        return []
+    return tomllib.loads(path.read_text(encoding="utf-8")).get("note", [])
+
+
+def numbered_from(plies_before: int, sans: list[str]) -> str:
+    """'3…Bc5 4.c3 Nf6' — moves numbered from where they start (`plies_before` half-moves in)."""
+    out = []
+    for i, san in enumerate(sans):
+        ply = plies_before + i
+        if ply % 2 == 0:
+            out.append(f"{ply // 2 + 1}.{san}")
+        else:
+            out.append(f"{ply // 2 + 1}…{san}" if i == 0 else san)
+    return " ".join(out)
+
+
+def strong_line(board: chess.Board, explorer, strong: list[int],
+                plies: int = LINE_PLIES, min_games: int = LINE_MIN_GAMES) -> list[str]:
+    """The strong band's most-played moves from `board`, ply by ply, while the position has
+    `min_games` strong-band games."""
+    b, out = board.copy(), []
+    for _ in range(plies):
+        total, moves = explorer.moves(b, strong)
+        if total < min_games or not moves:
+            break
+        out.append(moves[0]["san"])
+        b.push_san(moves[0]["san"])
+    return out
+
+
+def _listed(names: list[str]) -> str:
+    return " and ".join(names) if len(names) < 3 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def why_text(answer: str, how: str, top: list[tuple[str, int]], strong_games: dict[str, int],
+             strong_total: int, tie_cp: int) -> str:
+    """Step 1's words. `top` = Engine.top at the card's position; `strong_games` = {san: games}."""
+    best = top[0][1]
+    tied = [san for san, cp in top if best - cp <= tie_cp]
+    pct = lambda san: round(100 * strong_games.get(san, 0) / strong_total) if strong_total else 0
+    lead = f"Why {answer}: " + ("your chosen opening. " if how == "pinned" else "")
+    if answer not in tied:
+        return lead + f"Stockfish prefers {top[0][0]} here; {answer} is the move your repertoire plays."
+    if len(tied) == 1:
+        if len(top) < 2:
+            return lead + "Stockfish's clear best here."
+        gap = (best - top[1][1]) / 100
+        return lead + f"Stockfish's clear best here; its next choice, {top[1][0]}, is {gap:.1f} pawns worse."
+    others = [s for s in tied if s != answer]
+    alt = max(others, key=lambda s: strong_games.get(s, 0))
+    rate = f"Stockfish rates {_listed([answer] + others)} about equal; "
+    if pct(answer) == pct(alt):
+        return lead + rate + f"strong players (2000+) play {answer} and {alt} about equally: {pct(answer)}% of games each."
+    return lead + rate + f"of those, strong players (2000+) pick {answer} most: {pct(answer)}% of games ({alt} {pct(alt)}%)."
+
+
+def pick_note(notes: list[dict], side: str, name: str) -> dict | None:
+    """The note for this side whose name is the longest prefix of the opening's name
+    ("Italian Game: Giuoco Piano" uses its own note if one exists, else "Italian Game")."""
+    fits = [n for n in notes if n["side"] == side and (name == n["name"] or name.startswith(n["name"] + ":"))]
+    return max(fits, key=lambda n: len(n["name"]), default=None)
+
+
+def problems(note: dict, board: chess.Board, side: str, sans: list[str]) -> list[str]:
+    """Why `note` is wrong on this card: `board` = the card's position after the answer, `side` =
+    the user's colour, `sans` = every move from the start (the card's line, the answer, then the
+    strong continuation). Empty = fine."""
+    out = []
+    mine = chess.WHITE if side == "White" else chess.BLACK
+    for frm, to, whose in note.get("arrows", []):
+        piece = board.piece_at(chess.parse_square(frm))
+        colour = mine if whose == "mine" else not mine
+        if piece is None or piece.color != colour:
+            out.append(f"arrow {frm}-{to}: no {whose} piece on {frm}")
+        elif chess.parse_square(to) not in board.attacks(chess.parse_square(frm)):
+            out.append(f"arrow {frm}-{to}: the piece on {frm} does not attack {to}")
+    for n, dot, san in _NUMBERED.findall(note["text"]):
+        ply = (int(n) - 1) * 2 + (0 if dot == "." else 1)
+        if ply >= len(sans) or sans[ply] != san:
+            out.append(f"names {n}{dot}{san}, but the line plays {sans[ply] if ply < len(sans) else 'nothing'} there")
+    for bare in _BARE_PIECE_MOVE.findall(note["text"]):
+        out.append(f"names {bare} without a move number")
+    return out
+
+
+def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[dict],
+          name: str) -> tuple[list[dict], list[str]]:
+    """(the two Direction steps for the Callout JSON, problems of the note left off this card).
+    `name` = the opening's name once the answer is played."""
+    board = chess.Board()
+    for san in card.path:
+        board.push_san(san)
+    total, moves = explorer.moves(board, strong)
+    why = why_text(card.answer, card.how, engine.top(board), {m["san"]: m["games"] for m in moves},
+                   total, tie_cp)
+    answer = board.parse_san(card.answer)
+    after = board.copy()
+    after.push(answer)
+    line = strong_line(after, explorer, strong)
+    out = [{"text": why, "setup": [], "play": [answer.uci()], "arrows": []}]
+    note, bad = pick_note(notes, card.side, name), []
+    if note:
+        bad = problems(note, after, card.side, list(card.path) + [card.answer] + line)
+        if bad:
+            note = None
+    words = [note["text"]] if note else []
+    if line:
+        own = line[1::2][:2]
+        seq = numbered_from(len(card.path) + 1, line)
+        words.append(f"What strong players do next: {', then '.join(own)} ({seq})." if own
+                     else f"What strong players do next: {seq}.")
+    if words:
+        b, play = after.copy(), []
+        for san in line:
+            play.append(b.parse_san(san).uci())
+            b.push_san(san)
+        arrows = [[f, t] for f, t, _ in note["arrows"]] if note else []
+        out.append({"text": "Where it heads: " + " ".join(words), "setup": [answer.uci()], "play": play,
+                    "arrows": [], "at": {"-1": arrows} if arrows else {}})
+    return out, bad
+
+
+def opening_after(card, explorer, strong: list[int]) -> str:
+    """The opening's name once the card's answer is played (the explorer's name for that move),
+    else the card's own opening name."""
+    board = chess.Board()
+    for san in card.path:
+        board.push_san(san)
+    _, moves = explorer.moves(board, strong)
+    return next((m["opening"] for m in moves if m["san"] == card.answer and m.get("opening")), card.line)
+
+
+def with_direction(card, callout: tuple[str, str] | None, engine, explorer, strong: list[int], tie_cp: int,
+                   notes: list[dict]) -> tuple[tuple[str, str], list[str]]:
+    """The card's (tag, Callout JSON) with the Direction steps after its own steps; a card with no
+    callout gets tag "" (no tag). Second item: why its note was left off (empty = none)."""
+    tag, data = callout if callout else ("", '{"kind": "", "steps": []}')
+    co = json.loads(data)
+    extra, bad = steps(card, engine, explorer, strong, tie_cp, notes, opening_after(card, explorer, strong))
+    co["steps"] = co["steps"] + extra
+    return (tag, json.dumps(co, ensure_ascii=False)), bad

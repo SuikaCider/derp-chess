@@ -51,6 +51,7 @@ from derp_chess import settings as settings_mod  # noqa: E402
 from derp_chess import terms as terms_mod  # noqa: E402
 from derp_chess import steps as steps_mod  # noqa: E402
 from derp_chess import twins  # noqa: E402
+from derp_chess import direction  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
 from derp_chess.explorer import Explorer  # noqa: E402
 from derp_chess.tree import Card, Cut, build  # noqa: E402
@@ -461,6 +462,7 @@ def build_openings(s, games):
         white, _ = build('White', s, cut, explorer, engine, own=own['White'], progress=progress)
         black, _ = build('Black', s, cut, explorer, engine, own=own['Black'], progress=progress)
         puns, callouts, front = {}, {}, {}
+        dir_notes = direction.load_notes()
         for index, cd in enumerate(white + black, 1):
             k = notes_mod.card_key(cd)
             print(f'  OPENING    {index}/{len(white) + len(black)} · analysis', flush=True)
@@ -469,8 +471,10 @@ def build_openings(s, games):
         for cd in white + black:
             k = notes_mod.card_key(cd)
             co = steps_mod.callout(cd, engine, explorer, s['band']['ratings'], puns)
-            if co:
-                callouts[k] = co
+            callouts[k], left_off = direction.with_direction(cd, co, engine, explorer, s['band']['strong_ratings'],
+                                                             round(c['near_tie_pawns'] * 100), dir_notes)
+            for why in left_off:
+                print(f'  DIRECTION  {notes_mod.numbered(cd.path)} · note left off: {why}', flush=True)
             front[k] = steps_mod.front_lines(cd, puns[k], engine, explorer, s['band']['ratings'])
     finally:
         engine.close()

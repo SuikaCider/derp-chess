@@ -84,7 +84,7 @@ def note(card: Card, parent: str, twin: str = "", callout: tuple[str, str] | Non
     tags = [f"side::{card.side}", f"move::{card.move_no:02d}"]
     if card.line:
         tags.append(opening_tag(card.line))
-    if callout:
+    if callout and callout[0]:
         tags.append(callout[0])
     return {"fields": fields, "tags": sorted(tags), "deck": deck_for(card.side, parent)}
 
