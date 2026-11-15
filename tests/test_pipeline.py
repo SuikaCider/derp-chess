@@ -152,5 +152,20 @@ class PipelineTests(unittest.TestCase):
         a.writes.clear();sync.sync_order(a,notes,False,r)
         self.assertEqual(a.writes,[])
 
+    def test_duplicate_repair_reads_every_new_card_in_batches(self):
+        a=fixtures.FakeAnki(); r=sync.Report(out=lambda _:None)
+        notes=fixtures.wave_notes();sync.sync_notes(a,notes,False,r)
+        ids=sorted(a.cards)
+        for cid in ids[:2]: a.cards[cid]['due']=10
+        for k in range(1200):
+            a.cards[200000+k]={'cardId':200000+k,'type':0,'due':k}
+        a.cards[200000+1199]['due']=5000
+        reads=[];orig=a.a_cardsInfo
+        a.a_cardsInfo=lambda cards:(reads.append(len(cards)),orig(cards))[1]
+        sync.sync_order(a,notes,False,r)
+        self.assertFalse(r.failures)
+        self.assertTrue(all(n<=500 for n in reads),reads)
+        self.assertEqual(sorted(a.cards[cid]['due'] for cid in ids[:2]),[5001,5002])
+
 if __name__=='__main__':
     unittest.main()

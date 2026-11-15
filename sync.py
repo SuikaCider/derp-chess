@@ -240,8 +240,11 @@ def sync_order(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
         # Repair only this model's unseen cards, beyond all existing new positions.
         # This avoids taking another model's position or touching a review schedule.
         all_ids = anki("findCards", query="is:new")
-        all_new = anki("cardsInfo", cards=all_ids) if all_ids else []
-        start = max((c["due"] for c in all_new), default=0) + 1
+        largest = 0
+        for offset in range(0, len(all_ids), 500):
+            batch = anki("cardsInfo", cards=all_ids[offset:offset + 500])
+            largest = max(largest, max((c["due"] for c in batch), default=0))
+        start = largest + 1
         want = list(range(start, start + len(new)))
     moves = [(c["cardId"], pos) for c, pos in zip(new, want) if c["due"] != pos]
     if not dry_run:
