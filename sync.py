@@ -462,7 +462,7 @@ def build_openings(s, games):
         white, _ = build('White', s, cut, explorer, engine, own=own['White'], progress=progress)
         black, _ = build('Black', s, cut, explorer, engine, own=own['Black'], progress=progress)
         puns, callouts, front = {}, {}, {}
-        dir_notes = direction.load_notes()
+        dir_notes, pending = direction.load_notes(), []
         for index, cd in enumerate(white + black, 1):
             k = notes_mod.card_key(cd)
             print(f'  OPENING    {index}/{len(white) + len(black)} · analysis', flush=True)
@@ -471,13 +471,18 @@ def build_openings(s, games):
         for cd in white + black:
             k = notes_mod.card_key(cd)
             co = steps_mod.callout(cd, engine, explorer, s['band']['ratings'], puns)
-            callouts[k], left_off = direction.with_direction(cd, co, engine, explorer, s['band']['strong_ratings'],
+            callouts[k], left_off, waiting = direction.with_direction(cd, co, engine, explorer, s['band']['strong_ratings'],
                                                              round(c['near_tie_pawns'] * 100), dir_notes)
             for why in left_off:
                 print(f'  DIRECTION  {notes_mod.numbered(cd.path)} · note left off: {why}', flush=True)
+            if waiting:
+                pending.append(k)
             front[k] = steps_mod.front_lines(cd, puns[k], engine, explorer, s['band']['ratings'])
     finally:
         engine.close()
+    if pending:
+        print(f'  DIRECTION  {len(pending)} card(s) wait for the strong line (lichess explorer unreachable); '
+              f'the next sync adds it', flush=True)
     twin_of = twins.find(white + black, puns)
     apart = twins.apart(white + black, puns)
     wave = notes_mod.ordered(white, black, apart)
@@ -491,7 +496,17 @@ def build_openings(s, games):
     return {'white': [asdict(cd) for cd in white], 'black': [asdict(cd) for cd in black], 'notes': notes,
             'terms': [terms_mod.note(t, parent) for t in term_list],
             'apart': sorted(sorted(pair) for pair in apart),
-            'term_dependencies': {t.key: sorted(t.keys) for t in term_list}}
+            'term_dependencies': {t.key: sorted(t.keys) for t in term_list},
+            'lines_pending': sorted(pending)}
+
+
+def stale_openings(openings: dict) -> str | None:
+    """Why saved opening content must be rebuilt even though its recipe matches (None = reuse it)."""
+    if 'apart' not in openings:
+        return 'saved content predates the own-games boost'
+    if openings.get('lines_pending'):
+        return f"{len(openings['lines_pending'])} card(s) still wait for the strong line"
+    return None
 
 
 def plan_recipe(s, scope):
@@ -534,8 +549,9 @@ def analyze(s, scope, rebuild_puzzles=False):
         path = base / 'analysis' / 'opening-content.json'
         try:
             openings = pipeline.read_result(path, fingerprint)['payload']
-            if 'apart' not in openings:
-                raise ValueError('saved content predates the own-games boost')
+            why = stale_openings(openings)
+            if why:
+                raise ValueError(why)
             print('  OPENINGS   reusing completed content; study gates will be read during apply')
         except (OSError, ValueError, KeyError, TypeError):
             openings = build_openings(s, games)
@@ -713,7 +729,13 @@ def main() -> int:
         print(f'\n➡️ {"READY" if code == 0 else "NOT clean"} · '
               f'{"analysis saved" if args.analyze_only and code == 0 else "Anki preview" if args.dry_run else "Anki apply"}')
         next_stage = '--apply-only' if plan.exists() and (args.apply_only or code == 0) else '--analyze-only'
-        print(f'Next: .venv/bin/python sync.py {next_stage} --only {args.only}   (README "sync")')
+        waiting = len(((locals().get('result') or {}).get('openings') or {}).get('lines_pending', []))
+        if waiting and code == 0 and not args.analyze_only:
+            print(f'   {waiting} card(s) still wait for the strong line from the lichess explorer')
+            next_stage = '--analyze-only'
+        print(f'Next: .venv/bin/python sync.py {next_stage} --only {args.only}   (README "sync")'
+              + ('   ← once the lichess explorer answers; then --apply-only' if waiting and code == 0
+                 and not args.analyze_only else ''))
         return code
 
 

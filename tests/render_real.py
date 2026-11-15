@@ -105,7 +105,7 @@ def main() -> int:
                 keep = " ".join(cd.path).startswith(flt)
             if not keep:
                 continue
-            co, _ = direction.with_direction(cd, co, en, ex, s["band"]["strong_ratings"],
+            co, _, _ = direction.with_direction(cd, co, en, ex, s["band"]["strong_ratings"],
                                              round(c["near_tie_pawns"] * 100), direction.load_notes())
             note = N.note(cd, "08 Chess", twins.text(tw[k]) if k in tw else "", co)
             note["fields"]["Punishments"] = json.dumps(steps.front_lines(cd, puns[k], en, ex, s["band"]["ratings"]),

@@ -18,7 +18,7 @@ def recipe(settings: dict, scope: str) -> str:
     """Fingerprint output-affecting settings/code, never credentials or daily allowances."""
     package = Path(__file__).parent
     names = ('puzzles', 'punish', 'steps', 'notes', 'engine', 'pipeline') if scope == 'puzzles' else (
-        'tree', 'notes', 'terms', 'twins', 'steps', 'punish', 'engine', 'pipeline', 'direction')
+        'tree', 'notes', 'terms', 'twins', 'steps', 'punish', 'engine', 'pipeline', 'direction', 'explorer')
     code = {n: hashlib.sha256((package / f'{n}.py').read_bytes()).hexdigest() for n in names}
     if scope == 'openings':
         orchestration = (package.parent / 'sync.py').read_text()

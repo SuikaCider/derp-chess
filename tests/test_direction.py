@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 import chess  # noqa: E402
 
 from derp_chess import direction as D  # noqa: E402
+from derp_chess import explorer as E  # noqa: E402
 from derp_chess.tree import Card  # noqa: E402
 
 results: list[tuple[str, bool]] = []
@@ -67,6 +68,21 @@ class OnePly(FakeExplorer):
         return super().moves(b, ratings)
 
 
+class Down(FakeExplorer):
+    """The explorer with no connection: every request fails. Saved answers: the card's own position
+    (sync fetched it while building the card) and, if `saved`, every position."""
+    CARD = board("e4 e5 Nf3 Nc6").epd()
+
+    def __init__(self, saved=False):
+        self.saved, self.calls = saved, 0
+
+    def moves(self, b, ratings):
+        if self.saved or b.epd() == self.CARD:
+            return super().moves(b, ratings)
+        self.calls += 1
+        raise E.ExplorerDown("lichess explorer unreachable (TimeoutError)")
+
+
 class FakeEngine:
     def top(self, b):
         return [("Bb5", 22), ("Bc4", 11), ("Nc3", 10)]
@@ -80,6 +96,70 @@ NOTE = {"side": "White", "name": "Italian Game",
 def card(path: str, answer: str, how="near-tie", side="White", line="King's Knight Opening") -> Card:
     return Card(side=side, group="tree", path=path.split(), reach=10.0, games=1000, answer=answer, how=how,
                 eval_cp=11, line=line)
+
+
+def raises(fn, kind) -> bool:
+    try:
+        fn()
+    except kind:
+        return True
+    return False
+
+
+def explorer_checks() -> None:
+    import io
+    import tempfile
+    import urllib.error
+    from unittest import mock
+    good = b'{"white": 5, "draws": 3, "black": 2, "moves": [], "opening": null}'
+
+    def http(code):
+        return urllib.error.HTTPError(E.URL, code, "x", {}, io.BytesIO(b""))
+
+    def run(effects, token="t"):
+        """Explorer + a fake urlopen answering with `effects` in turn (an exception, or bytes)."""
+        tmp = tempfile.mkdtemp(prefix="derp-explorer-")
+        ex = E.Explorer(token, ["rapid"], Path(tmp))
+        seq, sleeps = list(effects), []
+
+        def urlopen(req, timeout):
+            item = seq.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return mock.MagicMock(__enter__=lambda s: mock.MagicMock(read=lambda: item), __exit__=lambda *a: False)
+        return ex, urlopen, sleeps
+
+    start, after = chess.Board(), board("e4")
+    ex, uo, sl = run([urllib.error.URLError(TimeoutError("timed out"))] * 3)
+    with mock.patch("urllib.request.urlopen", uo), mock.patch("time.sleep", sl.append):
+        down = raises(lambda: ex.moves(start, [2000]), E.ExplorerDown)
+    check("no connection: two quick retries (2 s, 10 s), then ExplorerDown and offline",
+          down and sl == [2, 10] and ex.offline, f"sleeps {sl}")
+    with mock.patch("urllib.request.urlopen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked"))):
+        check("offline: an unsaved position fails at once, no request", raises(lambda: ex.moves(after, [2000]), E.ExplorerDown))
+    ex, uo, sl = run([urllib.error.URLError("reset"), good])
+    with mock.patch("urllib.request.urlopen", uo), mock.patch("time.sleep", sl.append):
+        check("a dropped connection that comes back: answered, not offline",
+              ex.moves(start, [2000])[0] == 10 and not ex.offline and sl == [2])
+    ex, uo, sl = run([http(502), http(503), good])
+    with mock.patch("urllib.request.urlopen", uo), mock.patch("time.sleep", sl.append):
+        check("server errors are retried", ex.moves(start, [2000])[0] == 10 and sl == [2, 10])
+    with mock.patch("urllib.request.urlopen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked"))):
+        check("offline: a saved position is still read", ex.moves(start, [2000])[0] == 10 if not setattr(ex, "offline", True) else False)
+    ex, uo, sl = run([http(401)])
+    with mock.patch("urllib.request.urlopen", uo), mock.patch("time.sleep", sl.append):
+        check("HTTP 401: ExplorerTokenError, not offline, no wait",
+              raises(lambda: ex.moves(start, [2000]), E.ExplorerTokenError) and not ex.offline and sl == [])
+    ex, uo, sl = run([], token="")
+    check("a blank token stops before any request", raises(lambda: ex.moves(start, [2000]), E.ExplorerTokenError))
+    ex, uo, sl = run([http(400)])
+    with mock.patch("urllib.request.urlopen", uo), mock.patch("time.sleep", sl.append):
+        check("HTTP 400 is a bug, raised as is (not an outage)",
+              raises(lambda: ex.moves(start, [2000]), urllib.error.HTTPError) and not ex.offline)
+    ex, uo, sl = run([http(429)] * 4)
+    with mock.patch("urllib.request.urlopen", uo), mock.patch("time.sleep", sl.append):
+        check("rate limit: three one-minute waits, then ExplorerDown",
+              raises(lambda: ex.moves(start, [2000]), E.ExplorerDown) and sl == [61, 61, 61] and ex.offline, f"sleeps {sl}")
 
 
 def main() -> int:
@@ -130,9 +210,9 @@ def main() -> int:
 
     print("the two steps")
     cd = card("e4 e5 Nf3 Nc6", "Bc4", how="pinned")
-    co, bad = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [NOTE])
+    co, bad, wait = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [NOTE])
     st = json.loads(co[1])["steps"]
-    check("a card with no callout gets tag '' and two steps", co[0] == "" and len(st) == 2 and bad == [])
+    check("a card with no callout gets tag '' and two steps", co[0] == "" and len(st) == 2 and bad == [] and not wait)
     check("step 1 plays the answer", st[0]["play"] == ["f1c4"] and st[0]["text"].startswith("Why Bc4: your chosen opening."))
     check("step 2: the note, then what strong players do next",
           st[1]["text"] == "Where it heads: " + NOTE["text"] + " What strong players do next: c3, then d4 (3…Bc5 4.c3 Nf6 5.d4 exd4 6.cxd4).",
@@ -140,15 +220,43 @@ def main() -> int:
     check("step 2 starts after the answer, plays the line, holds the note's arrows first",
           st[1]["setup"] == ["f1c4"] and st[1]["play"][:2] == ["f8c5", "c2c3"] and st[1]["at"] == {"-1": [["c4", "f7"]]})
     old = ("danger", json.dumps({"kind": "danger", "steps": [{"text": "d", "setup": [], "play": [], "arrows": []}]}))
-    co2, _ = D.with_direction(cd, old, FakeEngine(), ex, [2000], 30, [NOTE])
+    co2, _, _ = D.with_direction(cd, old, FakeEngine(), ex, [2000], 30, [NOTE])
     check("a card's own steps stay first, its tag kept",
           co2[0] == "danger" and [s["text"] for s in json.loads(co2[1])["steps"]][0] == "d" and len(json.loads(co2[1])["steps"]) == 3)
     wrong = dict(NOTE, arrows=[["c4", "g8", "mine"]])
-    co3, bad3 = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [wrong])
+    co3, bad3, _ = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [wrong])
     check("a note failing its check is left off; the strong line stays",
           bad3 and NOTE["text"] not in json.loads(co3[1])["steps"][1]["text"]
           and "What strong players do next" in json.loads(co3[1])["steps"][1]["text"])
     check("the opening's name after the answer comes from the explorer", D.opening_after(cd, ex, [2000]) == "Italian Game")
+
+    print("explorer unreachable")
+    down = Down()
+    check("explorer down: no line (None), the card waits", D.strong_line(board(ITALIAN), down, [2000]) is None)
+    check("saved answers still give the full line",
+          D.strong_line(board(ITALIAN), Down(saved=True), [2000]) == ["Bc5", "c3", "Nf6", "d4", "exd4", "cxd4"])
+    refused = Down()
+    refused.moves = lambda b, r: (_ for _ in ()).throw(E.ExplorerTokenError("refused"))
+    check("a refused token is not an outage: it stops sync", raises(lambda: D.strong_line(board(ITALIAN), refused, [2000]),
+                                                                   E.ExplorerTokenError))
+    print("why this move: too few strong games")
+    few = D.why_text("Bd7", "near-tie", [("Bd7", 10), ("Nf6", 5)], {"Bd7": 1, "Nf6": 0}, 100, 30)
+    check("an answer under 5% of games gets no percentages", "%" not in few and "rarely reach" in few, few)
+    thin = D.why_text("Bd7", "near-tie", [("Bd7", 10), ("Nf6", 5)], {"Bd7": 30, "Nf6": 10}, 40, 30)
+    check("a position under 50 strong games gets no percentages", "%" not in thin, thin)
+
+    print("explorer connection (real Explorer, fake network)")
+    explorer_checks()
+    co4, bad4, wait4 = D.with_direction(cd, None, FakeEngine(), Down(), [2000], 30, [NOTE])
+    st4 = json.loads(co4[1])["steps"]
+    check("a waiting card keeps step 1 and its note, with no line yet, and says it waits",
+          wait4 and len(st4) == 2 and st4[1]["text"] == "Where it heads: " + NOTE["text"] and st4[1]["play"] == [])
+
+    print("a later sync rebuilds while cards wait")
+    import sync
+    check("saved content with waiting cards is rebuilt", sync.stale_openings({"apart": [], "lines_pending": ["k"]}))
+    check("saved content with none waiting is reused", sync.stale_openings({"apart": [], "lines_pending": []}) is None)
+    check("content from before the boost is rebuilt", sync.stale_openings({}))
 
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")

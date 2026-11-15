@@ -19,9 +19,13 @@ from pathlib import Path
 
 import chess
 
+from .explorer import ExplorerDown
+
 NOTES_FILE = Path(__file__).parent / "openings" / "direction-notes.toml"
 LINE_PLIES = 6           # how far the strong continuation is followed
 LINE_MIN_GAMES = 50      # a position with fewer strong-band games ends it
+SHARE_MIN_GAMES = 50     # below this many strong-band games at the position, no percentages
+SHARE_MIN_PERCENT = 5    # nor when the answer's own share is below this
 
 _NUMBERED = re.compile(r"(\d+)(\.|…)(O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)")
 _BARE_PIECE_MOVE = re.compile(r"(?<![\w.…])[KQRBN]x?[a-h][1-8]\b")
@@ -47,12 +51,16 @@ def numbered_from(plies_before: int, sans: list[str]) -> str:
 
 
 def strong_line(board: chess.Board, explorer, strong: list[int],
-                plies: int = LINE_PLIES, min_games: int = LINE_MIN_GAMES) -> list[str]:
+                plies: int = LINE_PLIES, min_games: int = LINE_MIN_GAMES) -> list[str] | None:
     """The strong band's most-played moves from `board`, ply by ply, while the position has
-    `min_games` strong-band games."""
+    `min_games` strong-band games. None = the explorer is down (ExplorerDown: the card waits for its
+    line; a later sync adds it). Any other error (a refused token, a rejected request) stops sync."""
     b, out = board.copy(), []
     for _ in range(plies):
-        total, moves = explorer.moves(b, strong)
+        try:
+            total, moves = explorer.moves(b, strong)
+        except ExplorerDown:
+            return None
         if total < min_games or not moves:
             break
         out.append(moves[0]["san"])
@@ -81,6 +89,8 @@ def why_text(answer: str, how: str, top: list[tuple[str, int]], strong_games: di
     others = [s for s in tied if s != answer]
     alt = max(others, key=lambda s: strong_games.get(s, 0))
     rate = f"Stockfish rates {_listed([answer] + others)} about equal; "
+    if strong_total < SHARE_MIN_GAMES or pct(answer) < SHARE_MIN_PERCENT:
+        return lead + rate + "strong players (2000+) rarely reach this position, so their choice says little here."
     if pct(answer) == pct(alt):
         return lead + rate + f"strong players (2000+) play {answer} and {alt} about equally: {pct(answer)}% of games each."
     return lead + rate + f"of those, strong players (2000+) pick {answer} most: {pct(answer)}% of games ({alt} {pct(alt)}%)."
@@ -116,8 +126,9 @@ def problems(note: dict, board: chess.Board, side: str, sans: list[str]) -> list
 
 
 def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[dict],
-          name: str) -> tuple[list[dict], list[str]]:
-    """(the two Direction steps for the Callout JSON, problems of the note left off this card).
+          name: str) -> tuple[list[dict], list[str], bool]:
+    """(the two Direction steps for the Callout JSON, problems of the note left off this card,
+    whether its strong line is still waiting for the explorer).
     `name` = the opening's name once the answer is played."""
     board = chess.Board()
     for san in card.path:
@@ -129,6 +140,8 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     after = board.copy()
     after.push(answer)
     line = strong_line(after, explorer, strong)
+    pending = line is None
+    line = line or []
     out = [{"text": why, "setup": [], "play": [answer.uci()], "arrows": []}]
     note, bad = pick_note(notes, card.side, name), []
     if note:
@@ -149,7 +162,7 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
         arrows = [[f, t] for f, t, _ in note["arrows"]] if note else []
         out.append({"text": "Where it heads: " + " ".join(words), "setup": [answer.uci()], "play": play,
                     "arrows": [], "at": {"-1": arrows} if arrows else {}})
-    return out, bad
+    return out, bad, pending
 
 
 def opening_after(card, explorer, strong: list[int]) -> str:
@@ -163,11 +176,12 @@ def opening_after(card, explorer, strong: list[int]) -> str:
 
 
 def with_direction(card, callout: tuple[str, str] | None, engine, explorer, strong: list[int], tie_cp: int,
-                   notes: list[dict]) -> tuple[tuple[str, str], list[str]]:
+                   notes: list[dict]) -> tuple[tuple[str, str], list[str], bool]:
     """The card's (tag, Callout JSON) with the Direction steps after its own steps; a card with no
-    callout gets tag "" (no tag). Second item: why its note was left off (empty = none)."""
+    callout gets tag "" (no tag). Then: why its note was left off (empty = none), and whether its
+    strong line waits for the explorer."""
     tag, data = callout if callout else ("", '{"kind": "", "steps": []}')
     co = json.loads(data)
-    extra, bad = steps(card, engine, explorer, strong, tie_cp, notes, opening_after(card, explorer, strong))
+    extra, bad, pending = steps(card, engine, explorer, strong, tie_cp, notes, opening_after(card, explorer, strong))
     co["steps"] = co["steps"] + extra
-    return (tag, json.dumps(co, ensure_ascii=False)), bad
+    return (tag, json.dumps(co, ensure_ascii=False)), bad, pending
