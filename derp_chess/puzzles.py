@@ -500,13 +500,28 @@ def note(game: dict, me: bool, kind: str, m: Moment, line_uci: list[str], engine
     return {"fields": fields, "tags": [kind], "deck": f"{parent}::{DECK}" if parent else DECK, "swing": round(swing, 1)}
 
 
-def build(games: list[dict], username: str, since: str, scan, deep, parent: str) -> tuple[list[dict], dict]:
+def build(games: list[dict], username: str, since: str, scan, deep, parent: str, diagnostics=None) -> tuple[list[dict], dict]:
     """(notes, counts): the puzzle notes for every game, biggest swing first (the new-card order)."""
     notes, counts = [], {"games": 0, "opportunity": 0, "blunder": 0, "none": 0}
     for game, me in user_games(games, username, since):
         moves = game.get("moves", "").split()
         counts["games"] += 1
-        picked = choose(moments(moves, me, scan), confirmer(moves, me, deep))
+        ms = moments(moves, me, scan)
+        confirm = confirmer(moves, me, deep)
+        def counted_confirm(kind, moment):
+            result = confirm(kind, moment)
+            if diagnostics is not None and not result:
+                diagnostics["confirmation_rejected"] = diagnostics.get("confirmation_rejected", 0) + 1
+            return result
+        if diagnostics is not None:
+            for name, value in {
+                "moves_reviewed": len(ms),
+                "below_swing": sum(max(m.opportunity, m.blunder) < MIN_SWING for m in ms),
+                "no_short_payoff": sum(max(m.opportunity, m.blunder) >= MIN_SWING and not (
+                    (m.opportunity >= MIN_SWING and m.opp_k) or (m.blunder >= MIN_SWING and m.blu_k)) for m in ms),
+            }.items():
+                diagnostics[name] = diagnostics.get(name, 0) + value
+        picked = choose(ms, counted_confirm)
         if not picked:
             counts["none"] += 1
         for kind, m, line in picked:

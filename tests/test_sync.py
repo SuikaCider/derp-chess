@@ -231,6 +231,10 @@ class FakeAnki:
         return [{"noteId": i, "fields": {k: {"value": v} for k, v in self.notes[i]["fields"].items()},
                  "tags": list(self.notes[i]["tags"]), "cards": [i + 1]} for i in notes]
 
+    def a_findCards(self, query):
+        assert query == "is:new"
+        return [cid for cid, c in self.cards.items() if c["type"] == 0]
+
     def a_cardsInfo(self, cards):
         return [dict(self.cards[c], cardId=c) for c in cards]
 

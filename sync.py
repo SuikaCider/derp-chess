@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Sync: build the card tree and put its cards into Anki, the locked ones suspended (PRD §3).
 
-    .venv/bin/python sync.py --dry-run    # read-only: what would change in Anki
-    .venv/bin/python sync.py              # apply, then read every write back
+    .venv/bin/python sync.py --dry-run    # preview Anki changes; local analysis/reports may be saved
+    .venv/bin/python sync.py              # analyze, save, apply, and read writes back
+    .venv/bin/python sync.py --analyze-only --only puzzles
+    .venv/bin/python sync.py --apply-only --only puzzles
 
 Every card in the tree goes into Anki; the locked ones wait suspended until they open (derp_chess/
 notes.py unlocked()): each side's first wave, every card already open, and the follow-ups of a card
@@ -16,7 +18,7 @@ it writes, each read back afterwards (an open Anki editor can silently undo a wr
     new cards shown by ascending position
   - one note per card, matched by its Key (the position): a re-run updates, never duplicates; sync
     never deletes a note.
-  - the order new cards come up in: the cards never studied swap the positions they hold so they come
+  - the order new cards come up in: the cards never studied receive unique positions so they come
     in learning order (shallowest first, White and Black alternating); studied cards are never touched
   - a term card in 0 Terminology per opening name those cards meet (derp_chess/terms.py), suspended
     until an opening card that meets the name has been reviewed, broader names first (PRD §7)
@@ -28,6 +30,8 @@ Needs Anki open with AnkiConnect. Every lichess / Stockfish answer comes from th
 from __future__ import annotations
 
 import argparse
+import contextlib
+from dataclasses import asdict
 import datetime as dt
 import json
 import sys
@@ -38,6 +42,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "card"))
 import install_card  # noqa: E402  (card/install_card.py: AnkiConnect client + note type install)
 
+from derp_chess import pipeline
 from derp_chess import games as games_mod  # noqa: E402
 from derp_chess import notes as notes_mod  # noqa: E402
 from derp_chess import punish  # noqa: E402
@@ -48,7 +53,7 @@ from derp_chess import steps as steps_mod  # noqa: E402
 from derp_chess import twins  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
 from derp_chess.explorer import Explorer  # noqa: E402
-from derp_chess.tree import Cut, build  # noqa: E402
+from derp_chess.tree import Card, Cut, build  # noqa: E402
 
 RULE = "=" * 76
 MODEL = install_card.MODEL
@@ -231,6 +236,13 @@ def sync_order(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
             cards.append(before_cards[info["cards"][0]])
     new = [c for c in cards if c["type"] == 0]
     want = sorted(c["due"] for c in new)
+    if len(set(want)) != len(want):
+        # Repair only this model's unseen cards, beyond all existing new positions.
+        # This avoids taking another model's position or touching a review schedule.
+        all_ids = anki("findCards", query="is:new")
+        all_new = anki("cardsInfo", cards=all_ids) if all_ids else []
+        start = max((c["due"] for c in all_new), default=0) + 1
+        want = list(range(start, start + len(new)))
     moves = [(c["cardId"], pos) for c, pos in zip(new, want) if c["due"] != pos]
     if not dry_run:
         if missing:
@@ -430,195 +442,220 @@ def pull_ankiweb(anki, out=print) -> str | None:
     return None
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--dry-run", action="store_true", help="read only; print what would change")
-    args = ap.parse_args()
-    mode = "dry-run" if args.dry_run else "apply"
-
-    s = settings_mod.load()
-    base, sf, c, a = s["_dir"], s["stockfish"], s["cards"], s["anki"]
-    parent = a["parent_deck"].strip()
-    url = a.get("ankiconnect_url", install_card.DEFAULT_URL)
-    limits = {k: int(a.get(f"new_per_day_{k}", v)) for k, v in DEFAULT_LIMITS.items()}
-    cut = Cut(c["top_replies_first_move"], c["top_replies_after"], c["min_reach_percent"],
-              float(c.get("own_games_min_share_percent", 3.0)))
-    gate = int(c.get("gate_days", 7))
-    li = s["lichess"]
-    user, since = li.get("username", "").strip(), li.get("games_since", "").strip()
-    assert notes_mod.FIELDS == install_card.FIELDS, "notes.FIELDS and install_card.FIELDS differ"
-    assert terms_mod.FIELDS == install_card.TERM_FIELDS and terms_mod.MODEL == install_card.TERM_MODEL, \
-        "terms.FIELDS / MODEL and install_card.TERM_FIELDS / TERM_MODEL differ"
-    assert puzzles_mod.FIELDS == install_card.PUZZLE_FIELDS and puzzles_mod.MODEL == install_card.PUZZLE_MODEL, \
-        "puzzles.FIELDS / MODEL and install_card.PUZZLE_FIELDS / PUZZLE_MODEL differ"
-
-    print(RULE)
-    print(f"sync  {mode}   parent deck {parent or '(top level)'} · new/day {limits['parent']} · "
-          f"{limits['openings']} · {limits['terminology']} · {limits['puzzles']} · AnkiConnect {url}")
-    print(RULE)
-
-    # Anki first: which cards are already there, and their intervals, decide what unlocks (PRD §6)
-    anki = install_card.Anki(url)
+def build_openings(s, games):
+    """Generate content only; review-dependent gates are calculated later, during apply."""
+    base, sf, c, li = s['_dir'], s['stockfish'], s['cards'], s['lichess']
+    parent = s['anki']['parent_deck'].strip()
+    own = {side: games_mod.met(games, li.get('username', ''), side, li.get('games_since', ''))
+           for side in ('White', 'Black')}
+    cut = Cut(c['top_replies_first_move'], c['top_replies_after'], c['min_reach_percent'],
+              float(c.get('own_games_min_share_percent', 3.0)))
+    explorer = Explorer(li['token'].strip(), s['band']['speeds'], base / 'cache' / 'explorer')
+    engine = Engine(sf['path'], sf['version'], sf['depth'], sf['threads'], base / 'cache' / 'stockfish')
     try:
-        anki("version")
-    except Exception as e:  # noqa: BLE001 - any failure here means Anki is unreachable
-        print(f"  STOP AnkiConnect not reachable at {url}: {e}")
-        print("\nNext: open Anki (with AnkiConnect installed), then re-run: .venv/bin/python sync.py --dry-run")
-        return 1
-    if not args.dry_run:
-        stop = pull_ankiweb(anki)
-        if stop:
-            print(f"  STOP {stop}")
-            print("\nNext: in Anki, press Sync and fix what it reports, then re-run: .venv/bin/python sync.py")
-            return 1
-    intervals, opened = read_intervals(anki), read_open(anki)
-
-    own, games = {"White": {}, "Black": {}}, []
-    where = "no games"
-    if user:
-        games, where = games_mod.fetch(user, since, li.get("games_speeds", ["rapid"]), li.get("token", "").strip(),
-                                       base / "games")
-        own = {side: games_mod.met(games, user, side, since) for side in own}
-        print(f"  GAMES      {user}: {len(games)} {'/'.join(li.get('games_speeds', ['rapid']))} game(s)"
-              f"{' since ' + since if since else ''} · {where}")
-    else:
-        print("  GAMES      no lichess username in settings: no own-games moves")
-
-    t0 = time.time()
-    explorer = Explorer(li["token"].strip(), s["band"]["speeds"], base / "cache" / "explorer")
-    engine = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], base / "cache" / "stockfish")
-    try:
-        white, _ = build("White", s, cut, explorer, engine, own=own["White"])
-        black, _ = build("Black", s, cut, explorer, engine, own=own["Black"])
-        searched = engine.searched
-        t1 = time.time()
-        fetched = explorer.fetched
-        puns = {notes_mod.card_key(cd): punish.for_path(cd.path, cd.answer, engine, round(s["cards"]["near_tie_pawns"] * 100),
-                                                         explorer, s["band"]["strong_ratings"]) for cd in white + black}
-        callouts = {}           # PRD §7: card Key -> (danger / opportunity / mistake, the steps on the back)
+        progress = lambda cd: print(f'  TREE       {cd.side} · {notes_mod.numbered(cd.path)}', flush=True)
+        white, _ = build('White', s, cut, explorer, engine, own=own['White'], progress=progress)
+        black, _ = build('Black', s, cut, explorer, engine, own=own['Black'], progress=progress)
+        puns, callouts, front = {}, {}, {}
+        for index, cd in enumerate(white + black, 1):
+            k = notes_mod.card_key(cd)
+            print(f'  OPENING    {index}/{len(white) + len(black)} · analysis', flush=True)
+            puns[k] = punish.for_path(cd.path, cd.answer, engine, round(c['near_tie_pawns'] * 100),
+                                     explorer, s['band']['strong_ratings'])
         for cd in white + black:
-            co = steps_mod.callout(cd, engine, explorer, s["band"]["ratings"], puns)
+            k = notes_mod.card_key(cd)
+            co = steps_mod.callout(cd, engine, explorer, s['band']['ratings'], puns)
             if co:
-                callouts[notes_mod.card_key(cd)] = co
-        front = {notes_mod.card_key(cd): steps_mod.front_lines(cd, puns[notes_mod.card_key(cd)], engine, explorer,
-                                                               s["band"]["ratings"]) for cd in white + black}
+                callouts[k] = co
+            front[k] = steps_mod.front_lines(cd, puns[k], engine, explorer, s['band']['ratings'])
     finally:
         engine.close()
-    uw, ub = notes_mod.unlocked(white, intervals, gate, opened), notes_mod.unlocked(black, intervals, gate, opened)
-    open_cards = {notes_mod.card_key(c) for c in uw + ub}
-    twin_of = twins.find(white + black, puns)     # PRD §7: "Don't confuse with" on the back
-    apart = twins.apart(white + black, puns)
-    wave = notes_mod.ordered(white, black, apart)  # every card goes into Anki; the locked ones wait suspended
-    notes = [notes_mod.note(card, parent, twins.text(twin_of[k]) if (k := notes_mod.card_key(card)) in twin_of else "",
-                            callouts.get(k)) for card in wave]
-    for n in notes:                               # PRD §7: what the card says about every other move
-        n["fields"]["Punishments"] = json.dumps(front[n["fields"]["Key"]], ensure_ascii=False)
-    owned = sum(1 for cd in white + black if cd.extra.get("own_game"))
-    print(f"  TREE       White {len(white)} · Black {len(black)} cards ({owned} from your own games) · lichess "
-          f"requests {fetched} · Stockfish searches {searched} (rest saved) · {t1 - t0:.0f}s")
-    kinds = [v["kind"] for vs in puns.values() for v in vs]
-    good = sum(v["text"] == punish.CLOSE_TEXT for vs in puns.values() for v in vs)
-    print(f"  PUNISH     {len(puns)} cards · {kinds.count('blunder')} blunders (line played) · {kinds.count('worse')} worse "
-          f"(a sentence) · {kinds.count('close')} close ({good} 'good too' · "
-          f"{kinds.count('close') - good} 'doesn\'t help') · lichess "
-          f"requests {explorer.fetched - fetched} · Stockfish searches {engine.searched - searched} (rest saved) · {time.time() - t1:.0f}s")
-    fv = [v for vs in front.values() for v in vs]
-    print(f"  FRONT      {sum(v['text'].startswith('Most players at your level') for v in fv)} punishment lines follow "
-          f"moves players at your level play · {sum(a['reply'] != b['reply'] for k in front for a, b in zip(front[k], puns[k]))} differ "
-          f"from Stockfish's line · {sum('arrows' in v for v in fv)} draw arrows on a double attack")
-    pos = {notes_mod.card_key(cd): i for i, cd in enumerate(wave)}
-    closest = min((abs(pos[a] - pos[b]) for a, b in map(tuple, apart)), default=0)
-    print(f"  TWINS      {len(apart)} near-twin pairs · {len(twin_of)} cards say \"Don't confuse with\" · closest pair "
-          f"{closest} places apart in the new-card order (aim {notes_mod.TWIN_GAP}) · "
-          f"{sum(t == 'danger' for t, _ in callouts.values())} danger · "
-          f"{sum(t == 'opportunity' for t, _ in callouts.values())} opportunity · "
-          f"{sum(t == 'mistake' for t, _ in callouts.values())} common mistake")
-    for cd in wave:
-        if (co := callouts.get(notes_mod.card_key(cd))):
-            print(f"    {co[0]:<11} {cd.side[0]}  {notes_mod.numbered(cd.path)} → {notes_mod.move_label(len(cd.path), cd.answer)}")
-            for i, st in enumerate(json.loads(co[1])["steps"], 1):
-                print(f"      {i}. {st['text']}{'  ↗ ' + ' '.join(a + b for a, b in st['arrows']) if st['arrows'] else ''}")
-    fresh = [(cd, n) for cd, n in zip(wave, notes) if n["fields"]["Key"] in open_cards - opened]
-    print(f"  UNLOCKED   White {len(uw)} · Black {len(ub)} of {len(wave)} cards (in Anki {len(intervals)}, open "
-          f"{len(opened)}) · opening now {len(fresh)} · gate: a card's interval >= {gate} days")
-    for card, n in fresh:
-        print(f"    {card.side[0]}  {n['fields']['Strip']:<20} → {n['fields']['AnswerSAN']:<8} {card.how:<9} "
-              f"{card.reach:5.1f}%  {card.line}{'  (own game)' if card.extra.get('own_game') else ''}")
-    done = notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate)
-    for card in done:
-        print(f"  LINE DONE  {card.side} {notes_mod.numbered(card.path + [card.answer])}: no more replies qualify")
-    # terminology (PRD §7): a card per opening name the cards meet; open once one is reviewed
+    twin_of = twins.find(white + black, puns)
+    wave = notes_mod.ordered(white, black, twins.apart(white + black, puns))
+    notes = [notes_mod.note(cd, parent, twins.text(twin_of[k]) if (k := notes_mod.card_key(cd)) in twin_of else '',
+                            callouts.get(k)) for cd in wave]
+    for n in notes:
+        n['fields']['Punishments'] = json.dumps(front[n['fields']['Key']], ensure_ascii=False)
     term_list, unknown = terms_mod.met(wave, terms_mod.load())
-    reviewed = read_reviewed(anki)
-    term_notes = [terms_mod.note(t, parent) for t in term_list]
-    open_keys = {t.key for t in term_list if terms_mod.unlocked(t, reviewed)}
-    print(f"  NAMES      {len(term_list)} opening names met by the {len(wave)} cards above · opening cards reviewed "
-          f"{len(reviewed)} · names that may open {len(open_keys)}")
     for name in unknown:
-        print(f"    🚩 {name}: a card's opening name missing from the name list, so no term card for it")
-    # puzzles from the user's own games (PRD §12 Mode 2)
-    t2 = time.time()
-    pz = s.get("puzzles", {})
-    scan = Engine(sf["path"], sf["version"], int(pz.get("depth", DEFAULT_PUZZLE_DEPTH)), sf["threads"], base / "cache" / "stockfish")
-    deep = Engine(sf["path"], sf["version"], sf["depth"], sf["threads"], base / "cache" / "stockfish")
-    try:
-        puzzle_notes, pc = puzzles_mod.build(games, user, since, scan, deep, parent)
-    finally:
-        scan.close()
-        deep.close()
-    print(f"  PUZZLES    {pc['games']} game(s) · {pc['opportunity']} Opportunity · {pc['blunder']} Blunder · "
-          f"{pc['none']} game(s) with none · Stockfish searches {scan.searched} at depth {scan.depth} + "
-          f"{deep.searched} at depth {deep.depth} (rest saved) · {time.time() - t2:.0f}s")
-    for n in puzzle_notes:
-        f = n["fields"]
-        print(f"    {n['tags'][0]:<11} {n['swing']:5.1f}  {f['Header']:<44} → {f['AnswerSAN']}")
-    if install_card.install_note_type(anki, args.dry_run) is None:
+        print(f'  UNKNOWN    opening name: {name}')
+    return {'white': [asdict(cd) for cd in white], 'black': [asdict(cd) for cd in black], 'notes': notes,
+            'terms': [terms_mod.note(t, parent) for t in term_list],
+            'term_dependencies': {t.key: sorted(t.keys) for t in term_list}}
+
+
+def plan_recipe(s, scope):
+    scopes = ('openings', 'puzzles') if scope == 'all' else (scope,)
+    return pipeline.digest({name: pipeline.recipe(s, name) for name in scopes})
+
+
+def analyze(s, scope, rebuild_puzzles=False):
+    li, sf, base = s['lichess'], s['stockfish'], s['_dir']
+    user, since = li.get('username', '').strip(), li.get('games_since', '').strip()
+    parent = s['anki']['parent_deck'].strip()
+    games, source = (games_mod.fetch(user, since, li.get('games_speeds', ['rapid']),
+                                    li.get('token', '').strip(), base / 'games') if user else ([], 'no games'))
+    print(f'  GAMES      {len(games)} downloaded/saved game records · {source}')
+    result = {'created': dt.datetime.now().astimezone().isoformat(), 'scope': scope}
+    if scope in ('all', 'puzzles'):
+        scan = Engine(sf['path'], sf['version'], int(s.get('puzzles', {}).get('depth', DEFAULT_PUZZLE_DEPTH)),
+                      sf['threads'], base / 'cache' / 'stockfish')
+        deep = Engine(sf['path'], sf['version'], sf['depth'], sf['threads'], base / 'cache' / 'stockfish')
+        try:
+            notes, report = pipeline.incremental_puzzles(games, user, since, scan, deep, parent,
+                base / 'analysis' / 'games', pipeline.recipe(s, 'puzzles'), rebuild_puzzles)
+        finally:
+            scan.close()
+            deep.close()
+        result['puzzles'] = {'notes': notes, 'report': report,
+                             'eligible_games': sorted(retirement_game_ids(games, user, since, source) &
+                                                      {row['game'] for row in report['details']})}
+        # Save this completed component even if the subsequent opening analysis is interrupted.
+        pipeline.write_result(base / 'analysis' / 'plans' / 'puzzles.json', plan_recipe(s, 'puzzles'),
+                              dict(result, scope='puzzles'))
+        print(f'  PUZZLES    reviewed {report["analyzed"]} · reused {report["reused"]} · '
+              f'no puzzle {report["none"]} · selected {len(notes)} · pending games {report["pending"]}')
+        for row in report['details']:
+            print('  SELECTION  ' + json.dumps(row, ensure_ascii=False))
+    if scope in ('all', 'openings'):
+        own = {side: {k: sorted(v) for k, v in games_mod.met(games, user, side, since).items()}
+               for side in ('White', 'Black')}
+        fingerprint = pipeline.digest([pipeline.recipe(s, 'openings'), own])
+        path = base / 'analysis' / 'opening-content.json'
+        try:
+            openings = pipeline.read_result(path, fingerprint)['payload']
+            print('  OPENINGS   reusing completed content; study gates will be read during apply')
+        except (OSError, ValueError, KeyError, TypeError):
+            openings = build_openings(s, games)
+            pipeline.write_result(path, fingerprint, openings)
+        result['openings'] = openings
+    return result
+
+
+def apply_analysis(s, result, dry_run=False, anki=None):
+    """Apply a saved plan using current Anki state, with no game downloads or engine searches."""
+    a, parent = s['anki'], s['anki']['parent_deck'].strip()
+    anki = anki or install_card.Anki(a.get('ankiconnect_url', install_card.DEFAULT_URL))
+    anki('version')
+    if not dry_run:
+        stop = pull_ankiweb(anki)
+        if stop:
+            raise RuntimeError(stop)
+    # Preflight every schema before any installation/content write.
+    if install_card.install_note_type(anki, True) is None:
+        return 1
+    if not dry_run and install_card.install_note_type(anki, False) is None:
         return 1
     r = Report()
-    sync_decks(anki, parent, limits, args.dry_run, r)
-    known_cards = note_keys(anki, MODEL)
-    counts = sync_notes(anki, notes, args.dry_run, r)
-    osusp = sync_suspension(anki, notes, open_cards, known_cards, args.dry_run, r, model=MODEL, label="OPEN")
-    order = sync_order(anki, notes, args.dry_run, r)
-    known = note_keys(anki, terms_mod.MODEL)
-    tcounts = sync_notes(anki, term_notes, args.dry_run, r, model=terms_mod.MODEL, label="TERMS")
-    susp = sync_suspension(anki, term_notes, open_keys, known, args.dry_run, r)
-    sync_order(anki, term_notes, args.dry_run, r, model=terms_mod.MODEL, label="TERM ORDER")
-    admitted_puzzles, deferred_puzzles = admit_puzzles(anki, puzzle_notes, int(a.get("new_puzzles_per_week", DEFAULT_PUZZLES_PER_WEEK)), r)
-    pcounts = sync_notes(anki, admitted_puzzles, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZLES")
-    sync_order(anki, admitted_puzzles, args.dry_run, r, model=puzzles_mod.MODEL, label="PUZZ ORDER")
-    eligible_games = retirement_game_ids(games, user, since, where)
-    if not r.failures:
-        retire_blunders(anki, puzzle_notes, eligible_games, args.dry_run, r)
-    failures = install_card.failures + r.failures
-
-    print()
-    print("─" * 24 + " what you need to know " + "─" * 29)
-    if failures:
-        print(f"➡️ sync NOT clean: {len(failures)} read-back failure(s) above")
-        print("⚠️ close any open Anki editor or Browse window, then re-run")
-        print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
+    limits = {k: int(a.get(f'new_per_day_{k}', v)) for k, v in DEFAULT_LIMITS.items()}
+    sync_decks(anki, parent, limits, dry_run, r)
+    if r.failures:
         return 1
-    if args.dry_run:
-        print(f"➡️ dry run: notes +{counts['added']} ~{counts['updated']} ({osusp['opened']} to open, "
-              f"{osusp['suspended']} waiting suspended) · new cards re-positioned {order['moved']}"
-              f" · term cards +{tcounts['added']} ~{tcounts['updated']}, {susp['opened']} to open · puzzles "
-              f"+{pcounts['added']} ~{pcounts['updated']} · {deferred_puzzles} puzzles deferred · decks and presets: lines above")
-        print("\nNext: .venv/bin/python sync.py   (README \"sync\")")
-        if done:
-            print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
-                  " or pick a new opening")
-    else:
-        print(f"➡️ Anki READY: {len(notes)} cards in {notes_mod.deck_for('White', parent)} and ::Black "
-              f"({osusp['opened']} opened now, {osusp['suspended']} waiting suspended) · {order['new']} new cards in "
-              f"learning order · {len(term_notes)} term cards ({susp['open']} open, {susp['opened']} opened now) · "
-              f"{len(admitted_puzzles)} selected puzzles (+{pcounts['added']}, {deferred_puzzles} deferred) · all writes read back")
-        if done:
-            print(f"⚠️ {len(done)} line(s) done (LINE DONE above): go deeper (lower min_reach_percent in settings)"
-                  " or pick a new opening")
-        print("\nNext: in Anki, study from the parent deck; Sync to see the cards on the phone   (README \"sync\")")
+    if 'openings' in result:
+        content = result['openings']
+        white, black = ([Card(**cd) for cd in content[k]] for k in ('white', 'black'))
+        intervals, opened = read_intervals(anki), read_open(anki)
+        gate = int(s['cards'].get('gate_days', 7))
+        open_cards = {notes_mod.card_key(cd) for cards in (white, black)
+                      for cd in notes_mod.unlocked(cards, intervals, gate, opened)}
+        notes = content['notes']
+        for cd in notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate):
+            print(f'  LINE DONE  {cd.side} {notes_mod.numbered(cd.path + [cd.answer])}')
+        known = note_keys(anki, MODEL)
+        sync_notes(anki, notes, dry_run, r)
+        if r.failures:
+            return 1
+        sync_suspension(anki, notes, open_cards, known, dry_run, r, model=MODEL, label='OPEN')
+        sync_order(anki, notes, dry_run, r)
+        if r.failures:
+            return 1
+        reviewed = read_reviewed(anki)
+        term_open = {key for key, dependencies in content['term_dependencies'].items()
+                     if set(dependencies) & reviewed}
+        known = note_keys(anki, terms_mod.MODEL)
+        sync_notes(anki, content['terms'], dry_run, r, model=terms_mod.MODEL, label='TERMS')
+        if r.failures:
+            return 1
+        sync_suspension(anki, content['terms'], term_open, known, dry_run, r)
+        sync_order(anki, content['terms'], dry_run, r, model=terms_mod.MODEL, label='TERM ORDER')
+        if r.failures:
+            return 1
+    if 'puzzles' in result:
+        puzzles = result['puzzles']
+        admitted, deferred = admit_puzzles(anki, puzzles['notes'],
+            int(a.get('new_puzzles_per_week', DEFAULT_PUZZLES_PER_WEEK)), r)
+        sync_notes(anki, admitted, dry_run, r, model=puzzles_mod.MODEL, label='PUZZLES')
+        if r.failures:
+            return 1
+        sync_order(anki, admitted, dry_run, r, model=puzzles_mod.MODEL, label='PUZZ ORDER')
+        if not r.failures:
+            retire_blunders(anki, puzzles['notes'], set(puzzles['eligible_games']), dry_run, r)
+        print(f'  ADMISSION  {len(admitted)} selected existing/new notes · {deferred} deferred for a later week')
+    if r.failures or install_card.failures:
+        return 1
+    if not dry_run:
+        anki('sync')
+        print('  ANKIWEB    final sync completed')
     return 0
 
 
-if __name__ == "__main__":
+class Tee:
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text):
+        for stream in self.streams:
+            stream.write(text)
+        self.flush()
+
+    def flush(self):
+        for stream in self.streams:
+            stream.flush()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description='Analyze new games, save results, then apply to Anki.')
+    stages = ap.add_mutually_exclusive_group()
+    stages.add_argument('--analyze-only', action='store_true', help='save results without connecting to Anki')
+    stages.add_argument('--apply-only', action='store_true', help='apply the saved plan; no downloads or engine searches')
+    ap.add_argument('--only', choices=('all', 'puzzles', 'openings'), default='all')
+    ap.add_argument('--dry-run', action='store_true', help='preview Anki changes; local analysis/report files may be written')
+    ap.add_argument('--rebuild-puzzles', action='store_true', help='explicitly review all eligible games again')
+    args = ap.parse_args()
+    if args.apply_only and args.rebuild_puzzles:
+        ap.error('--rebuild-puzzles requires analysis')
+    s = settings_mod.load()
+    for key, default in {**{f'new_per_day_{k}': v for k, v in DEFAULT_LIMITS.items()},
+                         'new_puzzles_per_week': DEFAULT_PUZZLES_PER_WEEK}.items():
+        if int(s['anki'].get(key, default)) < 0:
+            ap.error(f'{key} must be nonnegative')
+    plan = s['_dir'] / 'analysis' / 'plans' / f'{args.only}.json'
+    folder = s['_dir'] / 'reports'
+    folder.mkdir(parents=True, exist_ok=True)
+    report = folder / (dt.datetime.now().strftime('sync-%Y%m%d-%H%M%S-%f') + '.txt')
+    with report.open('w') as log, contextlib.redirect_stdout(Tee(sys.stdout, log)), contextlib.redirect_stderr(Tee(sys.stderr, log)):
+        print(RULE)
+        print(f'sync · scope {args.only} · stage {"apply saved" if args.apply_only else "analyze"} · dry run {args.dry_run}')
+        print(RULE)
+        code = 1
+        try:
+            fingerprint = plan_recipe(s, args.only)
+            if args.apply_only:
+                result = pipeline.read_result(plan, fingerprint)['payload']
+            else:
+                result = analyze(s, args.only, args.rebuild_puzzles)
+                pipeline.write_result(plan, fingerprint, result)
+            print(f'  PLAN       {plan} · generated {result["created"]}')
+            code = 0 if args.analyze_only else apply_analysis(s, result, args.dry_run)
+        except (Exception, KeyboardInterrupt) as exc:
+            print(f'  STOP       {type(exc).__name__}: {exc}')
+        print(f'  REPORT     {report}')
+        print(f'\n➡️ {"READY" if code == 0 else "NOT clean"} · '
+              f'{"analysis saved" if args.analyze_only and code == 0 else "Anki preview" if args.dry_run else "Anki apply"}')
+        next_stage = '--apply-only' if plan.exists() and (args.apply_only or code == 0) else '--analyze-only'
+        print(f'Next: .venv/bin/python sync.py {next_stage} --only {args.only}   (README "sync")')
+        return code
+
+
+if __name__ == '__main__':
     sys.exit(main())

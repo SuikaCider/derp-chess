@@ -32,9 +32,36 @@ Setup steps arrive with the first working version.
 With Anki open (and AnkiConnect installed), from this folder:
 
 ```
-.venv/bin/python sync.py --dry-run    # read only: what would change in Anki
-.venv/bin/python sync.py              # apply; every write is read back
+.venv/bin/python sync.py --dry-run    # preview Anki changes; saves local analysis/reports
+.venv/bin/python sync.py              # analyze, save results, apply, read back, sync AnkiWeb
 ```
+
+Analysis and Anki updates can also run separately:
+
+| Command | Result |
+|---|---|
+| `.venv/bin/python sync.py --analyze-only --only puzzles` | Review new/changed games and save puzzle results without connecting to Anki |
+| `.venv/bin/python sync.py --apply-only --only puzzles` | Apply the saved puzzle plan, without downloading games or running Stockfish |
+| `.venv/bin/python sync.py --analyze-only --only openings` | Save opening and terminology content |
+| `.venv/bin/python sync.py --apply-only --only openings` | Apply that content using current review progress |
+| `.venv/bin/python sync.py --only puzzles --rebuild-puzzles --analyze-only` | Explicitly review old games again after changing puzzle rules/settings |
+
+Use matching `--only` scopes when analyzing and applying; the default is `all`.
+`--apply-only --dry-run` previews a saved plan without changing Anki. Every apply still enforces the
+current weekly allowance and reads current review progress. If a write fails, retry `--apply-only`;
+do not repeat analysis. A settings/rules mismatch refuses an old plan and requires fresh analysis.
+
+Completed game results, including **no qualifying puzzle**, live in `~/DerpChess/analysis/games/`.
+A changed game is reviewed again; interrupted or invalid games are never marked complete. New games
+are reviewed oldest first. Candidate notes remain saved even when the weekly cap defers them, so
+later weeks can admit them without reanalysis. The game export is refreshed to discover new/changed
+games, but unchanged game records do not trigger move analysis or regenerate puzzle text.
+
+Saved apply plans live in `~/DerpChess/analysis/plans/`. Opening content is also reused while its
+settings and the opponent moves met in your games are unchanged. Every command saves a dated text
+report in `~/DerpChess/reports/`, with progress, reuse counts, per-game selection counts and broad
+rejection reasons. `confirmation_rejected` combines deeper-engine disagreement, no viable alternative,
+and missing confirmed payoff; it is not a diagnosis of a single chess motif.
 
 Sync builds the card tree and puts every card into Anki; the ones you have not unlocked yet wait
 suspended (hidden from study) and open at a later sync. You start with, as White, your answers
@@ -60,8 +87,7 @@ else an **Opportunity** (4.Ng5: 4…Qxg5 takes the knight). Under the label the 
 numbered steps, each a button that plays its moves on the board: the trap, what players at your level
 usually do next (their most played moves, Stockfish's replies) and the best defence; a double attack
 gets arrows ("4…Qg5 attacks two things at once: your knight on e5 and your pawn on g2"). The tags
-`danger` / `opportunity` find them in Anki's browser; sync prints every card's steps on its TWINS line
-(`derp_chess/steps.py`).
+`danger` / `opportunity` find them in Anki's browser; the saved opening plan contains the explanations (`derp_chess/steps.py`).
 
 **Replaying the line.** On the back, tap any move in the move strip: the board goes to the position
 before it and plays from there to the card's answer.

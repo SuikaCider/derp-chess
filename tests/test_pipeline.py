@@ -1,0 +1,156 @@
+"""Offline checks for incremental review, durable plans, and apply retries."""
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import sync
+import test_sync as fixtures
+from derp_chess import pipeline
+
+
+def game(gid, stamp=1, moves='e4 e5'):
+    return {'id': gid, 'createdAt': stamp, 'moves': moves, 'status': 'mate',
+            'players': {'white': {'user': {'id': 'player'}}}}
+
+
+def build_empty(games, *args):
+    return [], {'games': 1, 'opportunity': 0, 'blunder': 0, 'none': 1}
+
+
+class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        sync.install_card.failures.clear()
+
+    def review(self, games, fingerprint='v1', rebuild=False):
+        return pipeline.incremental_puzzles(games, 'player', '', None, None, 'Chess', self.folder,
+                                             fingerprint, rebuild, out=lambda *a, **k: None)
+
+    def test_zero_result_is_checkpointed_and_new_games_only_are_analyzed(self):
+        with patch.object(pipeline.puzzles, 'build', side_effect=build_empty) as build:
+            self.review([game('old')])
+            build.reset_mock()
+            _, report = self.review([game('new', 2), game('old')])
+            self.assertEqual([c.args[0][0]['id'] for c in build.call_args_list], ['new'])
+            self.assertEqual((report['analyzed'], report['reused'], report['none']), (1, 1, 2))
+
+    def test_interruption_retries_only_unfinished_games_oldest_first(self):
+        def fail_second(gs, *args):
+            if gs[0]['id'] == 'second':
+                raise RuntimeError('interrupted')
+            return build_empty(gs)
+        with patch.object(pipeline.puzzles, 'build', side_effect=fail_second):
+            with self.assertRaises(RuntimeError):
+                self.review([game('second', 2), game('first')])
+        with patch.object(pipeline.puzzles, 'build', side_effect=build_empty) as build:
+            self.review([game('second', 2), game('first')])
+            self.assertEqual([c.args[0][0]['id'] for c in build.call_args_list], ['second'])
+
+    def test_changed_game_reanalyzed_and_changed_rules_require_explicit_rebuild(self):
+        with patch.object(pipeline.puzzles, 'build', side_effect=build_empty) as build:
+            self.review([game('one')])
+            self.review([game('one', moves='d4 d5')])
+            self.assertEqual(build.call_count, 2)
+            with self.assertRaisesRegex(ValueError, '--rebuild-puzzles'):
+                self.review([game('one')], fingerprint='v2')
+            self.review([game('one')], fingerprint='v2', rebuild=True)
+            self.assertEqual(build.call_count, 3)
+
+    def test_ongoing_and_invalid_games_are_not_checkpointed(self):
+        with patch.object(pipeline.puzzles, 'build', side_effect=build_empty) as build:
+            _, r = self.review([dict(game('ongoing'), status='started')])
+            self.assertEqual(r['pending'], 1)
+            with self.assertRaises(ValueError):
+                self.review([game('bad', moves='e4 impossible')])
+            build.assert_not_called()
+            self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_corrupt_checkpoint_recomputed(self):
+        with patch.object(pipeline.puzzles, 'build', side_effect=build_empty) as build:
+            self.review([game('one')])
+            next(self.folder.glob('*.json')).write_text('{')
+            self.review([game('one')])
+            self.assertEqual(build.call_count, 2)
+
+    def test_existing_candidates_survive_incremental_run_and_can_be_admitted_later(self):
+        def selected(gs, *args):
+            gid=gs[0]['id']
+            return [{'fields': {'Key': gid+'#0'}, 'tags': ['blunder'], 'deck': 'Chess', 'swing': 40}], {
+                'games': 1, 'opportunity': 0, 'blunder': 1, 'none': 0}
+        with patch.object(pipeline.puzzles, 'build', side_effect=selected):
+            self.review([game('one')])
+        with patch.object(pipeline.puzzles, 'build', side_effect=AssertionError('must reuse')):
+            notes, _ = self.review([game('one')])
+        anki=fixtures.FakeAnki(); r=sync.Report(out=lambda _:None)
+        self.assertEqual(sync.admit_puzzles(anki, notes, 0, r)[1], 1)
+        self.assertEqual(len(sync.admit_puzzles(anki, notes, 15, r)[0]), 1)
+
+    def test_plan_roundtrip_tamper_and_settings_mismatch(self):
+        path=self.folder/'plan.json'; data={'created':'now', 'puzzles': {'notes': []}}
+        pipeline.write_result(path, 'v1', data)
+        self.assertEqual(pipeline.read_result(path,'v1')['payload'], data)
+        with self.assertRaises(ValueError): pipeline.read_result(path,'v2')
+        saved=json.loads(path.read_text()); saved['payload']['created']='tampered'
+        path.write_text(json.dumps(saved))
+        with self.assertRaises(ValueError): pipeline.read_result(path,'v1')
+
+    def test_apply_retry_does_not_analyze_duplicate_or_overwrite_user_notes(self):
+        a=fixtures.FakeAnki()
+        def anki(action, **kw):
+            return 6 if action=='version' else a(action, **kw)
+        s={'anki':{'parent_deck':'Chess'},'cards':{}}
+        result={'puzzles':{'notes':[{'fields':{'Key':'one#0'},'tags':['blunder'],'deck':'Chess::2 Puzzles','swing':30}],
+                           'eligible_games':[]}}
+        with patch.object(sync.install_card,'install_note_type',return_value='current'), \
+             patch.object(sync,'analyze',side_effect=AssertionError('no analysis')), \
+             patch.object(sync.games_mod,'fetch',side_effect=AssertionError('no fetch')), \
+             patch.object(sync,'Engine',side_effect=AssertionError('no engine')):
+            self.assertEqual(sync.apply_analysis(s,result,anki=anki),0)
+            nid=next(iter(a.notes)); a.notes[nid]['fields']['Notes for Claude']='Keep this'
+            self.assertEqual(sync.apply_analysis(s,result,anki=anki),0)
+            self.assertEqual(len(a.notes),1)
+            self.assertEqual(a.notes[nid]['fields']['Notes for Claude'],'Keep this')
+            self.assertEqual(a.writes.count('sync'),4)
+
+    def test_analysis_only_saves_plan_without_anki_and_apply_only_skips_analysis(self):
+        s={'_dir':self.folder,'lichess':{},'anki':{'parent_deck':'Chess'},'cards':{}}
+        result={'created':'now','scope':'puzzles','puzzles':{'notes':[], 'eligible_games':[]}}
+        with patch.object(sync.settings_mod,'load',return_value=s), \
+             patch.object(sys,'argv',['sync.py','--only','puzzles','--analyze-only']), \
+             patch.object(sync,'analyze',return_value=result), \
+             patch.object(sync.install_card,'Anki',side_effect=AssertionError('analysis must not use Anki')):
+            self.assertEqual(sync.main(),0)
+        plan=self.folder/'analysis/plans/puzzles.json'
+        self.assertEqual(pipeline.read_result(plan,sync.plan_recipe(s,'puzzles'))['payload'],result)
+        with patch.object(sync.settings_mod,'load',return_value=s), \
+             patch.object(sys,'argv',['sync.py','--only','puzzles','--apply-only']), \
+             patch.object(sync,'analyze',side_effect=AssertionError('apply must not analyze')), \
+             patch.object(sync,'apply_analysis',return_value=0) as apply:
+            self.assertEqual(sync.main(),0)
+            self.assertEqual(apply.call_args.args[1],result)
+
+    def test_duplicate_order_repair_does_not_touch_studied_or_other_models(self):
+        a=fixtures.FakeAnki(); r=sync.Report(out=lambda _:None)
+        notes=fixtures.wave_notes();sync.sync_notes(a,notes,False,r)
+        ids=sorted(a.cards)
+        for cid in ids[:2]: a.cards[cid]['due']=10
+        a.cards[ids[2]].update(type=2,queue=2,due=999)
+        a.cards[99999]={'cardId':99999,'type':0,'due':20}
+        original=copy.deepcopy(a.cards)
+        sync.sync_order(a,notes,False,r)
+        self.assertFalse(r.failures)
+        self.assertEqual([a.cards[cid]['due'] for cid in ids[:2]],[21,22])
+        self.assertEqual(a.cards[ids[2]],original[ids[2]])
+        self.assertEqual(a.cards[99999],original[99999])
+        a.writes.clear();sync.sync_order(a,notes,False,r)
+        self.assertEqual(a.writes,[])
+
+if __name__=='__main__':
+    unittest.main()
