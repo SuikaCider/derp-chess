@@ -19,6 +19,7 @@ from pathlib import Path
 
 import chess
 
+from . import purpose
 from .explorer import ExplorerDown
 
 NOTES_FILE = Path(__file__).parent / "openings" / "direction-notes.toml"
@@ -137,12 +138,18 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     why = why_text(card.answer, card.how, engine.top(board), {m["san"]: m["games"] for m in moves},
                    total, tie_cp)
     answer = board.parse_san(card.answer)
+    does, does_arrows = purpose.words(board, answer)
+    if does:
+        lead = f"Why {card.answer}: "
+        assert why.startswith(lead), why
+        rest = why[len(lead):]
+        why = lead + does + " " + rest[:1].upper() + rest[1:]
     after = board.copy()
     after.push(answer)
     line = strong_line(after, explorer, strong)
     pending = line is None
     line = line or []
-    out = [{"text": why, "setup": [], "play": [answer.uci()], "arrows": []}]
+    out = [{"text": why, "setup": [], "play": [answer.uci()], "arrows": does_arrows}]
     note, bad = pick_note(notes, card.side, name), []
     if note:
         bad = problems(note, after, card.side, list(card.path) + [card.answer] + line)

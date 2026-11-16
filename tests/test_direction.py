@@ -213,7 +213,9 @@ def main() -> int:
     co, bad, wait = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [NOTE])
     st = json.loads(co[1])["steps"]
     check("a card with no callout gets tag '' and two steps", co[0] == "" and len(st) == 2 and bad == [] and not wait)
-    check("step 1 plays the answer", st[0]["play"] == ["f1c4"] and st[0]["text"].startswith("Why Bc4: your chosen opening."))
+    check("step 1 plays the answer, says what it does, then why it is chosen",
+          st[0]["play"] == ["f1c4"] and st[0]["text"].startswith("Why Bc4: aims at their pawn on f7, which only their king guards")
+          and " Your chosen opening. " in st[0]["text"] and st[0]["arrows"], st[0])
     check("step 2: the note, then what strong players do next",
           st[1]["text"] == "Where it heads: " + NOTE["text"] + " What strong players do next: c3, then d4 (3…Bc5 4.c3 Nf6 5.d4 exd4 6.cxd4).",
           st[1]["text"])
