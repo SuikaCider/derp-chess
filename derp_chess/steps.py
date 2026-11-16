@@ -170,7 +170,7 @@ def _outcome(board: chess.Board, moves: list[chess.Move], me: bool, start: chess
     if end.is_checkmate():
         return "is checkmate."
     lead = board.move_stack[len(start.move_stack):]       # the moves from `start` to `board`
-    return f"wins {punish.trade_words(start, lead + moves, me)}."
+    return f"{punish.traded(start, lead + moves)}wins {punish.trade_words(start, lead + moves, me)}."
 
 
 def _why_safe(board: chess.Board, move: chess.Move) -> str:
@@ -326,7 +326,7 @@ def opportunity(card: Card, engine) -> list[dict]:
         head = f"{mistake} hands you the advantage" + (f": you stay {lead_words(lead)} up" if lead >= 1 and not won else "")
     text = f"{head}. This card's move, {answer}, takes it"
     if won:
-        text += f": {_seq(start, line)} wins {won}" if len(line) > 1 else f": it wins {won}"
+        text += f": {_seq(start, line)} {punish.traded(start, line)}wins {won}" if len(line) > 1 else f": it wins {won}"
     if -r["cp"] >= WINNING_CP:
         text += ", and you are clearly winning"
     arrow = [[chess.square_name(ans.from_square), chess.square_name(ans.to_square)]] if loose else []
@@ -429,7 +429,7 @@ def _front_text(board: chess.Board, move: chess.Move, line: list[chess.Move], en
     if first is None:
         if end == "mate":
             return f"{mate} — checkmate."
-        return f"{_seq(after, line)} wins {punish.trade_words(board, [move] + line, me)}."
+        return f"{_seq(after, line)} {punish.traded(board, [move] + line)}wins {punish.trade_words(board, [move] + line, me)}."
     at = after.copy()
     for m in line[:first]:
         at.push(m)

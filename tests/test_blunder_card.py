@@ -42,6 +42,13 @@ setTimeout(async function () {
     document.querySelector('[data-act=reset]').click();
     check(position() === core.placement(before), 'reset restores before position');
     check(document.querySelector('.dc-banner-title').textContent === fields.Intro, 'reset restores instruction');
+    document.querySelector('[data-act=line]').click();
+    await wait(5000);
+    check(position() === core.placement(before), 'Show game returns to before position');
+    check(document.querySelector('.dc-banner-sub').textContent === 'Now find the move.', 'Show game banner names no Again');
+    click('g7'); click('g6');
+    check(window.__dcCarry.outcome === 'right', 'Show game alone is no Again: it shows only the moves before the puzzle');
+    document.querySelector('[data-act=reset]').click();
     click('g8'); click('f6');
     check(window.__dcCarry.outcome === 'missed', 'first mistake records Again');
     document.querySelector('[data-act=reset]').click();
@@ -53,13 +60,7 @@ setTimeout(async function () {
     check(position() === core.placement(before), 'Show game returns to before position');
     click('g7'); click('g6');
     check(document.querySelector('.dc-banner-title').textContent.includes('correct'), 'answer works after Show game');
-    check(window.__dcCarry.outcome === 'shown', 'Show game keeps Again grading');
-    document.querySelector('[data-act=reset]').click();
-    click('g8'); click('f6');
-    check(window.__dcCarry.outcome === 'shown', 'wrong move after replay keeps Again');
-    document.querySelector('[data-act=reset]').click();
-    click('g7'); click('g6');
-    check(window.__dcCarry.outcome === 'shown', 'reset after replay keeps Again');
+    check(window.__dcCarry.outcome === 'missed', 'Show game keeps an earlier miss as Again');
     document.getElementById('dc').outerHTML = BACK_HTML;
     window.DerpChess.mount(document.getElementById('dc'));
     await wait(400);
@@ -114,12 +115,12 @@ class BlunderCardTests(unittest.TestCase):
             page = render_fixture(folder)
             run = subprocess.run([CHROME, '--headless=new', '--no-sandbox',
                                   '--user-data-dir=' + str(folder / 'profile'), '--window-size=500,740',
-                                  '--virtual-time-budget=7500', '--dump-dom', page.as_uri()],
+                                  '--virtual-time-budget=13000', '--dump-dom', page.as_uri()],
                                  capture_output=True, text=True, timeout=45)
             self.assertEqual(run.returncode, 0, run.stderr[-2000:])
             report = run.stdout.split('<pre id="blunder-results">', 1)[-1].split('</pre>', 1)[0]
             self.assertNotIn('FAIL ', report)
-            self.assertEqual(report.count('PASS '), 19, report)
+            self.assertEqual(report.count('PASS '), 20, report)
 
 
 if __name__ == '__main__':

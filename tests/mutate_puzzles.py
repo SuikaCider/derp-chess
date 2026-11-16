@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 F = "puzzles.py"
 
 MUTANTS = [  # (label, file, old text, new text) in derp_chess/puzzles.py
+    ("hope chess: the punishment shown when it is not their best", F, "if still or guards:", "if True:"),
+    ("first move names attacks the line never takes", F, "{m.to_square for m in line[2::2]}", "None"),
+    ("the user's best reply unlabelled", F, "if not mover_is_user and len(line) >= 3:", "if False:"),
+    ("out of danger said of a piece that stays in danger", F, "and not _in_danger(hb, held.to_square)", ""),
+    ("the pinning piece is any piece on the line", F, "\n                           and not chess.SquareSet(chess.between(sq, t)) & after.occupied", ""),
+    ("a guarding move loses its answered capture", F, "guards = not does and (hb.is_capture(punisher) or hb.gives_check(punisher))", "guards = False"),
     ("win chance curve flipped", F, "math.exp(-0.00368208 * cp)", "math.exp(0.00368208 * cp)"),
     ("payoff counted mid-capture", F, "if (nxt is None or not b.is_capture(nxt)) and punish.material(b, side) - base >= MIN_GAIN:",
      "if punish.material(b, side) - base >= MIN_GAIN:"),
@@ -40,7 +46,8 @@ MUTANTS = [  # (label, file, old text, new text) in derp_chess/puzzles.py
     ("the game's move not named", F, '        mine["text"] = GAME_MOVE + mine["text"]\n', ""),
     ("blunder feedback uses the opponent's perspective", F, 'result = outcome(after, line, "your")',
      'result = outcome(after, line, "their")'),
-    ("Instead plays from the card's position", F, '"at": {}, "undo": 1, "mark": "check"}', '"at": {}, "undo": 0, "mark": "check"}'),
+    ("Instead plays from the card's position", F, '"at": {"0": arrows} if arrows else {},\n            "undo": 1, "mark": "check"}',
+     '"at": {"0": arrows} if arrows else {},\n            "undo": 0, "mark": "check"}'),
     ("box 1 starts at the card's position", F, '"undo": 1, "mark": "x"}', '"undo": 0, "mark": "x"}'),
     ("box 1 skips your move", F, '"play": [played.uci()] + [m.uci() for m in line], "arrows": []',
      '"play": [m.uci() for m in line], "arrows": []'),
@@ -54,13 +61,13 @@ MUTANTS = [  # (label, file, old text, new text) in derp_chess/puzzles.py
     ("a guard counted that never guarded", F, "    if target.to_square in before.attacks(move.from_square) and target.to_square not in",
      "    if target.to_square not in"),
     ("an earlier unrelated threat named", F, "    elif t and t[1] in line:", "    elif t:"),
-    ("every reply 'keeps it guarded'", F, "if reply.from_square == held.to_square else", "if True else"),
+    ("every reply 'keeps it guarded'", F, "if reply.from_square == held.to_square:", "if True:"),
     ("a quiet reply counts as an answer", F, "if reply is not None and reply.to_square == punisher.to_square:", "if reply is not None:"),
-    ("noise arrows after a one-move punishment", F, "    if single:                                    # a one-move punishment",
-     "    if False:                                    # a one-move punishment"),
+    # ("noise arrows after a one-move punishment"): retired, an equivalent mutant since line_words names only
+    # attacks on squares the line captures on (none after a one-move punishment)
     ("an Opportunity's lost material ignored", F, '    if mine and mine["kind"] == "blunder":', '    if False:'),
-    ("the better move's reason not as its own sentence", F, 'f"Better was {best}. It {first[len(best) + 1:]} Then {rest}"',
-     'f"Better was {best}. {first} Then {rest}"'),
+    ("the better move's reason not as its own sentence", F, 'f"Better was {best}. It {first[len(best) + 1:]} {rest}"',
+     'f"Better was {best}. {first} {rest}"'),
     ("blunder front omits the alternative question", F,
      'f"You played {game_label}. This allows {consequence}. What should you have played instead?"', '""'),
     ("smallest swing first", F, 'notes.sort(key=lambda n: (-n["swing"], n["fields"]["Key"]))', 'notes.sort(key=lambda n: (n["swing"], n["fields"]["Key"]))'),

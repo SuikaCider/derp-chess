@@ -35,11 +35,11 @@
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 20) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 21) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v20.js';
+  s.src = '_derp_chess_v21.js';
   s.onload = go;
-  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v20.js (re-run install_card.py).'; };
+  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v21.js (re-run install_card.py).'; };
   document.head.appendChild(s);
 })();
 </script>

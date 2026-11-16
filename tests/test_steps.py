@@ -172,7 +172,7 @@ def test_danger_split() -> None:
     check("split ✗: bait that attacks a piece, the check, the usual line to its double attack, the rest — one box",
           texts[1:2] == ["The trap: 17% of players at your level attack their knight on e4 with 5.f3. Then 5…Qh4+ is check. "
                          "Most of them (87%) block the check with 6.g3. Then 6…Nxg3 attacks two things at once: your queen "
-                         "on e2 and your rook on h1. 7.Ng6+ Nxe2+ 8.Nxh4 Nxc1 wins your bishop and a pawn."], str(texts[1:2]))
+                         "on e2 and your rook on h1. 7.Ng6+ Nxe2+ 8.Nxh4 Nxc1 trades the queens and wins your bishop and a pawn."], str(texts[1:2]))
     check("split ✗: one line from the card's position; the double attack's arrows hold after 6…Nxg3",
           st[1:2] and st[1]["play"] == ucis(p, "f3 Qh4+ g3 Nxg3 Ng6+ Nxe2+ Nxh4 Nxc1")
           and st[1]["at"] == {"3": [["g3", "e2"], ["g3", "h1"]]}, str(st[1:2]))

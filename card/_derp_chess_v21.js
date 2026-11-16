@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 20.
+ * Derp Chess card script, note type version 21.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 20;
+  var VERSION = 21;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -414,7 +414,8 @@
   function mountFront(el, card, board) {
     var st;
     var missed = false;     // any wrong move on this showing of the card
-    var shown = false;      // watching a replay keeps this showing an Again, including after Reset
+    var shown = false;      // watching the answer's line keeps this showing an Again, including after Reset
+                            // (a puzzle's game replay shows only the moves before it, so it never does)
     var cur = null;         // the line playing now (stepper), if any
     var cues = gameCues(card), cuesOn = !!cues;   // the colour cues: up until the first tap; back on Reset or a miss
     function showCues() { if (cues && cuesOn) drawCues(board, cues.list); }
@@ -574,11 +575,10 @@
       clearTimers();
       token++;
       setFeel('');
-      shown = true;
-      hideCues();
-      remember(card.key, 'shown');
-      st = fresh();
       var sf = parseInt(field(el, 'ShowFrom'), 10), game = !isNaN(sf);
+      if (!game) { shown = true; remember(card.key, 'shown'); }
+      hideCues();
+      st = fresh();
       var base = game ? playMoves(card.line.slice(0, sf)) : startPosition();
       st.pos = base;
       st.last = null;
@@ -595,7 +595,7 @@
           st.last = n ? moves[n - 1] : (game && sf ? card.line[sf - 1] : null);
           paint(animate);
           if (n !== moves.length) return;
-          if (game) setBanner(el, '', 'Back at the puzzle', 'You watched the game, so this one is an Again. Now find the move.');
+          if (game) setBanner(el, '', 'Back at the puzzle', 'Now find the move.');
           else setBanner(el, '', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.');
         },
         onEnd: function () { cur = null; controls(el, false); if (game) { st = fresh(); paint(false); } else st.busy = false; }
@@ -1062,7 +1062,7 @@
              ['x', field(el, 'Miss') || 'Not this card’s move', 'Try again.']];
     var intro = field(el, 'Intro');
     if (intro) c.push(['', intro, 'Tap a piece, then the square it moves to.']);
-    if (field(el, 'ShowFrom')) c.push(['', 'Back at the puzzle', 'You watched the game, so this one is an Again. Now find the move.']);
+    if (field(el, 'ShowFrom')) c.push(['', 'Back at the puzzle', 'Now find the move.']);
     else c.push(['', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.']);
     card.punishments.forEach(function (p) {
       var text = p.text || '';

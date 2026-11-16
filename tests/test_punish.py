@@ -124,7 +124,7 @@ def main() -> int:
     check("a trade: the line runs until the material settles",
           nd5.get("reply") == ["e4d5", "b4d2", "d1d2"], str(nd5.get("reply")))
     check("a trade: an even swap inside it is not counted",
-          nd5.get("text") == "8.exd5 Bxd2+ 9.Qxd2 wins your knight.", nd5.get("text"))
+          nd5.get("text") == "8.exd5 Bxd2+ 9.Qxd2 trades the bishops and wins your knight.", nd5.get("text"))
     check("a trade: the tried move is numbered for Black", nd5.get("san") == "7…Nd5", nd5.get("san"))
 
     # A line whose material is still swinging at 6 half-moves is cut: 'worse'

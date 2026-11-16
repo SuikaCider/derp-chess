@@ -90,6 +90,22 @@ def trade_words(board: chess.Board, moves: list[chess.Move], me: bool) -> str:
     return words + (f" for {pieces(got)}" if got else "")
 
 
+def traded(board: chess.Board, moves: list[chess.Move]) -> str:
+    """'trades the rooks and ' when both sides lose a piece of the same kind in `moves` (pawns aside), so a
+    'wins your bishop' after it says why a rook was taken too; '' when there is no such trade."""
+    lost = {chess.WHITE: Counter(), chess.BLACK: Counter()}
+    b = board.copy()
+    for m in moves:
+        victim = b.piece_at(m.to_square)
+        if victim is not None and victim.piece_type in VALUE and victim.piece_type != chess.PAWN:
+            lost[victim.color][victim.piece_type] += 1
+        b.push(m)
+    both = lost[chess.WHITE] & lost[chess.BLACK]
+    if not both:
+        return ""
+    return "trades " + " and ".join(f"the {NAME[t]}s" for t in sorted(both, key=lambda t: -VALUE[t])) + " and "
+
+
 def sequence_text(board: chess.Board, moves: list[chess.Move], plies_before: int) -> str:
     """'8.exd5 Bxd2+ 9.Qxd2' — the moves from `board`, numbered as in a move strip."""
     b, out = board.copy(), []
@@ -142,7 +158,7 @@ def for_card(board: chess.Board, answer: chess.Move, engine, tie_cp: int = 30,
             if k:
                 reply = [chess.Move.from_uci(u) for u in s["pv"][:k]]
                 entry.update(kind="blunder", reply=[m.uci() for m in reply],
-                             text=f"{sequence_text(after, reply, plies + 1)} wins {trade_words(board, [move] + reply, me)}.")
+                             text=f"{sequence_text(after, reply, plies + 1)} {traded(board, [move] + reply)}wins {trade_words(board, [move] + reply, me)}.")
         out.append(entry)
     out.sort(key=lambda e: -e["loss"])
     for e in out:
