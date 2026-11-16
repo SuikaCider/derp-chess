@@ -543,23 +543,34 @@ def analyze(s, scope, rebuild_puzzles=False):
         for row in report['details']:
             print('  SELECTION  ' + json.dumps(row, ensure_ascii=False))
     if scope in ('all', 'openings'):
-        own = {side: {k: sorted(v) for k, v in games_mod.met(games, user, side, since).items()}
-               for side in ('White', 'Black')}
-        fingerprint = pipeline.digest([pipeline.recipe(s, 'openings'), own])
-        path = base / 'analysis' / 'opening-content.json'
         try:
-            openings = pipeline.read_result(path, fingerprint)['payload']
-            why = stale_openings(openings)
-            if why:
-                raise ValueError(why)
-            print('  OPENINGS   reusing completed content; study gates will be read during apply')
-        except (OSError, ValueError, KeyError, TypeError):
-            openings = build_openings(s, games)
-            pipeline.write_result(path, fingerprint, openings)
-        result['openings'] = openings
-        cards = {n['fields']['Key'] for n in openings['notes']}
-        result['reached'] = {k: v for k, v in games_mod.reached(games, user, since).items() if k in cards}
+            result['openings'], result['reached'] = analyze_openings(s, games, user, since)
+        except Exception as exc:
+            # PRD §9: in a full sync an openings failure skips openings; the puzzles still apply.
+            if scope != 'all':
+                raise
+            result['openings_skipped'] = f'{type(exc).__name__}: {exc}'
+            print(f"  OPENINGS   skipped · {result['openings_skipped']} · the puzzles still apply")
     return result
+
+
+def analyze_openings(s, games, user, since):
+    """Opening content (reused when its recipe and own games match) and the cards' own-game dates."""
+    own = {side: {k: sorted(v) for k, v in games_mod.met(games, user, side, since).items()}
+           for side in ('White', 'Black')}
+    fingerprint = pipeline.digest([pipeline.recipe(s, 'openings'), own])
+    path = s['_dir'] / 'analysis' / 'opening-content.json'
+    try:
+        openings = pipeline.read_result(path, fingerprint)['payload']
+        why = stale_openings(openings)
+        if why:
+            raise ValueError(why)
+        print('  OPENINGS   reusing completed content; study gates will be read during apply')
+    except (OSError, ValueError, KeyError, TypeError):
+        openings = build_openings(s, games)
+        pipeline.write_result(path, fingerprint, openings)
+    cards = {n['fields']['Key'] for n in openings['notes']}
+    return openings, {k: v for k, v in games_mod.reached(games, user, since).items() if k in cards}
 
 
 def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset()):
@@ -726,6 +737,16 @@ def main() -> int:
         except (Exception, KeyboardInterrupt) as exc:
             print(f'  STOP       {type(exc).__name__}: {exc}')
         print(f'  REPORT     {report}')
+        skipped = (locals().get('result') or {}).get('openings_skipped')
+        if skipped and code == 0:
+            stage = 'analysis saved' if args.analyze_only else 'Anki preview' if args.dry_run else 'Anki apply'
+            print(f'\n➡️ PARTIAL · {stage} · puzzles {"saved" if args.analyze_only else "applied"} · '
+                  f'openings skipped ({skipped})')
+            print('Next: .venv/bin/python sync.py --apply-only --only all   ← applies the puzzles; then '
+                  '--analyze-only --only openings once the lichess explorer answers' if args.analyze_only else
+                  'Next: .venv/bin/python sync.py --analyze-only --only openings   ← once the lichess explorer '
+                  'answers; then --apply-only --only openings   (README "sync")')
+            return 1
         print(f'\n➡️ {"READY" if code == 0 else "NOT clean"} · '
               f'{"analysis saved" if args.analyze_only and code == 0 else "Anki preview" if args.dry_run else "Anki apply"}')
         next_stage = '--apply-only' if plan.exists() and (args.apply_only or code == 0) else '--analyze-only'

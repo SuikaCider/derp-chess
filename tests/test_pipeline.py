@@ -176,5 +176,70 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(all(n<=500 for n in reads),reads)
         self.assertEqual(sorted(a.cards[cid]['due'] for cid in ids[:2]),[5001,5002])
 
+    # PRD §9: an openings failure in a scope-all sync skips openings; the puzzles still apply.
+    def outage_run(self, argv, openings_error=None):
+        s={'_dir':self.folder,'lichess':{},'stockfish':{'path':'sf','version':'x','depth':1,'threads':1},
+           'anki':{'parent_deck':'Chess'},'cards':{}}
+        a=fixtures.FakeAnki()
+        def anki(action, **kw):
+            return 6 if action=='version' else a(action, **kw)
+        note={'fields':{'Key':'one#0'},'tags':['blunder'],'deck':'Chess::2 Puzzles','swing':30}
+        report={'analyzed':1,'reused':0,'none':0,'pending':0,'details':[]}
+        def openings(*args):
+            if openings_error: raise openings_error
+            return {'notes':[]}, {}
+        with patch.object(sync.settings_mod,'load',return_value=s), patch.object(sys,'argv',['sync.py',*argv]), \
+             patch.object(sync,'Engine'), patch.object(sync.pipeline,'recipe',return_value='r'), \
+             patch.object(sync.pipeline,'incremental_puzzles',return_value=([note],report)), \
+             patch.object(sync,'analyze_openings',side_effect=openings), \
+             patch.object(sync.install_card,'install_note_type',return_value='current'), \
+             patch.object(sync.install_card,'Anki',return_value=anki):
+            code=sync.main()
+        if openings_error:  # its traceback keeps main()'s frame, and so the sync lock, alive in this process
+            openings_error.__traceback__=None
+        text=max((self.folder/'reports').glob('*.txt')).read_text()
+        return code, text, a
+
+    def test_full_sync_openings_failure_still_applies_puzzles(self):
+        from derp_chess.explorer import ExplorerDown, ExplorerTokenError
+        for exc in (ExplorerDown('lichess explorer unreachable (TimeoutError)'),
+                    ExplorerTokenError('check lichess.token'), ValueError('broken tree')):
+            with self.subTest(type(exc).__name__):
+                code,text,a=self.outage_run(['--only','all'],exc)
+                self.assertEqual(code,1)
+                self.assertEqual([n['fields']['Key'] for n in a.notes.values()],['one#0'])
+                self.assertIn(f'OPENINGS   skipped · {type(exc).__name__}: {exc}',text)
+                self.assertIn('➡️ PARTIAL · Anki apply · puzzles applied · openings skipped',text)
+                self.assertIn('--analyze-only --only openings',text)
+                self.assertNotIn('STOP',text)
+
+    def test_full_sync_split_stages_carry_the_skip(self):
+        from derp_chess.explorer import ExplorerDown
+        code,text,a=self.outage_run(['--only','all','--analyze-only'],ExplorerDown('down'))
+        self.assertEqual((code,a.notes),(1,{}))
+        self.assertIn('➡️ PARTIAL · analysis saved · puzzles saved',text)
+        self.assertIn('Next: .venv/bin/python sync.py --apply-only --only all',text)
+        code,text,a=self.outage_run(['--only','all','--apply-only'])
+        self.assertEqual(code,1)
+        self.assertEqual([n['fields']['Key'] for n in a.notes.values()],['one#0'])
+        self.assertIn('➡️ PARTIAL · Anki apply · puzzles applied · openings skipped (ExplorerDown: down)',text)
+
+    def test_openings_failure_still_stops_ctrl_c_and_openings_scope(self):
+        from derp_chess.explorer import ExplorerDown
+        code,text,a=self.outage_run(['--only','all'],KeyboardInterrupt())
+        self.assertEqual((code,a.notes),(1,{}))
+        self.assertIn('STOP       KeyboardInterrupt',text)
+        self.assertFalse((self.folder/'analysis/plans/all.json').exists())
+        code,text,a=self.outage_run(['--only','openings'],ExplorerDown('down'))
+        self.assertEqual((code,a.notes),(1,{}))
+        self.assertIn('STOP       ExplorerDown: down',text)
+        self.assertNotIn('PARTIAL',text)
+
+    def test_full_sync_without_failure_is_ready_not_partial(self):
+        code,text,a=self.outage_run(['--only','all','--analyze-only'])
+        self.assertEqual(code,0)
+        self.assertIn('➡️ READY · analysis saved',text)
+        self.assertNotIn('skipped',text)
+
 if __name__=='__main__':
     unittest.main()
