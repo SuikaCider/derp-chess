@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 21.
+ * Derp Chess card script, note type version 22.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 21;
+  var VERSION = 22;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -73,9 +73,19 @@
     return p;
   }
 
+  // "-N" in a list = back N moves (a step shows a threat, then takes it back).
   function playMoves(moves, from) {
-    var p = from || startPosition();
-    for (var i = 0; i < moves.length; i++) p = applyMove(p, moves[i]);
+    var p = from || startPosition(), before = [];
+    for (var i = 0; i < moves.length; i++) {
+      var m = moves[i];
+      if (m.charAt(0) === '-') {
+        var k = Math.min(parseInt(m.slice(1), 10) || 0, before.length);
+        if (k) { p = before[before.length - k]; before.length -= k; }
+        continue;
+      }
+      before.push(p);
+      p = applyMove(p, m);
+    }
     return p;
   }
 
@@ -193,10 +203,11 @@
   }
 
   // The ◀ Pause ▶ row (.dc-ctl) takes the place of the element marked .dc-hide-playing while a line
-  // plays; it borrows that element's height so nothing below moves.
+  // plays; it borrows that element's height so nothing below moves. A back has no such element: the
+  // row keeps its own height and appears under the board while a line plays.
   function controls(el, on) {
     var ctl = el.querySelector('.dc-ctl'), other = el.querySelector('.dc-hide-playing');
-    if (on && ctl && other && !el.classList.contains('dc-playing')) ctl.style.height = other.offsetHeight + 'px';
+    if (on && ctl && !el.classList.contains('dc-playing')) ctl.style.height = other && other.offsetHeight ? other.offsetHeight + 'px' : '';
     el.classList.toggle('dc-playing', !!on);
   }
   function ctlLabel(el) {
@@ -789,6 +800,7 @@
         delay: function (n) { return (n ? STEP_MS : 250) + (s.at[n - 1] ? STEP_HOLD_MS : 0); },
         show: function (n, animate) {
           var mv = n ? s.play[n - 1] : last;
+          if (mv && mv.charAt(0) === '-') mv = null;
           markSquares(board, { lastFrom: mv ? mv.slice(0, 2) : null, lastTo: mv ? mv.slice(2, 4) : null });
           drawPieces(board, playMoves(s.play.slice(0, n), from), animate);
           drawArrows(board, s.at[n - 1] || (n === s.play.length ? s.arrows : []));

@@ -117,9 +117,12 @@ def _attacks_from(board: chess.Board, square: int, piece: chess.Piece) -> chess.
     return b.attacks(square)
 
 
-def facts(board: chess.Board, move: chess.Move) -> list[tuple[float, str, list[list[str]], list[int]]]:
+def facts(board: chess.Board, move: chess.Move, shows: dict | None = None) -> list[tuple[float, str, list[list[str]], list[int]]]:
     """Every fact about a quiet `move` (the side to move on `board` plays it): (order, words, arrows,
-    squares it names), in order."""
+    squares it names), in order. `shows` (when given) collects, per fact's words, the moves that show it on
+    the board: {"pre": moves before the answer, then taken back; "post": moves after it, then taken back;
+    "pre_at" / "post_at": arrows held after the first of them}."""
+    shows = {} if shows is None else shows
     me, them = board.turn, not board.turn
     piece, fr, to = board.piece_at(move.from_square), move.from_square, move.to_square
     after = board.copy()
@@ -142,9 +145,10 @@ def facts(board: chess.Board, move: chess.Move) -> list[tuple[float, str, list[l
             mover = _nm(passed.piece_at(m.from_square))
             how = (f"blocks their {mover}'s path to {_sq(m.to_square)}" if to in chess.SquareSet(chess.between(m.from_square, m.to_square))
                    else f"stops their {passed.san(m).rstrip('#')}")
-            out.append((0.5, f"{how}, where {passed.san(m).rstrip('#')} would be checkmate" if how.startswith("blocks")
-                        else f"{how}, which would be checkmate",
-                        [[_sq(m.from_square), _sq(m.to_square)]], [m.to_square]))
+            said = (f"{how}, where {passed.san(m).rstrip('#')} would be checkmate" if how.startswith("blocks")
+                    else f"{how}, which would be checkmate")
+            out.append((0.5, said, [[_sq(m.from_square), _sq(m.to_square)]], [m.to_square]))
+            shows[said] = {"pre": [m.uci()], "pre_at": [[_sq(m.from_square), _sq(m.to_square)]]}
     if castling:
         rook = next(s for s in after.pieces(chess.ROOK, me) if s not in board.pieces(chess.ROOK, me))
         king = after.king(me)
@@ -160,7 +164,11 @@ def facts(board: chess.Board, move: chess.Move) -> list[tuple[float, str, list[l
             continue
         att, before, now = board.attackers(them, t), board.attackers(me, t), after.attackers(me, t)
         if att and len(att) > len(before) and len(now) >= len(after.attackers(them, t)):
-            out.append((2, f"guards your {_nm(q)} on {_sq(t)}", [[_sq(to), _sq(t)]], [t]))
+            said = f"guards your {_nm(q)} on {_sq(t)}"
+            out.append((2, said, [[_sq(to), _sq(t)]], [t]))
+            show = _trade(after, t, to)
+            if show:
+                shows[said] = show
         elif att and len(att) >= len(before) >= 1:
             out.append((2.2, f"adds a guard to your {_nm(q)} on {_sq(t)}", [[_sq(to), _sq(t)]], [t]))
         elif not before and not att and chess.square_rank(t) != _home_rank(me) and (
@@ -198,7 +206,7 @@ def facts(board: chess.Board, move: chess.Move) -> list[tuple[float, str, list[l
                 denied.setdefault(s, []).append((m.from_square, p))
         best = None
         for s, ps in sorted(denied.items()):
-            why = ""
+            why, show = "", None
             for f, p in ps:
                 if chess.Move(f, s) not in after.legal_moves:
                     continue
@@ -209,16 +217,22 @@ def facts(board: chess.Board, move: chess.Move) -> list[tuple[float, str, list[l
                 if pn:
                     t, k = pn[0]
                     why = f", where their {_nm(p)} would pin your {_nm(there.piece_at(t))} on {_sq(t)} to your {_nm(there.piece_at(k))}"
+                    held = [[_sq(s), _sq(t)], [_sq(t), _sq(k)]]
                 elif hit:
                     why = f", where their {_nm(p)} would attack your {_nm(there.piece_at(hit[0]))} on {_sq(hit[0])}"
+                    held = [[_sq(s), _sq(hit[0])]]
                 if why:
+                    if chess.Move(to, s) in there.legal_moves:
+                        show = {"post": [chess.Move(f, s).uci(), chess.Move(to, s).uci()], "post_at": held}
                     break
             unmoved = any(chess.square_rank(f) == _home_rank(them) for f, _ in ps)
             if (why or unmoved) and (best is None or (why and not best[0])):
                 names = " and ".join(dict.fromkeys(_nm(p) for _, p in ps))
-                best = (why, f"takes {_sq(s)} from their {names}{why}", [[_sq(to), _sq(s)]], [s])
+                best = (why, f"takes {_sq(s)} from their {names}{why}", [[_sq(to), _sq(s)]], [s], show)
         if best:
-            out.append((5 if best[0] else 8.2, *best[1:]))
+            out.append((5 if best[0] else 8.2, *best[1:4]))
+            if best[4]:
+                shows[best[1]] = best[4]
 
     if piece.piece_type == chess.PAWN and to in CENTRE and fr not in CENTRE:
         others = [s for s in CENTRE if s != to and after.piece_at(s) == chess.Piece(chess.PAWN, me)]
@@ -280,6 +294,22 @@ def facts(board: chess.Board, move: chess.Move) -> list[tuple[float, str, list[l
     return sorted(out, key=lambda x: x[0])
 
 
+def _trade(after: chess.Board, t: int, guard: int) -> dict | None:
+    """Their cheapest capture on `t` and the guard on `guard` taking back, as a "post" show; None when
+    either is not legal."""
+    cheapest = sorted(after.attackers(after.turn, t), key=lambda a: _val(after.piece_at(a)))
+    for a in cheapest:
+        take = chess.Move(a, t)
+        if take not in after.legal_moves:
+            continue
+        b = after.copy()
+        b.push(take)
+        back = chess.Move(guard, t)
+        if back in b.legal_moves:
+            return {"post": [take.uci(), back.uci()], "post_at": [[_sq(a), _sq(t)]]}
+    return None
+
+
 def _gives_mate(board: chess.Board, move: chess.Move) -> bool:
     """`move` would checkmate if the side to move on `board` could play it now (after a pass by the other side)."""
     b = board.copy()
@@ -301,6 +331,12 @@ def _join(a: str, b: str) -> str:
 def words(board: chess.Board, move: chess.Move) -> tuple[str, list[list[str]]]:
     """('guards your pawn on e5 and brings out your knight toward d4.', arrows) for the card's answer,
     lower-case, to follow "Why Nc6: "; ('', []) when nothing is nameable."""
+    return scene(board, move)[:2]
+
+
+def scene(board: chess.Board, move: chess.Move) -> tuple[str, list[list[str]], dict]:
+    """words(), plus how to show the first fact that can be shown on the board (facts' `shows`; {} when
+    none): the threat the move stops, or the trade it makes safe."""
     promo = f"promotes your pawn to a {NAME[move.promotion]}" if move.promotion else ""
     said, arrows = puzzles.first_move_words(board, move, True)
     if said:
@@ -317,12 +353,13 @@ def words(board: chess.Board, move: chess.Move) -> tuple[str, list[list[str]]]:
             head, dot, rest = said.partition(".")
             said = f"{head} and {line[0]}{dot}{rest}"
             arrows = arrows + [line[1]]
-        return (f"{promo} and {said[0].lower()}{said[1:]}" if promo else said), arrows
-    fx = facts(board, move)
+        return (f"{promo} and {said[0].lower()}{said[1:]}" if promo else said), arrows, {}
+    shows: dict = {}
+    fx = facts(board, move, shows)
     if promo:
         fx = [(-2, promo, [], [])] + fx
     if not fx:
-        return "", []
+        return "", [], {}
     first, picked = fx[0], [fx[0]]
     if not first[1].startswith("castles") and ", where" not in first[1]:   # castling and a consequence stand alone
         named = set(first[3])
@@ -330,4 +367,5 @@ def words(board: chess.Board, move: chess.Move) -> tuple[str, list[list[str]]]:
         if second and ", where" not in second[1]:
             picked.append(second)
     text = picked[0][1] if len(picked) == 1 else _join(picked[0][1], picked[1][1])
-    return text + ".", [a for f in picked for a in f[2]]
+    show = next((shows[f[1]] for f in picked if f[1] in shows), {})
+    return text + ".", [a for f in picked for a in f[2]], show

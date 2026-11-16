@@ -132,6 +132,7 @@
 .dc-answer { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .dc-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .dc-tags:empty { display: none; }
+.dc-prompt .dc-tags { display: inline-flex; }
 .dc-chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: #22303d; color: #b9d8f5; }
 .dc-reached { font-size: 13px; }
 .dc-twin { font-size: 14px; color: #e3e7eb; }

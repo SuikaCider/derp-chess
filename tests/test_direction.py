@@ -213,9 +213,18 @@ def main() -> int:
     co, bad, wait = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [NOTE])
     st = json.loads(co[1])["steps"]
     check("a card with no callout gets tag '' and two steps", co[0] == "" and len(st) == 2 and bad == [] and not wait)
-    check("step 1 plays the answer, says what it does, then why it is chosen",
-          st[0]["play"] == ["f1c4"] and st[0]["text"].startswith("Why Bc4: aims at their pawn on f7, which only their king guards")
-          and " Your chosen opening. " in st[0]["text"] and st[0]["arrows"], st[0])
+    check("step 1 plays the answer (its arrows held), then strong players' next two moves; says what it does, then why",
+          st[0]["play"] == ["f1c4", "f8c5", "c2c3"] and st[0]["at"] == {"0": [["c4", "f7"]]}
+          and st[0]["text"].startswith("Why Bc4: aims at their pawn on f7, which only their king guards")
+          and " Your chosen opening. " in st[0]["text"], st[0])
+    ws = D.why_step("t", chess.Move.from_uci("h7h6"), [["h6", "g5"]],
+                    {"post": ["c1g5", "h6g5"], "post_at": [["g5", "f6"]]}, chess.Board(), [])
+    check("step 1 shows the threat after the answer, then takes it back",
+          ws["play"] == ["h7h6", "c1g5", "h6g5", "-2"] and ws["at"] == {"0": [["h6", "g5"]], "1": [["g5", "f6"]], "3": [["h6", "g5"]]}
+          and ws["arrows"] == [["h6", "g5"]], ws)
+    ws = D.why_step("t", chess.Move.from_uci("g8f6"), [], {"pre": ["f3f7"], "pre_at": [["f3", "f7"]]}, chess.Board(), [])
+    check("step 1 shows the mate it stops before the answer, then takes it back",
+          ws["play"] == ["f3f7", "-1", "g8f6"] and ws["at"] == {"0": [["f3", "f7"]]}, ws)
     check("step 2: the note, then what strong players do next",
           st[1]["text"] == "Where it heads: " + NOTE["text"] + " What strong players do next: c3, then d4 (3…Bc5 4.c3 Nf6 5.d4 exd4 6.cxd4).",
           st[1]["text"])

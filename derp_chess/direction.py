@@ -97,6 +97,36 @@ def why_text(answer: str, how: str, top: list[tuple[str, int]], strong_games: di
     return lead + rate + f"of those, strong players (2000+) pick {answer} most: {pct(answer)}% of games ({alt} {pct(alt)}%)."
 
 
+NEXT_PLIES = 2          # the Why step plays on: their usual reply and your next move (strong players')
+
+
+def why_step(text: str, answer: chess.Move, arrows: list, show: dict, after: chess.Board, nxt: list[str]) -> dict:
+    """Step 1 as the card plays it: the threat the answer stops (played, held with its arrows, taken back),
+    the answer (held with its arrows), the threat it now meets (played, taken back), then `nxt`, the strong
+    players' next moves. "-N" in `play` = back N moves (card script v22)."""
+    play, at = [], {}
+    if show.get("pre"):
+        play += show["pre"]
+        at[str(len(play) - 1)] = show.get("pre_at", [])
+        play.append(f"-{len(show['pre'])}")
+    play.append(answer.uci())
+    if arrows:
+        at[str(len(play) - 1)] = arrows
+    if show.get("post"):
+        play += show["post"]
+        at[str(len(play) - len(show["post"]))] = show.get("post_at", [])
+        play.append(f"-{len(show['post'])}")
+        if arrows:
+            at[str(len(play) - 1)] = arrows
+    b = after.copy()
+    for san in nxt:
+        m = b.parse_san(san)
+        play.append(m.uci())
+        b.push(m)
+    final = [] if nxt else arrows
+    return {"text": text, "setup": [], "play": play, "arrows": final, "at": at}
+
+
 def pick_note(notes: list[dict], side: str, name: str) -> dict | None:
     """The note for this side whose name is the longest prefix of the opening's name
     ("Italian Game: Giuoco Piano" uses its own note if one exists, else "Italian Game")."""
@@ -138,7 +168,7 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     why = why_text(card.answer, card.how, engine.top(board), {m["san"]: m["games"] for m in moves},
                    total, tie_cp)
     answer = board.parse_san(card.answer)
-    does, does_arrows = purpose.words(board, answer)
+    does, does_arrows, show = purpose.scene(board, answer)
     if does:
         lead = f"Why {card.answer}: "
         assert why.startswith(lead), why
@@ -149,7 +179,7 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     line = strong_line(after, explorer, strong)
     pending = line is None
     line = line or []
-    out = [{"text": why, "setup": [], "play": [answer.uci()], "arrows": does_arrows}]
+    out = [why_step(why, answer, does_arrows, show, after, line[:NEXT_PLIES])]
     note, bad = pick_note(notes, card.side, name), []
     if note:
         bad = problems(note, after, card.side, list(card.path) + [card.answer] + line)
