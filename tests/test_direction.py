@@ -234,6 +234,13 @@ def main() -> int:
     co2, _, _ = D.with_direction(cd, old, FakeEngine(), ex, [2000], 30, [NOTE])
     check("a card's own steps stay first, its tag kept",
           co2[0] == "danger" and [s["text"] for s in json.loads(co2[1])["steps"]][0] == "d" and len(json.loads(co2[1])["steps"]) == 3)
+    tick = ("opportunity", json.dumps({"kind": "opportunity", "steps": [
+        {"text": "This card's move takes it.", "mark": "check", "setup": [], "play": ["f1c4", "f8c5", "c2c3"], "arrows": []}]}))
+    st4 = json.loads(D.with_direction(cd, tick, FakeEngine(), ex, [2000], 30, [NOTE])[0][1])["steps"]
+    check("a ✓ box says what the move does: step 1 keeps only the numbers and plays only the answer",
+          st4[1]["text"].startswith("Why Bc4: your chosen opening.") and st4[1]["play"] == ["f1c4"], st4[1])
+    check("a box that already plays strong players' first moves: step 2 keeps the note, no line, no play",
+          st4[2]["text"] == "Where it heads: " + NOTE["text"] and st4[2]["play"] == [] and st4[2]["arrows"] == [["c4", "f7"]], st4[2])
     wrong = dict(NOTE, arrows=[["c4", "g8", "mine"]])
     co3, bad3, _ = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [wrong])
     check("a note failing its check is left off; the strong line stays",

@@ -157,10 +157,13 @@ def problems(note: dict, board: chess.Board, side: str, sans: list[str]) -> list
 
 
 def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[dict],
-          name: str) -> tuple[list[dict], list[str], bool]:
+          name: str, own: list[dict] = ()) -> tuple[list[dict], list[str], bool]:
     """(the two Direction steps for the Callout JSON, problems of the note left off this card,
     whether its strong line is still waiting for the explorer).
-    `name` = the opening's name once the answer is played."""
+    `name` = the opening's name once the answer is played; `own` = the card's own steps (steps.callout).
+    Each thing is said and played once per card: a ✓ box already says what the answer does and plays its
+    line, so then step 1 is the numbers only; strong players' line is left out of step 2 when a box
+    before it already plays its first moves after the answer."""
     board = chess.Board()
     for san in card.path:
         board.push_san(san)
@@ -168,7 +171,8 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     why = why_text(card.answer, card.how, engine.top(board), {m["san"]: m["games"] for m in moves},
                    total, tie_cp)
     answer = board.parse_san(card.answer)
-    does, does_arrows, show = purpose.scene(board, answer)
+    explained = any(s.get("mark") == "check" for s in own)
+    does, does_arrows, show = ("", [], {}) if explained else purpose.scene(board, answer)
     if does:
         lead = f"Why {card.answer}: "
         assert why.startswith(lead), why
@@ -179,26 +183,35 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     line = strong_line(after, explorer, strong)
     pending = line is None
     line = line or []
-    out = [why_step(why, answer, does_arrows, show, after, line[:NEXT_PLIES])]
+    out = [why_step(why, answer, does_arrows, show, after, [] if explained else line[:NEXT_PLIES])]
+    b, line_uci = after.copy(), []
+    for san in line:
+        line_uci.append(b.parse_san(san).uci())
+        b.push_san(san)
+    head = line_uci[:2]
+    played = [s.get("setup", []) + s.get("play", []) for s in own]
+    shown = bool(head) and any(answer.uci() in seq and seq[seq.index(answer.uci()) + 1:][:len(head)] == head
+                               for seq in played)
     note, bad = pick_note(notes, card.side, name), []
     if note:
         bad = problems(note, after, card.side, list(card.path) + [card.answer] + line)
         if bad:
             note = None
     words = [note["text"]] if note else []
-    if line:
-        own = line[1::2][:2]
+    if line and not shown:
+        mine = line[1::2][:2]
         seq = numbered_from(len(card.path) + 1, line)
-        words.append(f"What strong players do next: {', then '.join(own)} ({seq})." if own
+        words.append(f"What strong players do next: {', then '.join(mine)} ({seq})." if mine
                      else f"What strong players do next: {seq}.")
     if words:
-        b, play = after.copy(), []
-        for san in line:
-            play.append(b.parse_san(san).uci())
-            b.push_san(san)
+        play = [] if shown else line_uci
         arrows = [[f, t] for f, t, _ in note["arrows"]] if note else []
-        out.append({"text": "Where it heads: " + " ".join(words), "setup": [answer.uci()], "play": play,
-                    "arrows": [], "at": {"-1": arrows} if arrows else {}})
+        if play:
+            out.append({"text": "Where it heads: " + " ".join(words), "setup": [answer.uci()], "play": play,
+                        "arrows": [], "at": {"-1": arrows} if arrows else {}})
+        else:
+            out.append({"text": "Where it heads: " + " ".join(words), "setup": [answer.uci()], "play": [],
+                        "arrows": arrows})
     return out, bad, pending
 
 
@@ -219,6 +232,7 @@ def with_direction(card, callout: tuple[str, str] | None, engine, explorer, stro
     strong line waits for the explorer."""
     tag, data = callout if callout else ("", '{"kind": "", "steps": []}')
     co = json.loads(data)
-    extra, bad, pending = steps(card, engine, explorer, strong, tie_cp, notes, opening_after(card, explorer, strong))
+    extra, bad, pending = steps(card, engine, explorer, strong, tie_cp, notes, opening_after(card, explorer, strong),
+                                co["steps"])
     co["steps"] = co["steps"] + extra
     return (tag, json.dumps(co, ensure_ascii=False)), bad, pending
