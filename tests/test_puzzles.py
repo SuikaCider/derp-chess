@@ -78,6 +78,9 @@ class Engine:
         self.asked += 1
         return dict(self.t.get(b.epd(), {"cp": 0, "mate": None, "pv": []}))
 
+    def top(self, b: chess.Board) -> list:
+        return []           # no ranking: the forced-reply sentence stays out
+
 
 # Game A (the user is White): 2…Qh4?? hangs the queen, the user misses 3.Nxh4 and plays 3.Nc3.
 A_MOVES = "e4 e5 Nf3 Qh4 Nc3 Nc6"
@@ -414,6 +417,9 @@ class FenEngine:
     def line(self, b: chess.Board, plies: int = 12) -> dict:
         return {"cp": 0, "mate": None, "pv": list(self.t.get(b.epd(), []))}
 
+    def top(self, b: chess.Board) -> list:
+        return []
+
 
 def after_fen(fen: str, *ucis_: str) -> str:
     b = chess.Board(fen)
@@ -570,9 +576,67 @@ def test_build() -> None:
           P.opponent_name({"players": {"black": {"aiLevel": 3}}}, chess.WHITE) == "Stockfish level 3")
 
 
+class RankEngine:
+    """top: position FEN -> Stockfish's ranking [(san, cp)]; line: position FEN -> {cp, pv as UCI}. A position
+    missing from `lines` scores `default` for the side to move, with no line."""
+
+    def __init__(self, tops: dict, lines: dict, default: int = 0):
+        self.tops = {chess.Board(f).epd(): v for f, v in tops.items()}
+        self.lines = {chess.Board(f).epd(): v for f, v in lines.items()}
+        self.default = default
+
+    def top(self, b: chess.Board) -> list:
+        return self.tops.get(b.epd(), [])
+
+    def line(self, b: chess.Board, plies: int = 12) -> dict:
+        cp, pv = self.lines.get(b.epd(), (self.default, ""))
+        return {"cp": cp, "mate": None, "pv": pv.split()}
+
+
+# A real card (game move 35, the user is Black): 35…Ne7+?? 36.Kc7 pins and wins the rook on d8; 36…Nc8 is
+# forced because other knight moves walk into a back-rank mate.
+BACK_RANK = "1Rnr2k1/5ppp/p1K3b1/r1p3N1/2P3P1/1R5P/8/8 b - - 4 35"
+# A real card (move 9, the user is White): 9.Qe4 saves the queen and attacks the rook on a8 and the pawn on e5.
+QUEEN_FORK = "rn1qkb1r/p1pb1p1p/1p2p1p1/1B2p3/1Q6/2N2N2/PPPP1PPP/R1B1K2R w KQkq - 0 9"
+
+
+def test_forced_reply_and_fork() -> None:
+    after = chess.Board(BACK_RANK); after.push_uci("c8e7")
+    line = [chess.Move.from_uci(u) for u in ("c6c7", "e7c8", "c7d8")]
+    r = after.copy(); r.push(line[0])
+    nf5, nc6 = r.copy(), r.copy(); nf5.push_uci("e7f5"); nc6.push_uci("e7c6")
+    tops = {r.fen(): [("Nc8", -643), ("Nd5+", -1266)]}
+    lines = {nf5.fen(): (P.MATE - 1, "b8d8"), nc6.fen(): (300, "c7c6")}
+    en = RankEngine(tops, lines, default=500)
+    want = ("Other knight moves don't help: 36…Nf5 37.Rxd8# ends in checkmate on your back rank, "
+            "and 36…Nc6 37.Kxc6 wins your knight.")
+    check("forced reply: a same-piece move that is mated, and what the least bad one loses", P.forced_reply(after, line, en) == want,
+          P.forced_reply(after, line, en))
+    box = P.blunder_box(chess.Board(BACK_RANK), chess.Move.from_uci("c8e7"), line, en)
+    check("forced reply: closes the ✗ box", box["text"].endswith(want), box["text"])
+    close = RankEngine({r.fen(): [("Nc8", -643), ("Nd5+", -700)]}, lines, default=500)
+    check("forced reply: silent when the reply is not clearly the best", P.forced_reply(after, line, close) == "")
+    no_mate = RankEngine(tops, {nc6.fen(): (300, "c7c6")}, default=500)
+    check("forced reply: silent when no other move of that piece is mated", P.forced_reply(after, line, no_mate) == "")
+    check("forced reply: silent on a punishment with no reply of the user's", P.forced_reply(after, line[:1], en) == "")
+    other = RankEngine({r.fen(): [("Rf8", -643), ("Nd5+", -1266)]}, lines, default=500)
+    check("forced reply: silent when Stockfish's best reply is another move", P.forced_reply(after, line, other) == "")
+
+    b = chess.Board(QUEEN_FORK); hb = b.copy(); hb.push_uci("b4e4")
+    up = RankEngine({}, {hb.fen(): (-758, "")})
+    two = " 9.Qe4 attacks their rook on a8 and their pawn on e5."
+    check("fork: two pieces attacked, Stockfish's score a rook beyond the material", P.comes_out_ahead(hb, two, up) == "a rook",
+          P.comes_out_ahead(hb, two, up))
+    check("fork: one piece attacked says nothing", P.comes_out_ahead(hb, " 9.Qe4 attacks their rook on a8.", up) == "")
+    small = " 9.Qe4 attacks their bishop on d7 and their pawn on e5."
+    check("fork: never more than the biggest piece attacked", P.comes_out_ahead(hb, small, up) == "a piece")
+    even = RankEngine({}, {hb.fen(): (-350, "")})
+    check("fork: nothing beyond the material says nothing", P.comes_out_ahead(hb, two, even) == "")
+
+
 def main() -> int:
     for t in (test_numbers, test_moments, test_choose, test_confirm, test_words, test_changed_and_threat, test_boxes,
-              test_reader_cases, test_notes, test_build):
+              test_reader_cases, test_notes, test_build, test_forced_reply_and_fork):
         try:
             t()
         except Exception as e:  # noqa: BLE001

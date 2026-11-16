@@ -26,12 +26,14 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
 import chess
 
 from . import punish, steps
+from .engine import MATE
 from .games import player_id, since_ms
 from .notes import move_label
 
@@ -285,6 +287,74 @@ def outcome(board: chess.Board, line: list[chess.Move], whose: str) -> str:
     return f"{punish.traded(board, line)}wins {w}" if w else "wins material"
 
 
+def back_rank_mate(board: chess.Board) -> bool:
+    """`board` is checkmate with the mated king on its own first rank and a rook or queen giving check along it."""
+    king = board.king(board.turn)
+    home = 0 if board.turn == chess.WHITE else 7
+    return board.is_checkmate() and chess.square_rank(king) == home and any(
+        board.piece_type_at(c) in (chess.ROOK, chess.QUEEN) and chess.square_rank(c) == home for c in board.checkers())
+
+
+def forced_reply(after: chess.Board, line: list[chess.Move], engine) -> str:
+    """When the punishment includes the user's own reply (line[1]) and that reply is clearly their best (at
+    least two pawns better than Stockfish's next), the question a reader asks of it: 'why move that piece
+    there?'. When one of the same piece's other moves gets them checkmated, the sentence shows that line,
+    then what the least bad one loses when the next move takes a piece. '' otherwise."""
+    if len(line) < 3:
+        return ""
+    r = after.copy()
+    r.push(line[0])
+    top = engine.top(r)
+    if len(top) < 2 or r.parse_san(top[0][0]) != line[1] or top[0][1] - top[1][1] < 200:
+        return ""
+    alts = [m for m in r.legal_moves if m.from_square == line[1].from_square and m != line[1]]
+    if not alts:
+        return ""
+    scored = []
+    for m in alts:
+        b = r.copy()
+        b.push(m)
+        if b.is_game_over():
+            continue
+        seen = engine.line(b, plies=24)
+        scored.append((-seen["cp"], m, b, [chess.Move.from_uci(u) for u in seen["pv"]]))
+    if not scored:
+        return ""
+    scored.sort(key=lambda x: -x[0])
+    mated = next((x for x in scored if x[0] <= -MATE // 2), None)
+    if not mated:
+        return ""
+    _, m, b, pv = mated
+    end = b.copy()
+    for x in pv:
+        end.push(x)
+    where = " on your back rank" if back_rank_mate(end) else ""
+    parts = [f"{punish.sequence_text(r, [m] + pv[:3], r.ply())}{' …' if len(pv) > 3 else ''} ends in checkmate{where}"]
+    _, m, b, pv = scored[0]
+    taken = b.piece_type_at(pv[0].to_square) if pv and scored[0][0] > -MATE // 2 else None
+    if taken in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
+        parts.append(f"{punish.sequence_text(r, [m, pv[0]], r.ply())} wins your {NAME[taken]}")
+    piece = NAME[r.piece_type_at(line[1].from_square)]
+    return f"Other {piece} moves don't help: " + ", and ".join(parts) + "."
+
+
+def comes_out_ahead(board: chess.Board, does: str, engine) -> str:
+    """'a rook': for a move that attacks two or more of their pieces at once (`does` names them), how much
+    Stockfish's score puts the mover ahead of the material now on the board, in pieces, never more than
+    the most valuable piece attacked ('' below a minor piece)."""
+    attacked = does.split(" attacks ", 1)[1] if " attacks " in does else ""
+    named = [t for t in re.findall(r"their (pawn|knight|bishop|rook|queen) on", attacked)]
+    if len(named) < 2:
+        return ""
+    us = not board.turn
+    score = -engine.line(board)["cp"]
+    if abs(score) >= MATE // 2:
+        return ""
+    gain = min(score / 100 - punish.material(board, us), max(punish.VALUE[t] for t in
+               (chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN) if NAME[t] in named))
+    return "a queen" if gain >= 8 else "a rook" if gain >= 4.5 else "a piece" if gain >= 2.5 else ""
+
+
 def line_words(board: chess.Board, line: list[chess.Move], mover_is_user: bool) -> tuple[str, list, str]:
     """(what the line's first move does, its arrows, the sentence for the rest) for a line of more than one
     move; the first part is '' when the first move does nothing nameable (first_move_words). Its words
@@ -369,6 +439,9 @@ def blunder_box(before: chess.Board, played: chess.Move, line: list[chess.Move],
         at["1"] = arrows
     if not single:
         why += f" {first} {rest}" if first else f" {punish.sequence_text(after, line, after.ply())} {outcome(after, line, 'your')}."
+        forced = forced_reply(after, line, engine)
+        if forced:
+            why += f" {forced}"
     return {"text": f"You played {you}. {why.strip()}", "setup": [], "play": [played.uci()] + [m.uci() for m in line], "arrows": [], "at": at,
             "undo": 1, "mark": "x"}
 
@@ -425,7 +498,10 @@ def instead_box(before: chess.Board, played: chess.Move, line: list[chess.Move],
                 play += [punisher.uci(), reply.uci()]
         if not answer and _in_danger(before, held.from_square) and not _in_danger(hb, held.to_square):
             lead = f"This moves your {piece} out of danger."
+    ahead = comes_out_ahead(hb, f" {does}", engine) if not answer else ""
     does = f"It {'also ' if lead else ''}{does[len(hl) + 1:]}" if does else ""
+    if ahead:
+        does += f" They can't save everything: with Stockfish's best defence you still come out about {ahead} ahead."
     text = " ".join(x for x in (f"Better was {hl}.", lead, does, answer) if x)
     return {"text": text, "setup": [], "play": play, "arrows": [], "at": {"0": arrows} if arrows else {},
             "undo": 1, "mark": "check"}
