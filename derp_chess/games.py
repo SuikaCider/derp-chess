@@ -1,7 +1,9 @@
 """The user's own lichess games (PRD §4): which opponent moves they have met, position by position.
 
 Games are downloaded on every sync (new games keep arriving) and saved to ~/DerpChess/games/, so a
-sync without internet reuses the last download for the same speeds and start date. Legacy copies
+sync without internet reuses the last download for the same speeds and start date. Clock times are
+fetched for the game anatomy report only; without_clocks() gives the games every other stage reads,
+so a clock-only change never makes a game look new to the puzzle stage. Legacy copies
 are filtered and reported as partial because their download coverage is unknown. Only standard games
 from the start position count.
 """
@@ -37,7 +39,7 @@ def fetch(username: str, since: str, speeds: list[str], token: str, folder: Path
     digest = hashlib.sha256(filters.encode()).hexdigest()[:16]
     saved = folder / f"{username.lower()}-{digest}.ndjson"
     legacy = folder / f"{username.lower()}.ndjson"
-    q = {"moves": "true", "tags": "false", "clocks": "false", "evals": "false", "opening": "false",
+    q = {"moves": "true", "tags": "false", "clocks": "true", "evals": "false", "opening": "false",
          "perfType": ",".join(speeds)}
     if since_ms(since) is not None:
         q["since"] = since_ms(since)
@@ -68,6 +70,11 @@ def fetch(username: str, since: str, speeds: list[str], token: str, folder: Path
                        "coverage unknown, games may be missing until a download succeeds")
     return [], (f"NOT downloaded ({reason}); no valid saved copy for the requested speeds/date, "
                 "so no own-games moves this run")
+
+
+def without_clocks(games: list[dict]) -> list[dict]:
+    """The games without their clock times: what every stage but the anatomy report reads."""
+    return [{k: v for k, v in g.items() if k != "clocks"} for g in games]
 
 
 def parse_games(text: str) -> list[dict]:

@@ -521,6 +521,7 @@ def analyze(s, scope, rebuild_puzzles=False):
     games, source = (games_mod.fetch(user, since, li.get('games_speeds', ['rapid']),
                                     li.get('token', '').strip(), base / 'games') if user else ([], 'no games'))
     print(f'  GAMES      {len(games)} downloaded/saved game records · {source}')
+    timed, games = games, games_mod.without_clocks(games)   # clocks feed the anatomy report only
     result = {'created': dt.datetime.now().astimezone().isoformat(), 'scope': scope}
     if scope in ('all', 'puzzles'):
         scan = Engine(sf['path'], sf['version'], int(s.get('puzzles', {}).get('depth', DEFAULT_PUZZLE_DEPTH)),
@@ -542,6 +543,13 @@ def analyze(s, scope, rebuild_puzzles=False):
               f'no puzzle {report["none"]} · selected {len(notes)} · pending games {report["pending"]}')
         for row in report['details']:
             print('  SELECTION  ' + json.dumps(row, ensure_ascii=False))
+        try:     # the game anatomy report: its own result; a failure never stops the sync
+            from derp_chess import anatomy
+            today = dt.date.today()
+            paths = anatomy.save(anatomy.build(timed, s), s, today)
+            print(f"  ANATOMY    summary {paths['summary']} · rows {paths['rows']}")
+        except Exception as exc:
+            print(f'  ANATOMY    skipped · {type(exc).__name__}: {exc}')
     if scope in ('all', 'openings'):
         try:
             result['openings'], result['reached'] = analyze_openings(s, games, user, since)
