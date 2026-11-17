@@ -652,7 +652,7 @@ def opening_state(a) -> dict[str, str]:
 
 
 def test_all_cards() -> None:
-    """Sami S6: every card goes into Anki now; the gate still decides when each one opens."""
+    """Every card goes into Anki now; the gate still decides when each one opens."""
     cs = [card("White", "e4 e5", "Nf3", 60), card("White", "e4 c5", "Nf3", 30),
           card("White", "e4 e5 Nf3 Nc6", "Bc4", 30), card("White", "e4 e5 Nf3 Nc6 Bc4 Bc5", "c3", 20),
           card("Black", "e4", "e5", 70, group="first moves")]

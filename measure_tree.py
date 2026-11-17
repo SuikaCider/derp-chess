@@ -145,7 +145,7 @@ def main() -> int:
         a = results["A"]
         print(f"➡️ settings A give {len(a['White']) + len(a['Black'])} cards "
               f"({len(a['White'])} White · {len(a['Black'])} Black); B-E above for comparison")
-        print("\nNext: Sami picks the cut-offs (PRD §4); a re-run with new settings takes seconds")
+        print("\nNext: pick the cut-offs (PRD §4); a re-run with new settings takes seconds")
     return 0
 
 
