@@ -25,7 +25,7 @@ SETTINGS = Path(os.environ.get("DERP_CHESS_SETTINGS", Path.home() / "DerpChess" 
 EXPLORER = "https://explorer.lichess.ovh/lichess"
 ACCOUNT = "https://lichess.org/api/account"
 START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-AGENT = "derp-chess-setup-check"
+AGENT = "derp-chess-setup-check (+https://github.com/SuikaCider/derp-chess)"
 RULE = "=" * 76
 
 OK, WARN, FAIL = "ok", "warn", "fail"

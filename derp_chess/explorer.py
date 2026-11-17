@@ -18,7 +18,8 @@ import chess
 from . import cache
 
 URL = "https://explorer.lichess.ovh/lichess"
-AGENT = "derp-chess"
+REPO = "https://github.com/SuikaCider/derp-chess"
+AGENT = f"derp-chess (+{REPO})"   # lichess asks API clients to say who they are
 
 
 TIMEOUT = 15             # seconds per request

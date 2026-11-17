@@ -125,6 +125,24 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(self.fetch_games(["blitz"], "2025-01-01")[0], [])
             self.assertEqual(len(self.fetch_games(["blitz"], "2026-01-01")[0]), 1)
 
+    def test_every_lichess_request_names_the_repo(self):
+        """Explorer, game download and the setup check each send a User-Agent carrying the repo link."""
+        sent = []
+
+        def urlopen(req, timeout=None):
+            sent.append(req.get_header("User-agent"))
+            reply = io.BytesIO(b'{"moves": [], "white": 0, "draws": 0, "black": 0, "opening": null}')
+            reply.status = 200
+            return reply
+        import check_setup
+        with patch("urllib.request.urlopen", urlopen):
+            Explorer("lip_fake", ["rapid"], self.folder)._fetch(chess.Board(), [1600])
+            self.fetch_games()
+            check_setup._get(check_setup.ACCOUNT, "")
+        self.assertEqual(len(sent), 3)
+        for agent in sent:
+            self.assertIn("https://github.com/SuikaCider/derp-chess", agent)
+
     def test_legacy_fallback_filters_and_warns_coverage(self):
         rows = [{"id": "rapid", "speed": "rapid", "createdAt": games.since_ms("2026-02-01")},
                 {"id": "blitz", "speed": "blitz", "createdAt": games.since_ms("2026-02-01")},
