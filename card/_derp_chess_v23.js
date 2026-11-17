@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 22;
+  var VERSION = 23;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -306,7 +306,7 @@
       var x1 = a.col + 0.5, y1 = a.row + 0.5, x2 = b.col + 0.5, y2 = b.row + 0.5;
       var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / len, uy = dy / len;
       var head = 0.42, w = 0.17, ex = x2 - ux * 0.18, ey = y2 - uy * 0.18, bx = ex - ux * head, by = ey - uy * head;
-      var cue = p[2] ? ' dc-cue-' + p[2] : '', start = p[2] ? 0.46 : 0.25;
+      var cue = p[2] ? ' dc-cue-' + p[2] : '', start = (p[2] === 'you' || p[2] === 'reply') ? 0.46 : 0.25;
       var line = document.createElementNS(SVG_NS, 'line');
       line.setAttribute('x1', x1 + ux * start); line.setAttribute('y1', y1 + uy * start);
       line.setAttribute('x2', bx); line.setAttribute('y2', by);
@@ -743,10 +743,59 @@
 
   var stepsOff = function () {};
 
+  // Colour-coded boxes: each arrow's target square gets one colour for the whole card (first come, first
+  // served); arrows are drawn in their target's colour, and a box's first word naming that square (the
+  // square, or a move landing there) shares it. A square that only starts arrows takes their colour when
+  // they all share one; a square that starts arrows of two colours stays plain.
+  var HUES = ['h0', 'h1', 'h2', 'h3'];
+  function cardHues(steps) {
+    var all = [];
+    steps.forEach(function (s) {
+      all = all.concat(s.arrows || []);
+      Object.keys(s.at || {}).forEach(function (k) { all = all.concat(s.at[k]); });
+    });
+    var hue = {}, from = {}, n = 0;
+    all.forEach(function (a) { if (!(a[1] in hue)) hue[a[1]] = HUES[n++ % HUES.length]; });
+    all.forEach(function (a) {
+      var h = hue[a[1]];
+      from[a[0]] = (a[0] in from && from[a[0]] !== h) ? '' : h;
+    });
+    return function (sq) { return hue[sq] || from[sq] || ''; };
+  }
+  function tint(list, hueOf) {
+    return (list || []).map(function (a) { return [a[0], a[1], hueOf(a[1])]; });
+  }
+  // [[text, hue], …] covering `text` in order; hue '' = plain.
+  var MOVE_WORD = /(\d+(?:\.|…))?(?:[KQRBN]?[a-h]?[1-8]?x?([a-h][1-8])(?:=[QRBN])?[+#]?)(?![\w])/g;
+  function colourRuns(text, hueOf) {
+    var out = [], at = 0, m, said = {};
+    MOVE_WORD.lastIndex = 0;
+    while ((m = MOVE_WORD.exec(text))) {
+      var h = hueOf(m[2]);
+      if (!h || said[m[2]] || (m.index > 0 && /\w/.test(text.charAt(m.index - 1)))) continue;
+      said[m[2]] = true;
+      if (m.index > at) out.push([text.slice(at, m.index), '']);
+      out.push([m[0], h]);
+      at = m.index + m[0].length;
+    }
+    if (at < text.length) out.push([text.slice(at), '']);
+    return out;
+  }
+  function colourWords(t, text, hueOf) {
+    t.textContent = '';
+    colourRuns(text, hueOf).forEach(function (r) {
+      if (!r[1]) { t.appendChild(document.createTextNode(r[0])); return; }
+      var w = document.createElement('span');
+      w.className = 'dc-cue-' + r[1];
+      w.textContent = r[0];
+      t.appendChild(w);
+    });
+  }
+
   function mountSteps(el, card, board) {
     var box = el.querySelector('.dc-steps');
     if (!box) return;
-    var steps = parseCallout(field(el, 'Callout')).steps;
+    var steps = parseCallout(field(el, 'Callout')).steps, hues = cardHues(steps);
     box.innerHTML = '';
     var rows = steps.map(function (s, i) {
       var b = document.createElement('button');
@@ -762,7 +811,7 @@
       } else n.textContent = live ? '▶ ' + (i + 1) : String(i + 1);
       var t = document.createElement('span');
       t.className = 'dc-step-text';
-      t.textContent = s.text;
+      colourWords(t, s.text, hues);
       b.appendChild(n);
       b.appendChild(t);
       if (live) b.addEventListener('click', function (ev) { ev.stopPropagation(); run(i); });
@@ -792,7 +841,7 @@
       if (!s.play.length) {                 // a "why" step: arrows only
         markSquares(board, { lastFrom: last ? last.slice(0, 2) : null, lastTo: last ? last.slice(2, 4) : null });
         drawPieces(board, from, false);
-        later(400, function () { drawArrows(board, s.arrows); });
+        later(400, function () { drawArrows(board, tint(s.arrows, hues)); });
         return;
       }
       cur = stepper({
@@ -803,7 +852,7 @@
           if (mv && mv.charAt(0) === '-') mv = null;
           markSquares(board, { lastFrom: mv ? mv.slice(0, 2) : null, lastTo: mv ? mv.slice(2, 4) : null });
           drawPieces(board, playMoves(s.play.slice(0, n), from), animate);
-          drawArrows(board, s.at[n - 1] || (n === s.play.length ? s.arrows : []));
+          drawArrows(board, tint(s.at[n - 1] || (n === s.play.length ? s.arrows : []), hues));
         }
       });
       controls(el, true);
@@ -1165,7 +1214,7 @@
       startPosition: startPosition, applyMove: applyMove, playMoves: playMoves,
       placement: placement, parseMoves: parseMoves, findPunishment: findPunishment,
       sanOf: sanOf, gradeMoves: gradeMoves, chipTags: chipTags, stripLabels: stripLabels,
-      parseCallout: parseCallout
+      parseCallout: parseCallout, cardHues: cardHues, colourRuns: colourRuns
     }
   };
   root.DerpChess = api;

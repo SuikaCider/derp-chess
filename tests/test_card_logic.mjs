@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const { core } = require(path.join(here, '..', 'card', '_derp_chess_v22.js'));
+const { core } = require(path.join(here, '..', 'card', '_derp_chess_v23.js'));
 const { startPosition, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
 const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, '..', 'card', 'prototype_notes.json');
 const notes = JSON.parse(readFileSync(notesPath, 'utf8')).notes;
@@ -153,4 +153,29 @@ test('parseCallout: steps from JSON, plain text from an older sync, nothing from
   assert.deepEqual(core.parseCallout('4.Ng5 is a mistake.').steps, [{ text: '4.Ng5 is a mistake.', setup: [], play: [], arrows: [] }]);
   assert.deepEqual(core.parseCallout('{broken').steps, []);
   assert.deepEqual(core.parseCallout('').steps, []);
+});
+
+test('back boxes: one colour per arrow target across the card, first word per square', () => {
+  const { cardHues, colourRuns } = core;
+  // a real Bishop's Opening card: box 1 arrow f6-e4; box 2 arrows c4-f7, f6-e4
+  const hue = cardHues([{ arrows: [['f6', 'e4']], at: {} },
+                        { arrows: [], at: { '-1': [['c4', 'f7'], ['f6', 'e4']] } }]);
+  assert.equal(hue('e4'), 'h0');
+  assert.equal(hue('f7'), 'h1');
+  assert.equal(hue('f6'), 'h0');            // starts only e4's arrows: their colour
+  assert.equal(hue('c4'), 'h1');
+  assert.equal(hue('d5'), '');
+  const runs = colourRuns("White's bishop aims at f7 at once. 2…Nf6 develops and hits e4. Nf6 again, e4 again.", hue);
+  assert.deepEqual(runs.filter((r) => r[1]), [['f7', 'h1'], ['2…Nf6', 'h0'], ['e4', 'h0']]);
+  assert.equal(runs.map((r) => r[0]).join(''), "White's bishop aims at f7 at once. 2…Nf6 develops and hits e4. Nf6 again, e4 again.");
+  // a square starting arrows of two colours stays plain; a target outranks a start
+  const two = cardHues([{ arrows: [['c6', 'e5'], ['c6', 'd4'], ['e5', 'c6']], at: {} }]);
+  assert.equal(two('c6'), 'h2');
+  const split = cardHues([{ arrows: [['c6', 'e5'], ['c6', 'd4']], at: {} }]);
+  assert.equal(split('c6'), '');
+  // no arrows: nothing coloured, text kept whole
+  assert.deepEqual(colourRuns('Why e4: 1.e4 takes the centre.', cardHues([{ arrows: [], at: {} }])),
+                   [['Why e4: 1.e4 takes the centre.', '']]);
+  // a square inside a longer word is never coloured
+  assert.deepEqual(colourRuns('sale4 e4x', cardHues([{ arrows: [['d3', 'e4']], at: {} }])).filter((r) => r[1]), []);
 });

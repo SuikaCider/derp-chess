@@ -155,6 +155,15 @@
 .dc-cue-ring.dc-cue-reply { stroke: #b48cff; }
 .dc .dc-banner-title span.dc-cue-you { color: #ff7a72 !important; }
 .dc .dc-banner-title span.dc-cue-reply { color: #c4a3ff !important; }
+/* Back boxes: arrows in their target square's colour; the words naming that square share it */
+.dc-arrow-line.dc-cue-h0 { stroke: #f0883e; } .dc-arrow-head.dc-cue-h0 { fill: #f0883e; }
+.dc-arrow-line.dc-cue-h1 { stroke: #2ec4b6; } .dc-arrow-head.dc-cue-h1 { fill: #2ec4b6; }
+.dc-arrow-line.dc-cue-h2 { stroke: #4ea1ff; } .dc-arrow-head.dc-cue-h2 { fill: #4ea1ff; }
+.dc-arrow-line.dc-cue-h3 { stroke: #e8c547; } .dc-arrow-head.dc-cue-h3 { fill: #e8c547; }
+.dc .dc-step-text span.dc-cue-h0 { color: #ffa45e !important; font-weight: 600; }
+.dc .dc-step-text span.dc-cue-h1 { color: #4fd8c9 !important; font-weight: 600; }
+.dc .dc-step-text span.dc-cue-h2 { color: #79b8ff !important; font-weight: 600; }
+.dc .dc-step-text span.dc-cue-h3 { color: #f2d264 !important; font-weight: 600; }
 .dc-strip.dc-strip-tap { flex-wrap: wrap; justify-content: center; gap: 2px; }
 /* the front's strip: the back's move chips as plain text, its "?" chip as wide as the answer, so both wrap alike */
 .dc .dc-strip span.dc-mv { padding: 3px 4px; border-radius: 6px; color: #a3abb4; }
