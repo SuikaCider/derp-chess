@@ -39,7 +39,7 @@ from .explorer import key
 from .games import player_id, since_ms
 from .puzzles import win_chance
 
-RULES = 2                 # bump when a rule below changes what a row says
+RULES = 3                 # bump when a rule below changes what a row says
 LABELS = ((15.0, "blunder"), (10.0, "mistake"), (5.0, "inaccuracy"))
 CAP_CP = 1000             # lichess caps centipawns here before turning them into win chances
 PIECE = 3                 # a ranked material event: 3 points or more
@@ -185,16 +185,25 @@ def hung_kind(before: chess.Board, move: chess.Move, square: int) -> str:
     return "other"
 
 
-def _captured_later(after: chess.Board, rest: list[chess.Move], gainer: bool, squares: set[int]) -> bool:
+def _worth(board: chess.Board, move: chess.Move) -> int:
+    victim = board.piece_at(move.to_square)
+    return punish.VALUE.get(victim.piece_type, 0) if victim is not None else 1 if board.is_en_passant(move) else 0
+
+
+def _captured_later(after: chess.Board, rest: list[chess.Move], gainer: bool, squares: set[int],
+                    worth: int = 0) -> bool:
+    """A later gainer capture on one of `squares` taking a piece worth `worth` or more: the tactic
+    must win what the event lost (a queen hitting a knight and a pawn, then taking the pawn, is not
+    why a queen went)."""
     c = after.copy()
     for m in rest:
-        if c.turn == gainer and c.is_capture(m) and m.to_square in squares:
+        if c.turn == gainer and c.is_capture(m) and m.to_square in squares and _worth(c, m) >= worth:
             return True
         c.push(m)
     return False
 
 
-def fork(start: chess.Board, line: list[chess.Move], gainer: bool):
+def fork(start: chess.Board, line: list[chess.Move], gainer: bool, worth: int = 0):
     """(forking piece type, with check) for the first gainer move in `line` that attacks two or more
     targets (steps.targets, the king counting when it is checked by the moved piece) and one of them is
     captured later in the line. None otherwise."""
@@ -205,13 +214,13 @@ def fork(start: chess.Board, line: list[chess.Move], gainer: bool):
             a.push(m)
             hits = set(steps.targets(a, m.to_square))
             check = a.is_check() and m.to_square in a.checkers()
-            if len(hits) + check >= 2 and _captured_later(a, line[j + 1:], gainer, hits):
+            if len(hits) + check >= 2 and _captured_later(a, line[j + 1:], gainer, hits, worth):
                 return a.piece_at(m.to_square).piece_type, check
         b.push(m)
     return None
 
 
-def discovered(start: chess.Board, line: list[chess.Move], gainer: bool) -> bool:
+def discovered(start: chess.Board, line: list[chess.Move], gainer: bool, worth: int = 0) -> bool:
     """A gainer move in `line` uncovers another slider's attack on the king or on a piece that is
     unguarded or worth more than the slider, and the line cashes in: the move itself captures while
     giving the uncovered check, or a later gainer capture lands on an uncovered target or on a square
@@ -231,9 +240,9 @@ def discovered(start: chess.Board, line: list[chess.Move], gainer: bool) -> bool
                 if not hits:
                     continue
                 king = a.king(not gainer)
-                if b.is_capture(m) and king in hits:
+                if b.is_capture(m) and king in hits and _worth(b, m) >= worth:
                     return True
-                if _captured_later(a, line[j + 1:], gainer, (hits - {king}) | set(a.attacks(m.to_square))):
+                if _captured_later(a, line[j + 1:], gainer, (hits - {king}) | set(a.attacks(m.to_square)), worth):
                     return True
         b.push(m)
     return False
@@ -274,10 +283,11 @@ def mechanisms(start: chess.Board, line: list[chess.Move], gainer: bool,
         sq, kind = hung
         sub = hung_kind(cause[0], cause[1], sq) if cause is not None else "other"
         tags.append(f"{HUNG} ({sub}: {punish.NAME[kind]})")
-    f = fork(start, line, gainer)
+    worth = min(size, PIECE)
+    f = fork(start, line, gainer, worth)
     if f is not None:
         tags.append(f"{FORK} ({chess.piece_name(f[0])}{', with check' if f[1] else ''})")
-    if discovered(start, line, gainer):
+    if discovered(start, line, gainer, worth):
         tags.append(DISCOVERED)
     return tags or [UNCLEAR]
 
