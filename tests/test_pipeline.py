@@ -187,7 +187,7 @@ class PipelineTests(unittest.TestCase):
         report={'analyzed':1,'reused':0,'none':0,'pending':0,'details':[]}
         def openings(*args):
             if openings_error: raise openings_error
-            return {'notes':[]}, {}
+            return {'notes':[]}, {}, {}
         with patch.object(sync.settings_mod,'load',return_value=s), patch.object(sys,'argv',['sync.py',*argv]), \
              patch.object(sync,'Engine'), patch.object(sync.pipeline,'recipe',return_value='r'), \
              patch.object(sync.pipeline,'incremental_puzzles',return_value=([note],report)), \
@@ -245,7 +245,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('ENDGAMES   skipped · lichess tablebase unreachable (TimeoutError) · the rest still applies',text)
         plan=json.loads((self.folder/'analysis/plans/all.json').read_text())['payload']
         self.assertEqual((sorted(plan),[n['fields']['Key'] for n in plan['puzzles']['notes']]),
-                         (['created','openings','patterns','puzzles','reached','scope'],['one#0']))
+                         (['created','openings','patterns','puzzles','reached','routes','scope'],['one#0']))
         code,text,a=self.outage_run(['--only','endgames'],endgames=down)
         self.assertEqual((code,a.notes),(1,{}))
         self.assertIn('STOP       TablebaseDown',text)

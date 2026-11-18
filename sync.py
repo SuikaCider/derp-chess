@@ -593,7 +593,7 @@ def analyze(s, scope, rebuild_puzzles=False):
               f"(the rest saved)")
     if scope in ('all', 'openings'):
         try:
-            result['openings'], result['reached'] = analyze_openings(s, games, user, since)
+            result['openings'], result['reached'], result['routes'] = analyze_openings(s, games, user, since)
         except Exception as exc:
             # PRD §9: in a full sync an openings failure skips openings; the puzzles still apply.
             if scope != 'all':
@@ -604,7 +604,8 @@ def analyze(s, scope, rebuild_puzzles=False):
 
 
 def analyze_openings(s, games, user, since):
-    """Opening content (reused when its recipe and own games match) and the cards' own-game dates."""
+    """Opening content (reused when its recipe and own games match), the cards' own-game dates and the
+    move orders his games took to them (games.routes)."""
     own = {side: {k: sorted(v) for k, v in games_mod.met(games, user, side, since).items()}
            for side in ('White', 'Black')}
     fingerprint = pipeline.digest([pipeline.recipe(s, 'openings'), own, frequent_paths(s, games)])
@@ -619,7 +620,8 @@ def analyze_openings(s, games, user, since):
         openings = build_openings(s, games)
         pipeline.write_result(path, fingerprint, openings)
     cards = {n['fields']['Key'] for n in openings['notes']}
-    return openings, {k: v for k, v in games_mod.reached(games, user, since).items() if k in cards}
+    return (openings, {k: v for k, v in games_mod.reached(games, user, since).items() if k in cards},
+            games_mod.routes(games, user, cards, since))
 
 
 def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset()):
@@ -636,7 +638,9 @@ def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset
     by_key = {n['fields']['Key']: n for n in notes}
     counts = {k: v for k, v in notes_mod.recent_counts(reached, today, days, games_n).items() if k in by_key}
     cards = [Card(**x) for side in ('white', 'black') for x in result['openings'].get(side, [])]
-    targets = notes_mod.boost_targets(cards, counts, set(studied), notes_mod.recent_counts(reached, today, days, 1))
+    before = notes_mod.recent_routes(result['routes'], today, days) if 'routes' in result else None
+    targets = notes_mod.boost_targets(cards, counts, set(studied), notes_mod.recent_counts(reached, today, days, 1),
+                                      before)
     score: dict[str, int] = {}
     for k, ts in targets.items():
         for t in ts:

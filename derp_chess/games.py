@@ -115,11 +115,10 @@ def met(games: list[dict], username: str, side: str, since: str = "") -> dict[st
     return out
 
 
-def reached(games: list[dict], username: str, since: str = "") -> dict[str, list[str]]:
-    """{position key: the local ISO date of each game where the user reached it, to move after the
-    opponent's move}, both colours, each game counted once per position (PRD §6 own-games boost)."""
+def _walks(games: list[dict], username: str, since: str = ""):
+    """(local ISO date, [position keys in the order the user reached them, to move after the opponent's
+    move, each once]) for each of the user's standard games since `since`, both colours."""
     user, start = username.lower(), since_ms(since)
-    out: dict[str, list[str]] = {}
     for g in games:
         side = next((c for c in ("white", "black") if player_id(g, c) == user), None)
         if side is None or g.get("variant", "standard") != "standard" or g.get("initialFen"):
@@ -127,7 +126,7 @@ def reached(games: list[dict], username: str, since: str = "") -> dict[str, list
         if start is not None and g.get("createdAt", 0) < start:
             continue
         day = dt.datetime.fromtimestamp(g.get("createdAt", 0) / 1000).date().isoformat()
-        board, seen = chess.Board(), set()
+        board, seen, order = chess.Board(), set(), []
         for san in g.get("moves", "").split():
             users_move = board.turn == (chess.WHITE if side == "white" else chess.BLACK)
             try:
@@ -136,7 +135,28 @@ def reached(games: list[dict], username: str, since: str = "") -> dict[str, list
                 break
             if not users_move and (k := key(board)) not in seen:
                 seen.add(k)
-                out.setdefault(k, []).append(day)
+                order.append(k)
+        yield day, order
+
+
+def reached(games: list[dict], username: str, since: str = "") -> dict[str, list[str]]:
+    """{position key: the local ISO date of each game where the user reached it, to move after the
+    opponent's move}, both colours, each game counted once per position (PRD §6 own-games boost)."""
+    out: dict[str, list[str]] = {}
+    for day, order in _walks(games, username, since):
+        for k in order:
+            out.setdefault(k, []).append(day)
+    return out
+
+
+def routes(games: list[dict], username: str, keys: set[str], since: str = "") -> dict[str, list[list]]:
+    """{position key in `keys`: [[date, [the `keys` positions that game reached before it]], one per game]}:
+    the move orders his games took to each card position (PRD §6 own-games boost, by his own route)."""
+    out: dict[str, list[list]] = {}
+    for day, order in _walks(games, username, since):
+        mine = [k for k in order if k in keys]
+        for i, k in enumerate(mine):
+            out.setdefault(k, []).append([day, mine[:i]])
     return out
 
 

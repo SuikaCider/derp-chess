@@ -159,6 +159,21 @@ def test_boost() -> None:
     check("reached: a position after the user's own move does not count", key(b) not in got)
     check("reached: since leaves older games out",
           all("2026-11-10" not in v for v in G.reached(games, "me", "2026-11-11").values()))
+    orders = [{"players": me("black"), "moves": m, "createdAt": day(d)}
+              for m, d in (("e4 e5 Nf3 Nf6 Bc4", "2026-11-13"), ("e4 e5 Bc4 Nf6 Nf3", "2026-11-14"))]
+    pos = {}
+    for m in ("e4", "e4 e5 Nf3", "e4 e5 Bc4", "e4 e5 Nf3 Nf6 Bc4"):
+        bb = chess.Board()
+        for san in m.split():
+            bb.push_san(san)
+        pos[m] = key(bb)
+    got = G.routes(orders, "me", set(pos.values()))
+    check("routes: each game's own move order to a position, card positions only",
+          got.get(pos["e4 e5 Nf3 Nf6 Bc4"]) == [["2026-11-13", [pos["e4"], pos["e4 e5 Nf3"]]],
+                                                ["2026-11-14", [pos["e4"], pos["e4 e5 Bc4"]]]],
+          got.get(pos["e4 e5 Nf3 Nf6 Bc4"]))
+    check("recent_routes: games outside the window leave their route out",
+          N.recent_routes(got, dt.date(2026, 11, 20), 7)[pos["e4 e5 Nf3 Nf6 Bc4"]] == {pos["e4"], pos["e4 e5 Bc4"]})
     today = dt.date(2026, 11, 15)
     dates = {"a": ["2026-11-15", "2026-11-02", "2026-11-03", "2026-11-04"],      # 13 days back counts
              "b": ["2026-11-15", "2026-11-14", "2026-11-13", "2026-11-01"],      # 14 days back does not
@@ -211,6 +226,14 @@ def test_pile() -> None:
     check("boost_targets: a studied follow-up is never a target", names(got[k["A"]]) == "F", names(got[k["A"]]))
     got = N.boost_targets(cs, {"zz": 4, "yy": 4}, {"yy"}, {})
     check("boost_targets: a Key with no card targets itself unless studied", got == {"zz": ["zz"], "yy": []}, got)
+    got = N.boost_targets(cs, {k["D"]: 3}, {k["A"]}, {}, {k["D"]: {k["A"]}})
+    check("boost_targets: reached by another move order, a met card skips the line's cards his games did not pass",
+          names(got[k["D"]]) == "D", names(got[k["D"]]))
+    got = N.boost_targets(cs, {k["D"]: 3}, {k["A"]}, {}, {k["D"]: {k["A"], k["B"], k["C"]}})
+    check("boost_targets: reached along its own line, the i+1 rule holds",
+          names(got[k["D"]]) == "B", names(got[k["D"]]))
+    got = N.boost_targets(cs, {k["D"]: 3}, {k["A"], k["D"]}, {}, {k["D"]: {k["A"]}})
+    check("boost_targets: a studied met card reached by another order opens no skipped card", got[k["D"]] == [], got)
     order = [k[n] for n in "AGBEFHCD"]
     first = {k["A"], k["G"]}
     check("topped_up: the cards after a studied card first, in learning order",

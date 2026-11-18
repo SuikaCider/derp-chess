@@ -185,12 +185,25 @@ def recent_counts(reached: dict[str, list[str]], today: dt.date, days: int, min_
     return out
 
 
+def recent_routes(routes: dict[str, list[list]], today: dt.date, days: int) -> dict[str, set[str]]:
+    """{position Key: every Key his games within the last `days` days (today included) reached before it}
+    (`routes` = games.routes)."""
+    out: dict[str, set[str]] = {}
+    for k, games in routes.items():
+        for day, before in games:
+            if 0 <= (today - dt.date.fromisoformat(day)).days < days:
+                out.setdefault(k, set()).update(before)
+    return out
+
+
 def boost_targets(cards: list[Card], counts: dict[str, int], studied: set[str],
-                  recent: dict[str, int]) -> dict[str, list[str]]:
+                  recent: dict[str, int], before: dict[str, set[str]] | None = None) -> dict[str, list[str]]:
     """{met Key: the card Keys the own-games boost opens for it} (PRD §6, the user's i+1 on that line).
     For each position met often (`counts`, recent_counts): the first card on its line (its chain of
     parent cards, from the first move) not yet `studied`; when every card on the line is studied, its
     not-studied follow-up cards that the user's games reached in the window (`recent` = {Key: games}, at least 1).
+    A card on the line that his games did not pass on the way to the met position (`before`, recent_routes:
+    he got there by another move order) is skipped, so that position's own card can come first.
     A met Key with no card in `cards` targets itself unless studied."""
     by_path = {tuple(c.path): c for c in cards}
     by_key = {card_key(c): c for c in cards}
@@ -208,6 +221,9 @@ def boost_targets(cards: list[Card], counts: dict[str, int], studied: set[str],
         while c is not None:
             chain.insert(0, c)
             c = parent(c, by_path)
+        route = before.get(k) if before is not None else None
+        if route is not None:
+            chain = [x for x in chain if x is chain[-1] or card_key(x) in route]
         first = next((x for x in chain if card_key(x) not in studied), None)
         out[k] = [card_key(first)] if first is not None else \
             [card_key(x) for x in children.get(id(chain[-1]), [])
