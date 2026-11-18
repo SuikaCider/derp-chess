@@ -39,7 +39,7 @@ from .explorer import key
 from .games import player_id, since_ms
 from .puzzles import win_chance
 
-RULES = 3                 # bump when a rule below changes what a row says
+RULES = 4                 # bump when a rule below changes what a row says
 LABELS = ((15.0, "blunder"), (10.0, "mistake"), (5.0, "inaccuracy"))
 CAP_CP = 1000             # lichess caps centipawns here before turning them into win chances
 PIECE = 3                 # a ranked material event: 3 points or more
@@ -552,12 +552,12 @@ def tags_for(row: dict, e: dict, b: chess.Board, boards, moves, i: int) -> None:
     """Mechanism, timing, available vs actual."""
     me = b.turn
     row["allowed_mechanism"], row["missed_mechanism"], row["timing"] = [], [], []
-    if e["mate_allowed"]:
+    if e["mate_allowed"] and not (e["mate_allowed"] > RANK_MATE and e["allowed"] >= PIECE):
         row["allowed_mechanism"] = [mate_tag(b, e["played"])]
     elif e["allowed"]:
         after = boards[i + 1]
         row["allowed_mechanism"] = mechanisms(b, e["played"], not me, (b, moves[i]), after, e["allowed"])
-    if e["mate_missed"]:
+    if e["mate_missed"] and not (e["mate_missed"] > RANK_MATE and e["missed"] >= PIECE):
         row["missed_mechanism"] = [mate_tag(b, e["best"])]
     elif e["missed"]:
         cause = (boards[i - 1], moves[i - 1]) if i >= 1 else None
@@ -565,11 +565,12 @@ def tags_for(row: dict, e: dict, b: chess.Board, boards, moves, i: int) -> None:
     if e["allowed"] or e["mate_allowed"]:
         reply_board = boards[i + 1]
         first = e["played"][1] if len(e["played"]) > 1 else None
-        cash = first is not None and (reply_board.is_capture(first) or _mates(reply_board, first))
+        cash = first is not None and (_mates(reply_board, first)
+                                      or (e["allowed"] > 0 and _taken(reply_board, first) >= e["allowed"]))
         row["timing"].append("allowed: " + ("immediate" if cash else "delayed"))
     if e["missed"] or e["mate_missed"]:
         first = e["best"][0] if e["best"] else None
-        cash = first is not None and (b.is_capture(first) or _mates(b, first))
+        cash = first is not None and (_mates(b, first) or (e["missed"] > 0 and _taken(b, first) >= e["missed"]))
         row["timing"].append("missed: " + ("immediate" if cash else "delayed"))
     # Available vs actual, the mover's material: best play from here (after the move played when it
     # allowed something, from the position when it missed something) vs the game over the same span.
@@ -578,6 +579,14 @@ def tags_for(row: dict, e: dict, b: chess.Board, boards, moves, i: int) -> None:
     row["available"] = e["net_played"] if loss else e["net_best"]
     row["actual"] = settle(b, moves[i:i + k], me)[0]
     row["pieces"] = pieces_words(b, e)
+
+
+def _taken(board: chess.Board, move: chess.Move) -> int:
+    """Points the move captures (0 for a quiet move): `immediate` needs the first move to win the loss itself."""
+    if board.is_en_passant(move):
+        return punish.VALUE[chess.PAWN]
+    victim = board.piece_at(move.to_square)
+    return punish.VALUE[victim.piece_type] if victim is not None and victim.piece_type != chess.KING else 0
 
 
 def _mates(board: chess.Board, move: chess.Move) -> bool:
@@ -621,6 +630,11 @@ def respond(rows: list[dict]) -> None:
             last_missed[r["player"]] = i
 
 
+def game_date(ms: int) -> str:
+    """The game's UTC date: the same on every machine."""
+    return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).date().isoformat()
+
+
 def game_row(game: dict, me: bool, rows: list[dict], boards, moves, exit_ply) -> dict:
     winner = game.get("winner")
     result = "draw" if winner is None else "win" if (winner == "white") == (me == chess.WHITE) else "loss"
@@ -640,8 +654,9 @@ def game_row(game: dict, me: bool, rows: list[dict], boards, moves, exit_ply) ->
         lw = [w if loser_white == (me == chess.WHITE) else 100 - w for w in his_wc]
         last_even = max((k for k, w in enumerate(lw) if w >= NEAR_EVEN), default=0)
         cand = [r for r in rows[last_even:] if (r["colour"] == "white") == loser_white]
-        if last_even < len(lw) - 1 and cand:
-            d = cand[0]
+        lost = [r for r in cand if r["drop"] > 0]          # the decisive move must itself lose something
+        if last_even < len(lw) - 1 and lost:
+            d = next((r for r in lost if r["label"]), max(lost, key=lambda r: (r["drop"], -r["ply"])))
             phase = ("endgame" if d["endgame"] else "opening" if d["move_no"] <= OPENING_MOVES else "middlegame")
             decisive = {"ply": d["ply"], "move_no": d["move_no"], "san": d["san"], "player": d["player"],
                         "phase": phase, "clock_before": d["clock_before"], "link": d["link"]}
@@ -651,7 +666,7 @@ def game_row(game: dict, me: bool, rows: list[dict], boards, moves, exit_ply) ->
         return len(chances), sum(r["response"] == "taken" for r in chances)
     off_him, took_him = offers("him")
     off_opp, took_opp = offers("opponent")
-    return {"game": game["id"], "date": dt.datetime.fromtimestamp(game.get("createdAt", 0) / 1000).date().isoformat(),
+    return {"game": game["id"], "date": game_date(game.get("createdAt", 0)),
             "colour": "white" if me == chess.WHITE else "black", "result": result, "ended": game.get("status", ""),
             "moves_him": sum(r["player"] == "him" for r in rows),
             "moves_opponent": sum(r["player"] == "opponent" for r in rows),
@@ -757,7 +772,7 @@ def build(games: list[dict], s: dict, deep_workers: int | None = None, out=print
         if deep is not None:
             deep.close()
     meta = {"rules": RULES, "stockfish": str(sf["version"]), "depth": depth,
-            "deep_depth": int(sf["depth"]) if deep is not None else None, "threads": 1,
+            "deep_depth": int(sf["depth"]) if deep is not None else None, "threads": int(sf["threads"]),
             "hash_mb": 64, "cards": snapshot, "user": user, "since": since, "games": len(chosen)}
     return {"meta": meta, "games": [a["game"] for _, a in results],
             "moves": [r for _, a in results for r in a["moves"]]}
@@ -807,12 +822,15 @@ def games_csv(report: dict) -> str:
 
 
 def weakness(r: dict) -> list[str]:
-    """The ranked weaknesses a row counts under: consequence · primary mechanism."""
+    """The ranked weaknesses a row counts under: each piece-sized consequence (3+ points, mate in 3 or fewer) ·
+    its primary mechanism. A smaller second consequence of a ranked row is not counted."""
     out = []
-    if r["mate_allowed"] or r["allowed"]:
-        out.append(f"{ALLOWED_MATE if r['mate_allowed'] else ALLOWED_LOSS} · {_primary(r['allowed_mechanism'])}")
-    if r["mate_missed"] or r["missed"]:
-        out.append(f"{MISSED_MATE if r['mate_missed'] else MISSED_GAIN} · {_primary(r['missed_mechanism'])}")
+    if 0 < r["mate_allowed"] <= RANK_MATE or r["allowed"] >= PIECE:
+        mate = 0 < r["mate_allowed"] <= RANK_MATE
+        out.append(f"{ALLOWED_MATE if mate else ALLOWED_LOSS} · {_primary(r['allowed_mechanism'])}")
+    if 0 < r["mate_missed"] <= RANK_MATE or r["missed"] >= PIECE:
+        mate = 0 < r["mate_missed"] <= RANK_MATE
+        out.append(f"{MISSED_MATE if mate else MISSED_GAIN} · {_primary(r['missed_mechanism'])}")
     return out
 
 
@@ -833,8 +851,12 @@ def timed(r: dict) -> bool:
 
 def speed_cuts(rows: list[dict]) -> tuple[float, float] | None:
     """(fast at or below, slow at or above): the player's quickest and slowest third of timed moves."""
-    t = [r["spent"] for r in rows if timed(r)]
-    return (_pct(t, 1 / 3), _pct(t, 2 / 3)) if t else None
+    t = sorted(r["spent"] for r in rows if timed(r))
+    if not t:
+        return None
+    third = -(-len(t) // 3)                                 # ceil(n / 3) moves in each outer third
+    cuts = (t[third - 1], t[len(t) - third])
+    return cuts if cuts[0] < cuts[1] else None              # times too alike to tell fast from slow
 
 
 def speed(r: dict, cuts) -> str | None:
@@ -850,7 +872,8 @@ def _clock(s: float | None) -> str:
 def tips(his: list[dict]) -> tuple[list[tuple[str, int, int, int]], int, list[dict]]:
     """Slow-down tips ranked by his ranked mistakes covered: [(signal, mistakes, moves, games)], the moves
     population size, and the mistakes. A signal shows above the floor and the lift (see the constants)."""
-    pop = [r for r in his if not r["in_cards"] and not r["forced"] and not r["decided"]]
+    pop = [r for r in his if not r["in_cards"] and not r["decided"]
+           and not (r["forced"] and "recapture" not in r["signals"])]   # only one-legal-move moves leave
     bad = [r for r in pop if r["ranked"]]
     on, hit, games = Counter(), Counter(), defaultdict(set)
     for r in pop:
@@ -865,7 +888,9 @@ def tips(his: list[dict]) -> tuple[list[tuple[str, int, int, int]], int, list[di
             continue
         rest_moves, rest_hit = len(pop) - on[s], len(bad) - hit[s]
         rate_on = hit[s] / on[s]
-        rate_off = rest_hit / rest_moves if rest_moves else 0.0
+        if rest_moves < TIP_MOVES:                           # nothing to compare against
+            continue
+        rate_off = rest_hit / rest_moves
         if rate_off and rate_on < TIP_LIFT * rate_off:
             continue
         out.append((s, hit[s], on[s], len(games[s])))
@@ -874,8 +899,9 @@ def tips(his: list[dict]) -> tuple[list[tuple[str, int, int, int]], int, list[di
 
 
 def pace(moves: list[dict], games: list[dict]) -> dict:
-    """Median clock left, his against his opponent's: after move 20, at his decisive move in lost games (the
-    opponent's clock after their move before it), at the end of lost games."""
+    """Median clock left, his against his opponent's: after move 20; at his decisive move in lost games (the
+    opponent's clock after the half-move just before it; a game missing that reading is left out); after the
+    last moves of lost games (his clock 0 when he lost on time)."""
     by = defaultdict(list)
     for r in moves:
         by[r["game"]].append(r)
@@ -892,9 +918,13 @@ def pace(moves: list[dict], games: list[dict]) -> dict:
             continue
         d = g["decisive"]
         if d and d["player"] == "him" and d["clock_before"] is not None:
-            o = after(rs, "opponent", lambda r: r["ply"] < d["ply"])
-            dec.append((d["clock_before"], o if o is not None else d["clock_before"]))
+            prev = [r for r in rs if r["ply"] == d["ply"] - 1]
+            o = d["clock_before"] if d["ply"] == 0 else prev[0]["clock_after"] if prev else None  # ply 0: both full
+            if o is not None:
+                dec.append((d["clock_before"], o))
         a, b = after(rs, "him", lambda r: True), after(rs, "opponent", lambda r: True)
+        if g["ended"] == "outoftime":
+            a = 0.0
         if a is not None and b is not None:
             end.append((a, b))
     med = lambda ps: (statistics.median(p[0] for p in ps), statistics.median(p[1] for p in ps), len(ps)) if ps else None
@@ -1005,7 +1035,7 @@ def summary(report: dict, today: dt.date) -> str:
     p = pace(moves, games)
     parts = [f"{name} {_clock(v[0])} vs {_clock(v[1])} ({v[2]} games)" for name, v in
              (("after move 20", p["move20"]), ("at your decisive move in lost games", p["decisive"]),
-              ("at the end of lost games", p["end"])) if v]
+              ("after the last moves of lost games", p["end"])) if v]
     L.append("   Clock left (median, you vs opponent): " + (" · ".join(parts) if parts else "no clocks"))
     lost_on = Counter(g["ended"] for g in lost)
     L.append(f"   Losses on time: {lost_on['outoftime']} of {len(lost)}"
@@ -1043,7 +1073,8 @@ def summary(report: dict, today: dt.date) -> str:
              f"{sum(r['uncertain'] for r in rows)} · unclear mechanism "
              f"{sum(UNCLEAR in (r['allowed_mechanism'] + r['missed_mechanism']) for r in rows)}")
     L.append(f"rules v{meta['rules']} · Stockfish {meta['stockfish']} depth {meta['depth']}"
-             f"{' / ' + str(meta['deep_depth']) + ' for flagged rows' if meta['deep_depth'] else ''} · 1 thread · "
+             f"{' / ' + str(meta['deep_depth']) + ' for flagged rows' if meta['deep_depth'] else ''} · "
+             f"{meta.get('threads', 1)} thread{'s' if meta.get('threads', 1) != 1 else ''} · "
              f"cards: {meta['cards']}")
     return "\n".join(L) + "\n"
 
