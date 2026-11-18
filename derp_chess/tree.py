@@ -77,10 +77,13 @@ def answer(board: chess.Board, path: list[str], pins: list[str], engine, explore
 
 
 def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None,
-          own: dict[str, set[str]] | None = None) -> tuple[list[Card], dict]:
+          own: dict[str, set[str]] | None = None, frequent: list[list[str]] | None = None) -> tuple[list[Card], dict]:
     """Every card for one side under one set of cut-offs, shallowest first. Returns (cards, stats).
     `own` = {position key: opponent moves met in the user's own games} (games.met); such a reply also
-    gets a card when its share there reaches cut.own_share (card.extra["own_game"] = True)."""
+    gets a card when its share there reaches cut.own_share (card.extra["own_game"] = True).
+    `frequent` = the move lists to positions the user often reaches on his turn (games.frequent): each
+    gets a card when the rules above gave none, whatever its share or reach, and wherever his own moves
+    left the tree (card.extra["frequent"] = True; PRD §6). It teaches the best move, never his habit."""
     own = own or {}
     band = s["band"]["ratings"]
     strong = s["band"]["strong_ratings"]
@@ -146,4 +149,20 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None,
             if by_own and not by_rule:
                 cards[-1].extra["own_game"] = True
             queue.append((nxt, path + [m["san"], cards[-1].answer], r, cards[-1].line))
+    stats["frequent"] = 0
+    for path in frequent or []:
+        board, reach, games, line = chess.Board(), 1.0, 0, ""
+        for san in path:
+            if (board.turn == chess.WHITE) != (side == "White"):       # the opponent's move: its share
+                total, moves = explorer.moves(board, band)
+                m = next((x for x in moves if x["san"] == san), None)
+                reach *= m["games"] / total if m and total else 0.0
+                games, line = (m["games"], m["opening"] or line) if m else (0, line)
+            board.push_san(san)
+        if not path or (board.turn == chess.WHITE) != (side == "White") or key(board) in seen or board.is_game_over():
+            continue
+        seen.add(key(board))
+        add(board, list(path), reach, games, line, "tree")
+        cards[-1].extra["frequent"] = True
+        stats["frequent"] += 1
     return cards, stats

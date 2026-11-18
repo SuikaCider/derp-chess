@@ -117,7 +117,8 @@ def parent(card: Card, by_path: dict[tuple, Card]) -> Card | None:
 def unlocked(cards: list[Card], intervals: dict[str, int], gate_days: int, opened: set[str]) -> list[Card]:
     """The cards open for study (PRD §6); sync puts every card in Anki and suspends the rest. Open:
     the first wave, every card already open in Anki (an open card is never locked again), and each card
-    whose parent card has an interval of at least `gate_days`. `intervals` = {note Key: interval in
+    whose parent card has an interval of at least `gate_days`, and a card made for a frequent position
+    (tree.build `frequent`) that no card leads to, which no gate would ever open. `intervals` = {note Key: interval in
     days} for the notes in Anki; `opened` = the Keys of the cards in Anki that are studied or not
     suspended."""
     by_path = {tuple(c.path): c for c in cards}
@@ -125,7 +126,7 @@ def unlocked(cards: list[Card], intervals: dict[str, int], gate_days: int, opene
     out: list[Card] = []
     for c in sorted(cards, key=lambda c: len(c.path)):
         p = parent(c, by_path)
-        if id(c) in first or card_key(c) in opened or \
+        if id(c) in first or card_key(c) in opened or (p is None and c.extra.get("frequent")) or \
                 (p is not None and intervals.get(card_key(p), 0) >= gate_days):
             out.append(c)
     return out
@@ -181,6 +182,56 @@ def recent_counts(reached: dict[str, list[str]], today: dt.date, days: int, min_
         n = sum(0 <= (today - dt.date.fromisoformat(d)).days < days for d in dates)
         if n >= min_games:
             out[k] = n
+    return out
+
+
+def boost_targets(cards: list[Card], counts: dict[str, int], studied: set[str],
+                  recent: dict[str, int]) -> dict[str, list[str]]:
+    """{met Key: the card Keys the own-games boost opens for it} (PRD §6, the user's i+1 on that line).
+    For each position met often (`counts`, recent_counts): the first card on its line (its chain of
+    parent cards, from the first move) not yet `studied`; when every card on the line is studied, its
+    not-studied follow-up cards that the user's games reached in the window (`recent` = {Key: games}, at least 1).
+    A met Key with no card in `cards` targets itself unless studied."""
+    by_path = {tuple(c.path): c for c in cards}
+    by_key = {card_key(c): c for c in cards}
+    children: dict[int, list[Card]] = {}
+    for c in cards:
+        if (p := parent(c, by_path)) is not None:
+            children.setdefault(id(p), []).append(c)
+    out: dict[str, list[str]] = {}
+    for k in counts:
+        c = by_key.get(k)
+        if c is None:
+            out[k] = [] if k in studied else [k]
+            continue
+        chain = []
+        while c is not None:
+            chain.insert(0, c)
+            c = parent(c, by_path)
+        first = next((x for x in chain if card_key(x) not in studied), None)
+        out[k] = [card_key(first)] if first is not None else \
+            [card_key(x) for x in children.get(id(chain[-1]), [])
+             if recent.get(card_key(x), 0) >= 1 and card_key(x) not in studied]
+    return out
+
+
+def topped_up(cards: list[Card], order: list[str], open_keys: set[str], studied: set[str], floor: int) -> list[str]:
+    """The locked card Keys to open so at least `floor` never-studied cards are open (PRD §6 opening
+    pile), taken in learning order (`order`, the new-card order of Keys): first the cards whose parent
+    card is studied, then those whose parent card is open. A card whose parent card is locked, or that
+    has no parent card, never opens here, so no card is shown before the one that leads to it."""
+    by_path = {tuple(c.path): c for c in cards}
+    parent_key = {card_key(c): card_key(p) for c in cards if (p := parent(c, by_path)) is not None}
+    card_keys = {card_key(c) for c in cards}
+    need = floor - len((open_keys & card_keys) - studied)
+    opened, out = set(open_keys), []
+    for ready in (lambda p: p in studied, lambda p: p in opened):
+        for k in order:
+            if len(out) >= need:
+                return out
+            if k not in opened and k in parent_key and ready(parent_key[k]):
+                out.append(k)
+                opened.add(k)
     return out
 
 

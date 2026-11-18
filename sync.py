@@ -8,7 +8,8 @@
 
 Every card in the tree goes into Anki; the locked ones wait suspended until they open (derp_chess/
 notes.py unlocked()): each side's first wave, every card already open, and the follow-ups of a card
-whose interval has reached gate_days. Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
+whose interval has reached gate_days; the own-games boost opens the next card on a line the user's games
+keep reaching, and the pile floor keeps new_per_day_openings × gate_days new cards open (PRD §6). Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
 it writes, each read back afterwards (an open Anki editor can silently undo a write):
   - the "Derp Chess", "Derp Chess Term" and "Derp Chess Puzzle" note types and their media (card/install_card.py)
   - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
@@ -447,6 +448,15 @@ def pull_ankiweb(anki, out=print) -> str | None:
     return None
 
 
+def frequent_paths(s, games):
+    """{side: move lists} to the positions the user reached on his turn in at least boost_games games
+    within some boost_days stretch (games.frequent; PRD §6): each gets a card if the tree gave none."""
+    c, li = s['cards'], s['lichess']
+    found = games_mod.frequent(games, li.get('username', ''), int(c.get('boost_days', DEFAULT_BOOST_DAYS)),
+                               int(c.get('boost_games', DEFAULT_BOOST_GAMES)), li.get('games_since', ''))
+    return {side: sorted(p for sd, p in found.values() if sd == side) for side in ('White', 'Black')}
+
+
 def build_openings(s, games):
     """Generate content only; review-dependent gates are calculated later, during apply."""
     base, sf, c, li = s['_dir'], s['stockfish'], s['cards'], s['lichess']
@@ -459,8 +469,12 @@ def build_openings(s, games):
     engine = Engine(sf['path'], sf['version'], sf['depth'], sf['threads'], base / 'cache' / 'stockfish')
     try:
         progress = lambda cd: print(f'  TREE       {cd.side} · {notes_mod.numbered(cd.path)}', flush=True)
-        white, _ = build('White', s, cut, explorer, engine, own=own['White'], progress=progress)
-        black, _ = build('Black', s, cut, explorer, engine, own=own['Black'], progress=progress)
+        freq = frequent_paths(s, games)
+        white, _ = build('White', s, cut, explorer, engine, own=own['White'], progress=progress, frequent=freq['White'])
+        black, _ = build('Black', s, cut, explorer, engine, own=own['Black'], progress=progress, frequent=freq['Black'])
+        for cd in white + black:
+            if cd.extra.get('frequent'):
+                print(f'  FREQUENT   {cd.side} · {notes_mod.numbered(cd.path)} · card added (met often, no card by the rules)')
         puns, callouts, front = {}, {}, {}
         dir_notes, pending = direction.load_notes(), []
         for index, cd in enumerate(white + black, 1):
@@ -566,7 +580,7 @@ def analyze_openings(s, games, user, since):
     """Opening content (reused when its recipe and own games match) and the cards' own-game dates."""
     own = {side: {k: sorted(v) for k, v in games_mod.met(games, user, side, since).items()}
            for side in ('White', 'Black')}
-    fingerprint = pipeline.digest([pipeline.recipe(s, 'openings'), own])
+    fingerprint = pipeline.digest([pipeline.recipe(s, 'openings'), own, frequent_paths(s, games)])
     path = s['_dir'] / 'analysis' / 'opening-content.json'
     try:
         openings = pipeline.read_result(path, fingerprint)['payload']
@@ -582,29 +596,55 @@ def analyze_openings(s, games, user, since):
 
 
 def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset()):
-    """Own-games boost (PRD §6): a card whose position the user reached in at least `boost_games` games
-    in the last `boost_days` days opens now and goes first in the new-card order, the most often met
-    first; a `studied` card holds no new-card place, so it is not moved. Adds the boosted Keys to
-    `open_cards`; returns `notes` in the boosted order."""
+    """Own-games boost (PRD §6): for each position the user reached in at least `boost_games` games in
+    the last `boost_days` days, the next card on its line he has not studied (notes.boost_targets: his
+    i+1 there, never a studied card) opens now and goes first in the new-card order, the most often met
+    first. Adds the opened Keys to `open_cards`; returns
+    `notes` in the boosted order."""
     c = s['cards']
-    counts = notes_mod.recent_counts(result.get('reached', {}), today or dt.date.today(),
-                                     int(c.get('boost_days', DEFAULT_BOOST_DAYS)),
-                                     int(c.get('boost_games', DEFAULT_BOOST_GAMES)))
+    games_n = int(c.get('boost_games', DEFAULT_BOOST_GAMES))
+    days = int(c.get('boost_days', DEFAULT_BOOST_DAYS))
+    today = today or dt.date.today()
+    reached = result.get('reached', {})
     by_key = {n['fields']['Key']: n for n in notes}
-    counts = {k: v for k, v in counts.items() if k in by_key}
-    opened = sorted(set(counts) - open_cards)
-    open_cards |= set(counts)
+    counts = {k: v for k, v in notes_mod.recent_counts(reached, today, days, games_n).items() if k in by_key}
+    cards = [Card(**x) for side in ('white', 'black') for x in result['openings'].get(side, [])]
+    targets = notes_mod.boost_targets(cards, counts, set(studied), notes_mod.recent_counts(reached, today, days, 1))
+    score: dict[str, int] = {}
+    for k, ts in targets.items():
+        for t in ts:
+            if t in by_key:
+                score[t] = max(score.get(t, 0), counts[k])
+    opened = set(score) - open_cards
+    open_cards |= set(score)
     apart = {frozenset(pair) for pair in result['openings'].get('apart', [])}
-    order = notes_mod.boosted(list(by_key), {k: v for k, v in counts.items() if k not in studied}, apart)
-    r.out(f"  BOOST      {len(counts)} card(s) met in ≥{c.get('boost_games', DEFAULT_BOOST_GAMES)} games in "
-          f"{c.get('boost_days', DEFAULT_BOOST_DAYS)} days · first in the new-card order · {len(opened)} opened by it")
-    paths = {notes_mod.card_key(cd): cd for side in ('white', 'black')
-             for cd in (Card(**x) for x in result['openings'].get(side, []))}
+    order = notes_mod.boosted(list(by_key), score, apart)
+    r.out(f"  BOOST      {len(counts)} position(s) met in ≥{games_n} games in {days} days · their next card(s) "
+          f"first in the new-card order: {len(score)} · {len(opened)} opened by it")
+    paths = {notes_mod.card_key(cd): cd for cd in cards}
+    where = lambda k: (f'{paths[k].side:<5} {notes_mod.numbered(paths[k].path)}' if k in paths   # noqa: E731
+                       else by_key[k]['fields']['Line'])
     for k in sorted(counts, key=lambda k: -counts[k]):
-        cd = paths.get(k)
-        where = f'{cd.side:<5} {notes_mod.numbered(cd.path)}' if cd else by_key[k]['fields']['Line']
-        r.out(f"    {counts[k]:3}x  {where}{'   (studied: keeps its place)' if k in studied else ''}")
+        nxt = ', '.join(notes_mod.numbered(paths[t].path) if t in paths else t for t in targets[k] if t in by_key)
+        r.out(f"    {counts[k]:3}x  {where(k)}   → {nxt or 'nothing to open (every card after it studied or unmet)'}")
     return [by_key[k] for k in order]
+
+
+def pile_floor(result, order_notes, open_cards, studied, floor, r):
+    """Opening pile (PRD §6): when fewer than `floor` never-studied opening cards are open, open the
+    next locked ones in learning order (notes.topped_up), those after a studied card first. Adds them to
+    `open_cards`; returns their Keys."""
+    cards = [Card(**x) for side in ('white', 'black') for x in result['openings'].get(side, [])]
+    keys = {notes_mod.card_key(cd) for cd in cards}
+    before = len((open_cards & keys) - set(studied))
+    add = notes_mod.topped_up(cards, [n['fields']['Key'] for n in order_notes], open_cards, set(studied), floor)
+    open_cards |= set(add)
+    paths = {notes_mod.card_key(cd): cd for cd in cards}
+    r.out(f"  PILE       new opening cards open {before} · floor {floor} · opened by it {len(add)} · "
+          f"open after {before + len(add)}")
+    for k in add:
+        r.out(f"    +  {paths[k].side:<5} {notes_mod.numbered(paths[k].path)}")
+    return add
 
 
 def apply_analysis(s, result, dry_run=False, anki=None):
@@ -634,7 +674,9 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         open_cards = {notes_mod.card_key(cd) for cards in (white, black)
                       for cd in notes_mod.unlocked(cards, intervals, gate, opened)}
         notes = content['notes']
-        boost = boosted_order(s, result, notes, open_cards, r, studied=read_reviewed(anki))
+        studied = read_reviewed(anki)
+        boost = boosted_order(s, result, notes, open_cards, r, studied=studied)
+        pile_floor(result, boost, open_cards, studied, limits['openings'] * gate, r)
         for cd in notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate):
             print(f'  LINE DONE  {cd.side} {notes_mod.numbered(cd.path + [cd.answer])}')
         known = note_keys(anki, MODEL)

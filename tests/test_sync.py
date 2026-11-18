@@ -188,6 +188,83 @@ def test_boost() -> None:
           [n["fields"]["Key"] for n in out] == list("spqrtuvw"), [n["fields"]["Key"] for n in out])
 
 
+def test_pile() -> None:
+    """PRD §6 opening pile: the boost opens the user's i+1 on a line he keeps reaching; the floor keeps
+    at least `floor` never-studied cards open, in learning order, never past a locked card."""
+    import datetime as dt
+    from dataclasses import asdict
+    w = {n: card("White", p, a) for n, p, a in (
+        ("A", "e4 e5", "Nf3"), ("B", "e4 e5 Nf3 Nc6", "Bc4"), ("C", "e4 e5 Nf3 Nc6 Bc4 Bc5", "c3"),
+        ("D", "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6", "d4"), ("E", "e4 e5 Nf3 d6", "d4"), ("F", "e4 e5 Nf3 Nf6", "Nxe5"),
+        ("G", "e4 c5", "Nf3"), ("H", "e4 c5 Nf3 d6", "d4"))}
+    k = {n: N.card_key(c) for n, c in w.items()}
+    name = {v: n for n, v in k.items()}
+    cs = list(w.values())
+    names = lambda keys: "".join(sorted(name.get(x, x) for x in keys))     # noqa: E731
+    got = N.boost_targets(cs, {k["D"]: 3}, {k["A"], k["B"]}, {})
+    check("boost_targets: a met card behind an unstudied one opens that one (i+1), not itself",
+          names(got[k["D"]]) == "C", names(got[k["D"]]))
+    got = N.boost_targets(cs, {k["A"]: 5}, {k["A"]}, {k["B"]: 2, k["E"]: 0, k["F"]: 1})
+    check("boost_targets: a studied met card opens its follow-ups reached in the window, only those",
+          names(got[k["A"]]) == "BF", names(got[k["A"]]))
+    got = N.boost_targets(cs, {k["A"]: 5}, {k["A"], k["B"]}, {k["B"]: 2, k["F"]: 1})
+    check("boost_targets: a studied follow-up is never a target", names(got[k["A"]]) == "F", names(got[k["A"]]))
+    got = N.boost_targets(cs, {"zz": 4, "yy": 4}, {"yy"}, {})
+    check("boost_targets: a Key with no card targets itself unless studied", got == {"zz": ["zz"], "yy": []}, got)
+    order = [k[n] for n in "AGBEFHCD"]
+    first = {k["A"], k["G"]}
+    check("topped_up: the cards after a studied card first, in learning order",
+          names(N.topped_up(cs, order, first, {k["A"]}, 4)) == "BEF")
+    check("topped_up: then the cards after an open card",
+          names(N.topped_up(cs, order, first, {k["A"]}, 5)) == "BEFH")
+    check("topped_up: a pile at the floor opens nothing", N.topped_up(cs, order, first, {k["A"]}, 1) == [])
+    check("topped_up: studied cards do not count toward the floor",
+          names(N.topped_up(cs, order, first | {k["B"]}, {k["A"], k["B"]}, 2)) == "E")
+    got = N.topped_up(cs, [k[n] for n in "AGDBEFHC"], first, {k["A"]}, 99)
+    check("topped_up: never a card whose parent card is still locked when it comes up", k["D"] not in got, names(got))
+    notes = [{"fields": {"Key": k[n], "Side": "White", "Line": n}} for n in "AGBEFHCD"]
+    today = dt.date(2026, 11, 18)
+    result = {"openings": {"white": [asdict(c) for c in cs], "black": [], "apart": []},
+              "reached": {k["D"]: ["2026-11-18"] * 3}}
+    s = {"cards": {"boost_games": 3, "boost_days": 7}}
+    open_cards = set(first)
+    out = sync.boosted_order(s, result, notes, open_cards, sync.Report(), today, studied={k["A"], k["B"]})
+    check("boosted_order: a met locked card two steps ahead opens the step before it, not itself",
+          k["C"] in open_cards and k["D"] not in open_cards, names(open_cards))
+    check("boosted_order: that card first in the new-card order", out[0]["fields"]["Key"] == k["C"])
+    open_cards = set(first)
+    add = sync.pile_floor(result, notes, open_cards, {k["A"]}, 4, sync.Report())
+    check("pile_floor: opens the shortfall and adds it to the open cards",
+          names(add) == "BEF" and open_cards == first | set(add), names(add))
+    from derp_chess import games as G
+    day = lambda iso: int(dt.datetime.fromisoformat(iso + "T12:00").timestamp() * 1000)   # noqa: E731
+    g = lambda moves, iso, col="black": {"players": {col: {"user": {"id": "me"}}}, "moves": moves,  # noqa: E731
+                                         "createdAt": day(iso)}
+    fq = card("White", "e4 d5 exd5 Qxd5 Nc3 Qa5", "d4")
+    fq.extra["frequent"] = True
+    fp = card("White", "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6", "d4")      # D's position, its parent C locked
+    fp.extra["frequent"] = True
+    got = {" ".join(c.path) for c in N.unlocked(cs + [fq], {}, 7, set())}
+    check("unlocked: a frequent-position card no card leads to opens at once", " ".join(fq.path) in got, sorted(got))
+    got = {" ".join(c.path) for c in N.unlocked(cs[:3] + [fp], {}, 7, set())}
+    check("unlocked: a frequent-position card after a locked card waits its gate", " ".join(fp.path) not in got)
+    a, b = "e4 e5 Nf3 Nf6 Nc3 Bb4", "e4 Nf6 Nc3 e5 Nf3 Nc6"       # two move orders to one position
+    p3, spread = chess.Board(), chess.Board()
+    for x in a.split()[:5]:
+        p3.push_san(x)
+    for x in "d4 d5 c4".split():
+        spread.push_san(x)
+    games = [g(b, "2026-11-01"), g(a, "2026-11-02"), g(a, "2026-11-05"),
+             g("d4 d5 c4 e6", "2026-11-01"), g("d4 d5 c4 c6", "2026-11-05"), g("d4 d5 c4 dxc4", "2026-11-09")]
+    got = G.frequent(games, "Me", 7, 3)
+    check("frequent: 3 games within a 7-day stretch count, however long ago",
+          key(p3) in got and got[key(p3)][0] == "Black", sorted(got))
+    check("frequent: the move order most often played is the path", got.get(key(p3), ("", []))[1] == a.split()[:5],
+          got.get(key(p3)))
+    check("frequent: 3 games spread over more than 7 days do not", key(spread) not in got)
+    check("frequent: games before since are left out", key(p3) not in G.frequent(games, "me", 7, 3, "2026-11-02"))
+
+
 def test_gate() -> None:
     """PRD §6: follow-ups unlock once their parent card's interval reaches the gate."""
     w = [card("White", "e4 e5", "Nf3", 60), card("White", "e4 c5", "Nf3", 30),
@@ -951,7 +1028,7 @@ def test_weekly_admission() -> None:
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
     test_weekly_admission()
-    for t in (test_notes, test_order, test_boost, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
+    for t in (test_notes, test_order, test_boost, test_pile, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
               test_puzzle_sync, test_new_field_dry_run, test_batched_card_reads, test_retire_blunders):
         try:
             t()

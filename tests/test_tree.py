@@ -198,6 +198,33 @@ def main() -> int:
     check("Black: two move orders to one position give ONE card", len(x) == 1, str(paths))
     check("Black: exactly 5 cards", len(cards) == 5, str(paths))
 
+    # Frequent positions (PRD §6): a position he often reaches on his turn gets a card if the rules gave none
+    ex, eng = black_case()
+    ex.band[pos("e4", "e5", "Nf3", "Nf6")] = [("Nxe5", 50), ("Nc3", 50)]
+    ex.band[pos("d4", "d5")] = [("c4", 80), ("Nc3", 20)]
+    eng.tops[pos("e4", "e5", "Nf3", "Nf6", "Nxe5")] = [("d6", 30), ("Nxe4", -40)]
+    eng.tops[pos("d4", "d5", "Nc3")] = [("Nf6", 20)]
+    freq = [["e4", "e5", "Nf3", "Nf6", "Nxe5"], ["d4", "d5", "Nc3"], ["e4", "e5", "Nf3"], ["e4", "e5", "Nf3", "Nf6"]]
+    try:
+        cards, stats = build("Black", settings(), Cut(top_first=5, top_after=2, min_reach=1), ex, eng, frequent=freq)
+    except Exception as e:  # noqa: BLE001
+        print(f"  FAIL  frequent: build crashed ({type(e).__name__}: {e})")
+        cards, stats = [], {}
+        results.append(("frequent: build ran", False))
+    by = {" ".join(c.path): c for c in cards}
+    petrov = by.get("e4 e5 Nf3 Nf6 Nxe5")
+    check("frequent: a position off the tree (his own 2...Nf6) gets a card, flagged",
+          petrov is not None and petrov.extra.get("frequent") is True, str(list(by)))
+    check("frequent: it teaches the best move, not a habit (3...d6)", lambda: petrov.answer == "d6")
+    check("frequent: reach multiplies the opponent's shares (70% x 60% x 50% = 21%)",
+          lambda: abs(petrov.reach - 21.0) < 1e-9, str(petrov and petrov.reach))
+    check("frequent: after a first-move card (1.d4 d5 2.Nc3) it gets a card too",
+          "d4 d5 Nc3" in by and by["d4 d5 Nc3"].answer == "Nf6", str(list(by)))
+    check("frequent: a position that already has a card gets no second one",
+          sum(1 for c in cards if " ".join(c.path) == "e4 e5 Nf3") == 1 and not by["e4 e5 Nf3"].extra.get("frequent"))
+    check("frequent: a position where it is the opponent's turn gets none", "e4 e5 Nf3 Nf6" not in by, str(list(by)))
+    check("frequent: 2 added, the 5 rule cards unchanged", stats.get("frequent") == 2 and len(cards) == 7, str(list(by)))
+
     bad = [n for n, ok in results if not ok]
     print(f"\n{'─' * 24} what you need to know {'─' * 29}")
     if bad:

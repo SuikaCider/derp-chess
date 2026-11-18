@@ -138,3 +138,40 @@ def reached(games: list[dict], username: str, since: str = "") -> dict[str, list
                 seen.add(k)
                 out.setdefault(k, []).append(day)
     return out
+
+
+def frequent(games: list[dict], username: str, days: int, min_games: int,
+             since: str = "") -> dict[str, tuple[str, list[str]]]:
+    """{position key: (side, moves to it)} for the positions the user reached, to move after the
+    opponent's move, in at least `min_games` of their games within some `days`-day stretch (PRD §6:
+    frequent positions get a card). Any stretch since `since` counts, so a position once found stays
+    found as games are added. The moves are the order most often played to it (ties: the earliest
+    game's); side is "White" or "Black"."""
+    user, start = username.lower(), since_ms(since)
+    found: dict[str, dict] = {}
+    for g in sorted(games, key=lambda g: g.get("createdAt", 0)):
+        side = next((c for c in ("white", "black") if player_id(g, c) == user), None)
+        if side is None or g.get("variant", "standard") != "standard" or g.get("initialFen"):
+            continue
+        if start is not None and g.get("createdAt", 0) < start:
+            continue
+        day = dt.datetime.fromtimestamp(g.get("createdAt", 0) / 1000).date()
+        board, seen, sans = chess.Board(), set(), []
+        for san in g.get("moves", "").split():
+            users_move = board.turn == (chess.WHITE if side == "white" else chess.BLACK)
+            try:
+                board.push_san(san)
+            except ValueError:
+                break
+            sans.append(san)
+            if not users_move and (here := key(board)) not in seen:
+                seen.add(here)
+                f = found.setdefault(here, {"side": side.title(), "days": [], "paths": {}})
+                f["days"].append(day)
+                f["paths"][tuple(sans)] = f["paths"].get(tuple(sans), 0) + 1
+    out = {}
+    for k, f in found.items():
+        ds = sorted(f["days"])
+        if max(sum(0 <= (d - x).days < days for x in ds) for d in ds) >= min_games:
+            out[k] = (f["side"], list(max(f["paths"], key=f["paths"].get)))    # dicts keep first-seen order on ties
+    return out

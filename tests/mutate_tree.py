@@ -28,6 +28,13 @@ MUTANTS = [  # (label, old line, new line) in derp_chess/tree.py
     ("pins ignored", "return pins[len(path)]", "return None"),
     ("near-tie ignored", "if len(tied) == 1:", "if True:"),
     ("transpositions duplicated", "if key(b) in seen or b.is_game_over():", "if b.is_game_over():"),
+    ("frequent: reach not multiplied", 'reach *= m["games"] / total if m and total else 0.0',
+     'reach = m["games"] / total if m and total else 0.0'),
+    ("frequent: a second card for a carded position", "or key(board) in seen or board.is_game_over():",
+     "or board.is_game_over():"),
+    ("frequent: the opponent's turn not skipped", 'if not path or (board.turn == chess.WHITE) != (side == "White") or',
+     "if not path or"),
+    ("frequent positions ignored", "for path in frequent or []:", "for path in []:"),
     ("first-move count ignored", 'for m in moves[: s["cards"]["black_first_moves"]]:', "for m in moves:"),
 ]
 
