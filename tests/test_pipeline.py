@@ -177,7 +177,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(sorted(a.cards[cid]['due'] for cid in ids[:2]),[5001,5002])
 
     # PRD §9: an openings failure in a scope-all sync skips openings; the puzzles still apply.
-    def outage_run(self, argv, openings_error=None):
+    def outage_run(self, argv, openings_error=None, endgames=None):
         s={'_dir':self.folder,'lichess':{},'stockfish':{'path':'sf','version':'x','depth':1,'threads':1},
            'anki':{'parent_deck':'Chess'},'cards':{}}
         a=fixtures.FakeAnki()
@@ -192,6 +192,7 @@ class PipelineTests(unittest.TestCase):
              patch.object(sync,'Engine'), patch.object(sync.pipeline,'recipe',return_value='r'), \
              patch.object(sync.pipeline,'incremental_puzzles',return_value=([note],report)), \
              patch.object(sync,'analyze_openings',side_effect=openings), \
+             patch.object(sync.endgames_mod,'build',side_effect=endgames or (lambda *a: [])), \
              patch.object(sync.install_card,'install_note_type',return_value='current'), \
              patch.object(sync.install_card,'Anki',return_value=anki):
             code=sync.main()
@@ -234,6 +235,19 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual((code,a.notes),(1,{}))
         self.assertIn('STOP       ExplorerDown: down',text)
         self.assertNotIn('PARTIAL',text)
+
+    def test_tablebase_outage_skips_endgames_and_the_rest_applies(self):
+        from derp_chess.endgames import TablebaseDown
+        def down(*a): raise TablebaseDown('lichess tablebase unreachable (TimeoutError)')
+        code,text,a=self.outage_run(['--only','all','--analyze-only'],endgames=down)
+        self.assertEqual(code,0)
+        self.assertIn('ENDGAMES   skipped · lichess tablebase unreachable (TimeoutError) · the rest still applies',text)
+        plan=json.loads((self.folder/'analysis/plans/all.json').read_text())['payload']
+        self.assertEqual((sorted(plan),[n['fields']['Key'] for n in plan['puzzles']['notes']]),
+                         (['created','openings','puzzles','reached','scope'],['one#0']))
+        code,text,a=self.outage_run(['--only','endgames'],endgames=down)
+        self.assertEqual((code,a.notes),(1,{}))
+        self.assertIn('STOP       TablebaseDown',text)
 
     def test_full_sync_without_failure_is_ready_not_partial(self):
         code,text,a=self.outage_run(['--only','all','--analyze-only'])

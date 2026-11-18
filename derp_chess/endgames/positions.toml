@@ -1,0 +1,28 @@
+# Endgame cards (derp_chess/endgames.py; PRD §12 "Endgames"), in the order new cards come up.
+#
+# Each [[card]]: a classic position where the side to move wins. The tablebase grades every legal move;
+# what is written here is the card's words. `answer` is one of the fastest wins (SAN); every equally fast
+# move counts as right too. Each [[card.box]] is one box on the back: `mark` "check" (a right move) or
+# "x" (a wrong one), `play` the moves it plays from the card's position (SAN), `arrows` drawn after them.
+# endgames.claims() checks every move a box names before the card is built.
+#
+# kind "avoid-stalemate": the natural squeeze stalemates; that move turns the card red.
+
+[[card]]
+key = "endgame:stalemate-qk-b8"
+kind = "avoid-stalemate"
+fen = "1k6/8/1K6/8/4Q3/8/8/8 w - - 0 1"
+answer = "Qe8#"
+intro = "You're a queen up and their king is alone. Finish it."
+
+[[card.box]]
+mark = "check"
+text = "Qe8# mates: check along the 8th rank, and your king covers a7, b7 and c7. Qb7# also mates: your king guards the queen."
+play = ["Qe8#"]
+arrows = [["e8", "b8"], ["b6", "a7"], ["b6", "c7"]]
+
+[[card.box]]
+mark = "x"
+text = "Qc6? isn't check, and their king has no square: stalemate, a draw. Squeezing a lone king? Check it still has a square."
+play = ["Qc6"]
+arrows = [["c6", "a8"], ["c6", "c8"]]

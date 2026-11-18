@@ -1,0 +1,52 @@
+<div id="dc" class="dc" data-face="front">
+  <div class="dc-deck" data-side="{{Bottom}}">{{Header}}</div>
+  <div class="dc-head">
+    <div class="dc-prompt"><span class="dc-dot"></span><span class="dc-prompt-text"></span></div>
+    <div class="dc-strip"><span class="dc-strip-text">{{Strip}}</span><span class="dc-next">{{Next}}</span></div>
+  </div>
+  <div class="dc-board" aria-label="Chess board"></div>
+  <div class="dc-banner">
+    <span class="dc-icon" aria-hidden="true"></span>
+    <div class="dc-banner-text">
+      <div class="dc-banner-title">Loading the board…</div>
+      <div class="dc-banner-sub"></div>
+    </div>
+  </div>
+  <div class="dc-buttons dc-hide-playing">
+    <button type="button" data-act="hint" aria-pressed="false">Hint</button>
+    <button type="button" data-act="line">Show answer</button>
+    <button type="button" data-act="reset">Reset</button>
+  </div>
+  <div class="dc-buttons dc-ctl">
+    <button type="button" data-act="ctl-prev" aria-label="Back one move">◀</button>
+    <button type="button" data-act="ctl-pause">Pause</button>
+    <button type="button" data-act="ctl-next" aria-label="Forward one move">▶</button>
+  </div>
+  <div class="dc-data" hidden>
+    <div data-f="Key">{{Key}}</div>
+    <div data-f="Start">{{Start}}</div>
+    <div data-f="FullLine">{{FullLine}}</div>
+    <div data-f="Bottom">{{Bottom}}</div>
+    <div data-f="Prompt">{{Prompt}}</div>
+    <div data-f="Miss">{{Miss}}</div>
+    <div data-f="Intro">{{Intro}}</div>
+    <div data-f="ShowFrom">{{ShowFrom}}</div>
+    <div data-f="Side">{{Side}}</div>
+    <div data-f="Line">{{Line}}</div>
+    <div data-f="Answer">{{Answer}}</div>
+    <div data-f="AnswerSAN">{{AnswerSAN}}</div>
+    <div data-f="Punishments">{{Punishments}}</div>
+  </div>
+</div>
+<script>
+(function () {
+  var el = document.getElementById('dc');
+  function go() { window.DerpChess.mount(el); }
+  if (window.DerpChess && window.DerpChess.version === 24) { go(); return; }
+  var s = document.createElement('script');
+  s.src = '_derp_chess_v24.js';
+  s.onload = go;
+  s.onerror = function () { el.querySelector('.dc-banner-title').textContent = 'Card script missing: _derp_chess_v24.js (re-run sync.py).'; };
+  document.head.appendChild(s);
+})();
+</script>

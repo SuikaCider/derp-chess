@@ -7,11 +7,17 @@
   text-align: left;
   transition: background-color 250ms ease;
 }
-/* After a move: green = the card's move, orange = a miss (set by the card script). */
+/* After a move: green = the card's move, orange = a miss, red = the mistake an endgame card teaches
+   (a bright flash over the screen, then dark red; set by the card script). */
 .card.dc-feel-right { background: #14291c; }
 .card.dc-feel-wrong { background: #33200f; }
 .dc-feel-right .dc-banner { background: #1e3d2a; }
 .dc-feel-wrong .dc-banner { background: #4a2f1c; }
+.dc-feel-draw .dc-banner { background: #5a1d20; }
+.dc-feel-draw .dc-icon-x { color: #ff6b63; }
+.card.dc-feel-draw::after { content: ''; position: fixed; inset: 0; background: #e0312b; opacity: 0;
+  pointer-events: none; animation: dc-flash 900ms ease-out; }
+@keyframes dc-flash { 0% { opacity: 0.6; } 100% { opacity: 0; } }
 .dc {
   box-sizing: border-box;
   max-width: 520px;
@@ -175,6 +181,7 @@
 .card, .card.nightMode, .card.night_mode { background: #15171a !important; }
 .card.dc-feel-right { background: #14291c !important; }
 .card.dc-feel-wrong { background: #33200f !important; }
+.card.dc-feel-draw { background: #3a1215 !important; }
 .dc .dc-board button.dc-sq,
 .dc .dc-board button.dc-sq:hover,
 .dc .dc-board button.dc-sq:active,

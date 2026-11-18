@@ -17,6 +17,10 @@ def digest(value) -> str:
 def recipe(settings: dict, scope: str) -> str:
     """Fingerprint output-affecting settings/code, never credentials or daily allowances."""
     package = Path(__file__).parent
+    if scope == 'endgames':
+        code = {n: hashlib.sha256((package / f'{n}.py').read_bytes()).hexdigest() for n in ('endgames', 'pipeline')}
+        code['positions'] = hashlib.sha256((package / 'endgames' / 'positions.toml').read_bytes()).hexdigest()
+        return digest({'format': FORMAT, 'code': code, 'parent': settings['anki']['parent_deck'].strip()})
     names = ('puzzles', 'punish', 'steps', 'notes', 'engine', 'pipeline') if scope == 'puzzles' else (
         'tree', 'notes', 'terms', 'twins', 'steps', 'punish', 'engine', 'pipeline', 'direction', 'explorer')
     code = {n: hashlib.sha256((package / f'{n}.py').read_bytes()).hexdigest() for n in names}

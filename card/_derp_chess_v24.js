@@ -1,10 +1,11 @@
 /*
- * Derp Chess card script, note type version 22.
+ * Derp Chess card script, note type version 24.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
  * position it produces: the card's answer position -> correct; a stored punishment position -> the
- * punishing sequence plays out; anything else -> "Not this card's move".
+ * punishing sequence plays out (kind 'also' = another right answer, an endgame card's equally fast move;
+ * feel 'draw' = the mistake an endgame card teaches, shown in red); anything else -> "Not this card's move".
  *
  * Templates call DerpChess.mount(el) on the element with id "dc"; its data-face is "front" or "back"
  * and its hidden [data-f] children hold the note's fields.
@@ -12,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 23;
+  var VERSION = 24;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -32,7 +33,26 @@
   // A position maps square -> { id, pc }. pc is colour + type ('wN'); id follows the piece so it can
   // slide from square to square.
 
+  // An endgame card starts from its Start field (a FEN; its piece placement is used), not the opening
+  // position: readCard sets BASE for the card on screen (one card at a time, like `token`).
+  var BASE = null;
+  function fromPlacement(fen) {
+    var pos = {}, rows = String(fen).trim().split(' ')[0].split('/');
+    for (var r = 0; r < 8 && r < rows.length; r++) {
+      var f = 0;
+      for (var i = 0; i < rows[r].length; i++) {
+        var ch = rows[r].charAt(i);
+        if (/[1-8]/.test(ch)) { f += +ch; continue; }
+        var sq = FILES[f] + (8 - r), up = ch.toUpperCase(), c = ch === up ? 'w' : 'b';
+        pos[sq] = { id: c + sq, pc: c + up };
+        f++;
+      }
+    }
+    return pos;
+  }
+
   function startPosition() {
+    if (BASE) return copy(BASE);
     var back = 'RNBQKBNR', pos = {};
     for (var i = 0; i < 8; i++) {
       var f = FILES[i];
@@ -138,6 +158,8 @@
       punishments: [],
       error: ''
     };
+    var startFen = field(el, 'Start');
+    BASE = startFen ? fromPlacement(startFen) : null;
     var raw = field(el, 'Punishments');
     if (raw) {
       try { card.punishments = JSON.parse(raw); } catch (e) { card.error = 'The Punishments field is not valid JSON.'; }
@@ -404,6 +426,7 @@
     if (!b) return;
     b.classList.toggle('dc-feel-right', feel === 'right');
     b.classList.toggle('dc-feel-wrong', feel === 'wrong');
+    b.classList.toggle('dc-feel-draw', feel === 'draw');
   }
 
   // ---------------------------------------------------------------- the front: one move, judged
@@ -504,10 +527,21 @@
           missed ? 'You missed first, so this one is an Again.' : 'Show the answer, then grade yourself.');
         return;
       }
+      var also = findPunishment(card.start, card.punishments, st.pos);
+      if (also && also.kind === 'also') {      // an endgame card: as fast as the card's move, so right too
+        st.result = 'right';
+        paint(true);
+        setFeel('right');
+        remember(card.key, shown ? 'shown' : missed ? 'missed' : 'right');
+        setBanner(el, 'check', also.san + ' — correct',
+          shown ? 'You watched the replay, so this one is an Again.' :
+          missed ? 'You missed first, so this one is an Again.' : 'Show the answer, then grade yourself.');
+        return;
+      }
       missed = true;
       remember(card.key, shown ? 'shown' : 'missed');
       st.busy = true;
-      var pun = findPunishment(card.start, card.punishments, st.pos);
+      var pun = also;
       if (pun && pun.kind === 'close') {
         // about as good as the card's move (PRD §7): still a miss, but no orange
         var title = pun.san + ' is not this card’s move';
@@ -517,7 +551,7 @@
         later(RETRY_MS, function () { rewind(title, (pun.text ? pun.text + ' ' : '') + 'Try again.', ''); });
         return;
       }
-      setFeel('wrong');
+      setFeel(pun && pun.feel === 'draw' ? 'draw' : 'wrong');   // red: the mistake an endgame card teaches
       if (pun) {
         st.result = 'punished';
         paint(true);
@@ -596,7 +630,7 @@
       st.busy = true;
       st.result = 'shown';
       paint(true);
-      setBanner(el, '', game ? 'Your game, the last few moves…' : 'Playing the line from move 1…', '');
+      setBanner(el, '', game ? 'Your game, the last few moves…' : BASE ? 'Playing the answer…' : 'Playing the line from move 1…', '');
       var moves = game ? card.line.slice(sf) : card.line.concat([card.answer]);
       cur = stepper({
         total: moves.length, endMs: 1500, label: ctlLabel(el),
@@ -1127,6 +1161,7 @@
     else c.push(['', 'Line: ' + card.fullLine, 'You watched the answer, so this one is an Again.']);
     card.punishments.forEach(function (p) {
       var text = p.text || '';
+      if (p.kind === 'also') { c.push(['check', p.san + ' — correct', 'You missed first, so this one is an Again.'], ['check', p.san + ' — correct', 'Show the answer, then grade yourself.']); return; }
       if (p.kind === 'close') { c.push(['', p.san + ' is not this card’s move', (text ? text + ' ' : '') + 'Try again.']); return; }
       var title = p.san + ' is incorrect';
       c.push(['x', title, 'Watch the reply…'], ['x', title, text], ['x', title, (text ? text + ' ' : '') + 'Try again.']);
@@ -1211,7 +1246,7 @@
     version: VERSION,
     mount: mount,
     core: {
-      startPosition: startPosition, applyMove: applyMove, playMoves: playMoves,
+      startPosition: startPosition, fromPlacement: fromPlacement, applyMove: applyMove, playMoves: playMoves,
       placement: placement, parseMoves: parseMoves, findPunishment: findPunishment,
       sanOf: sanOf, gradeMoves: gradeMoves, chipTags: chipTags, stripLabels: stripLabels,
       parseCallout: parseCallout, cardHues: cardHues, colourRuns: colourRuns

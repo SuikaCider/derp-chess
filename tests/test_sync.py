@@ -416,7 +416,7 @@ class FakeAnki:
         self.writes.append("sync")
 
 
-LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 3}
+LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 3, "endgames": 2}
 
 
 def wave_notes() -> list[dict]:
@@ -449,9 +449,10 @@ def test_anki() -> None:
     conf = {d: a.a_getDeckConfig(d) for d in a.deck_conf}
     want = {"Chess": ("Derp Chess", 5), "Chess::0 Terminology": ("Derp Chess · Terminology", 1),
             "Chess::1 Openings": ("Derp Chess · Openings", 1), "Chess::1 Openings::White": ("Derp Chess · Openings", 1),
-            "Chess::1 Openings::Black": ("Derp Chess · Openings", 1), "Chess::2 Puzzles": ("Derp Chess · Puzzles", 3)}
+            "Chess::1 Openings::Black": ("Derp Chess · Openings", 1), "Chess::2 Puzzles": ("Derp Chess · Puzzles", 3),
+            "Chess::3 Endgames": ("Derp Chess · Endgames", 2)}
     got = {d: (conf[d]["name"], conf[d]["new"]["perDay"]) for d in want}
-    check("decks on their own presets, new/day 5 · 1 · 1 · 3", got == want, str(got))
+    check("decks on their own presets, new/day 5 · 1 · 1 · 3 · 2", got == want, str(got))
     check("every Derp Chess preset gathers new cards by ascending position",
           all(conf[d]["newGatherPriority"] == sync.GATHER_ASCENDING for d in want))
     check("presets copied from the parent's (learning steps kept)",
@@ -806,7 +807,7 @@ def test_model_fields() -> None:
               install_card.SCRIPT in (d / t).read_text(encoding="utf-8") and
               f"version === {install_card.MODEL_VERSION})" in (d / t).read_text(encoding="utf-8")
               for t in ("front.html", "back.html", "term_front.html", "term_back.html", "puzzle_front.html",
-                        "puzzle_back.html")), install_card.SCRIPT)
+                        "puzzle_back.html", "endgame_front.html", "endgame_back.html")), install_card.SCRIPT)
     check("puzzle note type: sync's fields = the installer's", P.FIELDS == install_card.PUZZLE_FIELDS
           and P.MODEL == install_card.PUZZLE_MODEL and (P.MODEL, P.FIELDS, "puzzle_front.html", "puzzle_back.html")
           in install_card.MODELS)

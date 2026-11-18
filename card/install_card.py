@@ -7,7 +7,8 @@
 What it writes (all read back afterwards, since an open Anki editor can silently undo a write):
   - media: the card script and the piece images, `_`-prefixed so Anki's Check Media keeps them
     (an older card script, _derp_chess_v<N>.js, is removed)
-  - the note types "Derp Chess" and "Derp Chess Term" (terminology cards): created, or their
+  - the note types "Derp Chess", "Derp Chess Term" (terminology cards), "Derp Chess Puzzle" and
+    "Derp Chess Endgame": created, or their
     templates and styling updated in place
   - the notes in --notes (default: card/prototype_notes.json), matched by their Key field:
     a re-run updates a note, never duplicates it
@@ -26,7 +27,7 @@ from pathlib import Path
 
 CARD_DIR = Path(__file__).resolve().parent
 MODEL = "Derp Chess"
-MODEL_VERSION = 23
+MODEL_VERSION = 24
 USER_NOTES = "Notes for Claude"
 TEMPLATE = "Card"
 FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
@@ -37,8 +38,12 @@ TERM_FIELDS = ["Key", "Name", "Family", "Variation", "Side", "Line", "Strip"]
 PUZZLE_MODEL = "Derp Chess Puzzle"  # Mode 2: puzzles from the user's own games (derp_chess/puzzles.py)
 PUZZLE_FIELDS = ["Key", "Side", "Bottom", "Line", "Answer", "AnswerSAN", "Strip", "Next", "Header", "Prompt",
                  "Miss", "Intro", "ShowFrom", "Punishments", "Callout", "Link"]
+ENDGAME_MODEL = "Derp Chess Endgame"  # endgame positions (derp_chess/endgames.py)
+ENDGAME_FIELDS = ["Key", "Start", "Side", "Bottom", "Line", "Answer", "AnswerSAN", "FullLine", "Strip", "Next",
+                  "Header", "Prompt", "Miss", "Intro", "ShowFrom", "Punishments", "Callout"]
 MODELS = [(MODEL, FIELDS, "front.html", "back.html"), (TERM_MODEL, TERM_FIELDS, "term_front.html", "term_back.html"),
-          (PUZZLE_MODEL, PUZZLE_FIELDS, "puzzle_front.html", "puzzle_back.html")]
+          (PUZZLE_MODEL, PUZZLE_FIELDS, "puzzle_front.html", "puzzle_back.html"),
+          (ENDGAME_MODEL, ENDGAME_FIELDS, "endgame_front.html", "endgame_back.html")]
 PIECE_SET = "cburnett"
 DEFAULT_URL = os.environ.get("DERP_CHESS_ANKICONNECT", "http://127.0.0.1:8765")
 

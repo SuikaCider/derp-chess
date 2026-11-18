@@ -9,13 +9,21 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const { core } = require(path.join(here, '..', 'card', '_derp_chess_v23.js'));
-const { startPosition, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
+const { core } = require(path.join(here, '..', 'card', '_derp_chess_v24.js'));
+const { startPosition, fromPlacement, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
 const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, '..', 'card', 'prototype_notes.json');
 const notes = JSON.parse(readFileSync(notesPath, 'utf8')).notes;
 
 test('start position', () => {
   assert.equal(placement(startPosition()), 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
+});
+
+test('an endgame card starts from its FEN', () => {
+  const fen = '1k6/8/1K6/8/4Q3/8/8/8 w - - 0 1';
+  const p = fromPlacement(fen);
+  assert.equal(placement(p), fen.split(' ')[0]);
+  assert.equal(placement(playMoves(['e4c6'], p)), '1k6/8/1KQ5/8/8/8/8/8');
+  assert.equal(placement(fromPlacement('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')), placement(startPosition()));
 });
 
 test('castling moves the rook with the king, all four ways', () => {
