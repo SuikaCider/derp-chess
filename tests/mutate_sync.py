@@ -32,7 +32,15 @@ MUTANTS = [  # (label, file, old text, new text)
      "need = floor - len((open_keys & card_keys) - studied)", "need = floor - len(open_keys & card_keys)"),
     ("pile floor opens a card past a locked one", "derp_chess/notes.py",
      "for ready in (lambda p: p in studied, lambda p: p in opened):", "for ready in (lambda p: p in studied, lambda p: True):"),
-    ("pile floor not applied", "sync.py", "    open_cards |= set(add)\n", ""),
+    ("pile floor not applied", "sync.py", "        open_cards |= set(more)\n", ""),
+    ("twin hold: the 7th day still held", "derp_chess/notes.py", "(today - first_studied[t]).days < days)",
+     "(today - first_studied[t]).days <= days)"),
+    ("twin hold ignores an open twin ahead", "derp_chess/notes.py", "if t in going or (t in first_studied", "if (t in first_studied"),
+    ("twin hold ignores a studied twin", "derp_chess/notes.py",
+     " or (t in first_studied and (today - first_studied[t]).days < days)), None)", "), None)"),
+    ("twin hold: a locked twin holds", "derp_chess/notes.py", "if k in first_studied or k not in open_keys:", "if k in first_studied:"),
+    ("pile floor reopens held cards", "derp_chess/notes.py", "k not in skip and ", ""),
+    ("held cards stay open", "sync.py", "            open_cards -= set(now)\n", ""),
     ("an orphan frequent card never opens", "derp_chess/notes.py", ' or (p is None and c.extra.get("frequent"))', ""),
     ("frequent: the 7-day stretch ignored", "derp_chess/games.py",
      "if max(sum(0 <= (d - x).days < days for x in ds) for d in ds) >= min_games:", "if len(ds) >= min_games:"),
@@ -113,7 +121,11 @@ def run(changed: dict[str, str]) -> tuple[int, str]:
         shutil.copy(ROOT / "sync.py", root / "sync.py")
         for rel, text in changed.items():
             (root / rel).write_text(text)
-        p = subprocess.run([sys.executable, str(root / "tests" / "test_sync.py")], capture_output=True, text=True)
+        try:
+            p = subprocess.run([sys.executable, str(root / "tests" / "test_sync.py")], capture_output=True, text=True,
+                               timeout=120)
+        except subprocess.TimeoutExpired:
+            return 2, "HUNG: test_sync ran past 120 s (counted as missed)"
         verdict = next((ln for ln in p.stdout.splitlines() if ln.startswith("➡️")), "")
         return p.returncode, verdict or (p.stderr.strip().splitlines() or ["(no output)"])[-1]
 

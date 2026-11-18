@@ -140,7 +140,33 @@ def lines_done(cards: list[Card], intervals: dict[str, int], gate_days: int) -> 
             and intervals.get(card_key(c), 0) >= gate_days]
 
 
-TWIN_GAP = 7    # near-twins sit at least this many places apart in the new-card order (~a week at 1 a day)
+TWIN_GAP = 7    # near-twins sit at least this many places apart in the new-card order
+TWIN_DAYS = 7   # a near-twin stays locked until its twin was first studied at least this many days ago
+
+
+def twin_held(order: list[str], apart: set[frozenset[str]], open_keys: set[str],
+              first_studied: dict[str, dt.date], today: dt.date, days: int = TWIN_DAYS) -> dict[str, str]:
+    """{never-studied open card Key: the near-twin it waits for} (PRD §6 twin hold), so twins come at
+    least `days` apart in study. Going through the new-card `order`, an open card waits when a twin
+    (`apart`) was first studied fewer than `days` days ago (`first_studied` = {Key: date of its first
+    review}, every studied card), or when a never-studied open twin ahead of it in `order` goes first."""
+    twins: dict[str, set[str]] = {}
+    for pair in apart:
+        a, b = tuple(pair)
+        twins.setdefault(a, set()).add(b)
+        twins.setdefault(b, set()).add(a)
+    going: set[str] = set()
+    held: dict[str, str] = {}
+    for k in order:
+        if k in first_studied or k not in open_keys:
+            continue
+        by = next((t for t in sorted(twins.get(k, ()))
+                   if t in going or (t in first_studied and (today - first_studied[t]).days < days)), None)
+        if by is None:
+            going.add(k)
+        else:
+            held[k] = by
+    return held
 
 
 def ordered(white: list[Card], black: list[Card], apart: set[frozenset[str]] = frozenset(),
@@ -231,11 +257,13 @@ def boost_targets(cards: list[Card], counts: dict[str, int], studied: set[str],
     return out
 
 
-def topped_up(cards: list[Card], order: list[str], open_keys: set[str], studied: set[str], floor: int) -> list[str]:
+def topped_up(cards: list[Card], order: list[str], open_keys: set[str], studied: set[str], floor: int,
+              skip: set[str] = frozenset()) -> list[str]:
     """The locked card Keys to open so at least `floor` never-studied cards are open (PRD §6 opening
     pile), taken in learning order (`order`, the new-card order of Keys): first the cards whose parent
     card is studied, then those whose parent card is open. A card whose parent card is locked, or that
-    has no parent card, never opens here, so no card is shown before the one that leads to it."""
+    has no parent card, never opens here, so no card is shown before the one that leads to it. Keys in
+    `skip` (cards held for a near-twin) never open here."""
     by_path = {tuple(c.path): c for c in cards}
     parent_key = {card_key(c): card_key(p) for c in cards if (p := parent(c, by_path)) is not None}
     card_keys = {card_key(c) for c in cards}
@@ -245,7 +273,7 @@ def topped_up(cards: list[Card], order: list[str], open_keys: set[str], studied:
         for k in order:
             if len(out) >= need:
                 return out
-            if k not in opened and k in parent_key and ready(parent_key[k]):
+            if k not in opened and k not in skip and k in parent_key and ready(parent_key[k]):
                 out.append(k)
                 opened.add(k)
     return out

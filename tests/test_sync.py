@@ -259,6 +259,30 @@ def test_pile() -> None:
     add = sync.pile_floor(result, notes, open_cards, {k["A"]}, 4, sync.Report())
     check("pile_floor: opens the shortfall and adds it to the open cards",
           names(add) == "BEF" and open_cards == first | set(add), names(add))
+    # twin hold (PRD §6): B, E, F are near-twins (White's 3rd move after Black's different 2nd moves)
+    apart = {frozenset((k[x], k[y])) for x, y in ("BE", "BF", "EF")}
+    long_ago = {k["A"]: today - dt.timedelta(20)}
+    held = lambda open_keys, first: {name[x]: name[y] for x, y in N.twin_held(order, apart, open_keys, first, today).items()}  # noqa: E731
+    got = held({k[n] for n in "AGBEF"}, long_ago)
+    check("twin_held: of open never-studied twins, the first in the order goes, the others wait for it",
+          got == {"E": "B", "F": "B"}, got)
+    got = held({k[n] for n in "AGEF"}, long_ago | {k["B"]: today - dt.timedelta(6)})
+    check("twin_held: a twin first studied 6 days ago holds its open twins", got == {"E": "B", "F": "B"}, got)
+    got = held({k[n] for n in "AGEF"}, long_ago | {k["B"]: today - dt.timedelta(7)})
+    check("twin_held: 7 days after its twin's first study a card goes (the next twin then waits for it)",
+          got == {"F": "E"}, got)
+    got = held({k[n] for n in "AGF"}, long_ago)
+    check("twin_held: a locked twin holds nothing", got == {}, got)
+    check("twin_held: no twins, nothing held", N.twin_held(order, set(), {k[n] for n in "AGBEF"}, long_ago, today) == {})
+    result["openings"]["apart"] = [sorted(p) for p in apart]
+    open_cards = set(first)
+    add = sync.pile_floor(result, notes, open_cards, {k["A"]}, 4, sync.Report(), first=long_ago, today=today)
+    check("pile_floor + twin hold: held twins stay locked and other cards open in their place",
+          names(add) == "BCH" and open_cards == first | set(add), names(add))
+    open_cards = set(first) | {k["E"]}
+    add = sync.pile_floor(result, notes, open_cards, {k["A"]}, 4, sync.Report(), first=long_ago, today=today)
+    check("pile_floor + twin hold: an open never-studied card is locked again while its twin goes first",
+          k["E"] not in open_cards and k["B"] in open_cards, names(open_cards))
     from derp_chess import games as G
     day = lambda iso: int(dt.datetime.fromisoformat(iso + "T12:00").timestamp() * 1000)   # noqa: E731
     g = lambda moves, iso, col="black": {"players": {col: {"user": {"id": "me"}}}, "moves": moves,  # noqa: E731

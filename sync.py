@@ -9,7 +9,8 @@
 Every card in the tree goes into Anki; the locked ones wait suspended until they open (derp_chess/
 notes.py unlocked()): each side's first wave, every card already open, and the follow-ups of a card
 whose interval has reached gate_days; the own-games boost opens the next card on a line the user's games
-keep reaching, and the pile floor keeps new_per_day_openings × gate_days new cards open (PRD §6). Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
+keep reaching, a near-twin waits until its twin was first studied a week ago (twin hold), and the pile floor
+keeps new_per_day_openings × gate_days new cards open (PRD §6). Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
 it writes, each read back afterwards (an open Anki editor can silently undo a write):
   - the "Derp Chess", "Derp Chess Term", "Derp Chess Puzzle" and "Derp Chess Endgame" note types and their media (card/install_card.py)
   - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
@@ -292,6 +293,18 @@ def _card_states(anki, model: str) -> list[tuple[str, dict]]:
 def read_reviewed(anki) -> set[str]:
     """The Keys of the opening notes whose card has been studied at least once (no longer new)."""
     return {k for k, c in _card_states(anki, MODEL) if c["type"] != 0}
+
+
+def read_first_studied(anki) -> dict[str, dt.date]:
+    """{note Key: the local date of its card's first review} for every studied opening note (PRD §6 twin
+    hold). A studied card with no review history counts as studied long ago."""
+    states = [(k, c) for k, c in _card_states(anki, MODEL) if c["type"] != 0]
+    revs = anki("getReviewsOfCards", cards=[c["cardId"] for _, c in states]) if states else {}
+    out = {}
+    for k, c in states:
+        rs = revs.get(str(c["cardId"])) or revs.get(c["cardId"]) or []
+        out[k] = dt.date.fromtimestamp(min(x["id"] for x in rs) / 1000) if rs else dt.date.min
+    return out
 
 
 def read_open(anki) -> set[str]:
@@ -661,20 +674,43 @@ def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset
     return [by_key[k] for k in order]
 
 
-def pile_floor(result, order_notes, open_cards, studied, floor, r):
+def pile_floor(result, order_notes, open_cards, studied, floor, r, first=None, today=None):
     """Opening pile (PRD §6): when fewer than `floor` never-studied opening cards are open, open the
-    next locked ones in learning order (notes.topped_up), those after a studied card first. Adds them to
-    `open_cards`; returns their Keys."""
+    next locked ones in learning order (notes.topped_up), those after a studied card first. With `first`
+    ({Key: date first studied}, read_first_studied) the twin hold runs too (notes.twin_held): a card
+    waiting for its near-twin is locked and the floor opens other cards in its place, until none waits.
+    Updates `open_cards`; returns the Keys it opened."""
     cards = [Card(**x) for side in ('white', 'black') for x in result['openings'].get(side, [])]
     keys = {notes_mod.card_key(cd) for cd in cards}
+    order = [n['fields']['Key'] for n in order_notes]
+    apart = {frozenset(pair) for pair in result['openings'].get('apart', [])}
+    today = today or dt.date.today()
     before = len((open_cards & keys) - set(studied))
-    add = notes_mod.topped_up(cards, [n['fields']['Key'] for n in order_notes], open_cards, set(studied), floor)
-    open_cards |= set(add)
+    held: dict[str, str] = {}
+    add: list[str] = []
+    for _ in range(len(cards) + 1):    # each pass holds a card or ends; a cap, so a defect never hangs sync
+        if first is not None:
+            now = notes_mod.twin_held(order, apart, open_cards, first, today)
+            open_cards -= set(now)
+            held.update(now)
+            add = [k for k in add if k not in now]
+        more = notes_mod.topped_up(cards, order, open_cards, set(studied), floor, skip=set(held))
+        if not more:
+            break
+        add += more
+        open_cards |= set(more)
     paths = {notes_mod.card_key(cd): cd for cd in cards}
-    r.out(f"  PILE       new opening cards open {before} · floor {floor} · opened by it {len(add)} · "
-          f"open after {before + len(add)}")
+    name = lambda k: f'{paths[k].side:<5} {notes_mod.numbered(paths[k].path)}' if k in paths else k   # noqa: E731
+    if first is not None:
+        r.out(f"  TWIN HOLD  {len(held)} new card(s) wait for a near-twin (twins come ≥{notes_mod.TWIN_DAYS} days apart)")
+        for k, t in held.items():
+            when = (f"first studied {first[t]:%m-%d}, opens from {first[t] + dt.timedelta(notes_mod.TWIN_DAYS):%m-%d}"
+                    if t in first else "goes first, not studied yet")
+            r.out(f"    waits  {name(k)}  · twin {notes_mod.numbered(paths[t].path) if t in paths else t} ({when})")
+    r.out(f"  PILE       new opening cards open {before} · twin hold {len(held)} · floor {floor} · opened by it "
+          f"{len(add)} · open after {len((open_cards & keys) - set(studied))}")
     for k in add:
-        r.out(f"    +  {paths[k].side:<5} {notes_mod.numbered(paths[k].path)}")
+        r.out(f"    +  {name(k)}")
     return add
 
 
@@ -707,7 +743,7 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         notes = content['notes']
         studied = read_reviewed(anki)
         boost = boosted_order(s, result, notes, open_cards, r, studied=studied)
-        pile_floor(result, boost, open_cards, studied, limits['openings'] * gate, r)
+        pile_floor(result, boost, open_cards, studied, limits['openings'] * gate, r, first=read_first_studied(anki))
         for cd in notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate):
             print(f'  LINE DONE  {cd.side} {notes_mod.numbered(cd.path + [cd.answer])}')
         known = note_keys(anki, MODEL)
