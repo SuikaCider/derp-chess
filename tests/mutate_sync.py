@@ -3,11 +3,15 @@
 and confirm the tests FAIL on each (and PASS on the untouched copy).
 
     .venv/bin/python tests/mutate_sync.py
+    .venv/bin/python tests/mutate_sync.py --only "twin hold" "pile floor"
 
+--only runs just the defects whose label contains one of the words: the ones for the code a change touched
+(the untouched-copy control always runs). Run the full list before a release.
 Works on copies in a temporary folder; the real files are never touched.
 """
 from __future__ import annotations
 
+import argparse
 import shutil
 import subprocess
 import sys
@@ -130,13 +134,23 @@ def run(changed: dict[str, str]) -> tuple[int, str]:
         return p.returncode, verdict or (p.stderr.strip().splitlines() or ["(no output)"])[-1]
 
 
-def main() -> int:
-    print("mutate_sync  one planted defect per run, on copies")
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="plant one defect at a time and confirm test_sync catches it")
+    ap.add_argument("--only", nargs="+", metavar="WORDS",
+                    help="run only the defects whose label contains one of these words")
+    args = ap.parse_args(argv)
+    chosen = [m for m in MUTANTS if not args.only or any(w in m[0] for w in args.only)]
+    unmatched = [w for w in args.only or [] if not any(w in m[0] for m in MUTANTS)]
+    if not chosen or unmatched:
+        print(f"➡️ STOP: no planted defect's label contains {unmatched or args.only}; nothing run")
+        return 1
+    print(f"mutate_sync  one planted defect per run, on copies · {len(chosen)} of {len(MUTANTS)} defects"
+          + (f" (--only {' / '.join(args.only)})" if args.only else ""))
     code, verdict = run({})
     control_ok = code == 0 and "ALL PASS" in verdict
     print(f"  {'pass' if control_ok else 'FAIL'}  control (no mutation) passes   {verdict}")
     missed = []
-    for label, rel, old, new in MUTANTS:
+    for label, rel, old, new in chosen:
         original = (ROOT / rel).read_text()
         assert original.count(old) == 1, f"anchor missing or repeated in {rel}: {old}"
         code, verdict = run({rel: original.replace(old, new)})
@@ -147,10 +161,11 @@ def main() -> int:
     print(f"\n{'─' * 24} what you need to know {'─' * 29}")
     if not control_ok or missed:
         print(f"➡️ mutation check FAILED: {'control broken; ' if not control_ok else ''}"
-              f"{len(missed)} of {len(MUTANTS)} missed {missed}")
+              f"{len(missed)} of {len(chosen)} missed {missed}")
         print("\nNext: add a test that catches each missed defect")
         return 1
-    print(f"➡️ ALL PASS: control clean, {len(MUTANTS)} of {len(MUTANTS)} planted defects caught")
+    print(f"➡️ ALL PASS: control clean, {len(chosen)} of {len(chosen)} planted defects caught"
+          + (f" ({len(MUTANTS)} in the full list)" if args.only else ""))
     print("\nNext: .venv/bin/python sync.py --dry-run")
     return 0
 
