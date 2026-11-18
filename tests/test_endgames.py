@@ -92,13 +92,41 @@ class EndgameTests(unittest.TestCase):
         wrong = dict(box, play=["Kh6", "Kg8", "Qb7"], text="Kh6, Kg8, then Qb7# mates.")
         self.assertTrue(any("Qb7# is not checkmate" in p for p in E.claims({"box": [wrong]}, board, {"h5h6"})))
 
+    def test_every_card_builds_offline(self):
+        notes = E.build(TB, "Chess")
+        self.assertEqual(len(notes), len(E.load()))
+        self.assertEqual(len({n["fields"]["Key"] for n in notes}), len(notes))
+
+    def test_box(self):
+        self.assertEqual(E.box(chess.Board("4k3/R7/4K3/8/8/8/8/8 b - - 0 1"), chess.BLACK), 7)    # back rank, a8 covered
+        self.assertEqual(E.box(chess.Board("8/8/8/3k4/R7/8/8/4K3 w - - 0 1"), chess.BLACK), 28)   # rows 5-8, a-file off
+        self.assertEqual(E.box(chess.Board("8/7k/8/8/8/4K3/8/6R1 w - - 0 1"), chess.BLACK), 7)    # the h-file
+        self.assertEqual([E.escapes(20, n) for n in (21, 22, 23, 24, 25)], [False, False, False, False, True])
+        self.assertEqual([E.escapes(3, n) for n in (5, 6)], [False, True])
+
+    def test_mating_card_red_is_an_escape(self):
+        card = next(c for c in E.load() if c["key"] == "endgame:rook-king-h7")
+        puns = {p["san"].split()[-1]: p for p in json.loads(E.note(card, TB, "Chess")["fields"]["Punishments"])}
+        self.assertEqual((puns["Rh1+"]["kind"], puns["Rh1+"].get("feel")), ("worse", "draw"))   # the spite check
+        self.assertIn("That check lets their king out: 41 squares to run in, not 7", puns["Rh1+"]["text"])
+        self.assertEqual(puns["Kf4"]["kind"], "also")
+        self.assertEqual((puns["Rg8"]["kind"], puns["Rg8"]["reply"]), ("worse", ["h7g8"]))     # hangs the rook: orange
+        self.assertNotIn("feel", puns["Rg8"])
+        self.assertEqual((puns["Rf1"]["kind"], puns["Rf1"].get("feel")), ("close", None))   # quiet, box looser: only slower
+
+    def test_mating_card_cross_box_must_be_the_escape(self):
+        card = copy.deepcopy(next(c for c in E.load() if c["key"] == "endgame:queen-squeeze-d7"))
+        card["box"][1]["play"] = ["Qd4+"]           # a check that loosens the box only a little (15 -> 17)
+        with self.assertRaisesRegex(ValueError, "not the mistake this card teaches"):
+            E.build(TB, "Chess", [card])
+
     def test_stalemate_card_needs_a_stalemate(self):
         bad = dict(CARD, fen="1k6/8/1K6/8/8/8/8/4Q3 w - - 0 1", answer="Qe8#", box=[])
         tb = Offline(TB.cache)
         tb.probe = lambda board: {"category": "win", "moves": [
             {"uci": m.uci(), "san": board.san(m), "category": "loss", "dtm": None if m.uci() == "e1e8" else -3,
              "checkmate": m.uci() == "e1e8", "stalemate": False} for m in board.legal_moves]}
-        with self.assertRaisesRegex(ValueError, "needs a move that stalemates"):
+        with self.assertRaisesRegex(ValueError, "needs a move that makes its mistake"):
             E.note(bad, tb, "Chess")
 
 

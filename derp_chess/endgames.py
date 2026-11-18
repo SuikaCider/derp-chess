@@ -5,13 +5,17 @@ up to 5 pieces, how many moves the mate takes.
 Grading (one card = one position, the side to move must win):
   - right: every move that mates as fast as the best one (the card's `answer` and its equals, kind "also")
   - close: still wins, only slower (no orange: "it still wins, but …")
-  - worse: throws the win away; the defender's best reply plays out. A move that makes the mistake the
-    card teaches (on an avoid-stalemate card: stalemate) is also marked feel "draw": the card turns red.
+  - worse: throws the win away; the defender's best reply plays out.
+  - red (feel "draw"): the mistake the card teaches. On an avoid-stalemate card, a move that stalemates; on
+    a mating card ("queen-mate", "rook-mate"), a check that lets their king out of the box (box(): the
+    squares it can reach without stepping into your fire grow by at least 3 and a quarter: escapes()),
+    even though it still wins: chasing the king with checks. A quiet move that loosens the box is only
+    slower (a sideways rook move can keep its barrier while the count grows on paper).
 
 The back's boxes are written by hand in positions.toml; claims() checks every move they name before a
 card is built: the moves are legal, a "#" mates, a "+" checks, a ✓ box plays a right move, a ✗ box a
-wrong one, and a ✗ box that says "stalemate" plays a move that stalemates. A card with a problem stops
-the build (sync prints which card and why).
+wrong one (on a card with a lesson: the red mistake), and a ✗ box that says "stalemate" plays a move that
+stalemates. A card with a problem stops the build (sync prints which card and why).
 """
 from __future__ import annotations
 
@@ -35,8 +39,9 @@ MODEL = "Derp Chess Endgame"
 FIELDS = ["Key", "Start", "Side", "Bottom", "Line", "Answer", "AnswerSAN", "FullLine", "Strip", "Next",
           "Header", "Prompt", "Miss", "Intro", "ShowFrom", "Punishments", "Callout"]
 POSITIONS = Path(__file__).parent / "endgames" / "positions.toml"
-KINDS = {"avoid-stalemate": "Avoid stalemate"}   # card kind -> header words
-LESSON = {"avoid-stalemate": "stalemate"}         # card kind -> the move result that turns the card red
+KINDS = {"avoid-stalemate": "Avoid stalemate", "queen-mate": "Mate with the queen",   # card kind -> header
+         "rook-mate": "Mate with the rook"}
+LESSON = {"avoid-stalemate": "stalemate", "queen-mate": "box", "rook-mate": "box"}   # what turns the card red
 
 URL = "https://tablebase.lichess.ovh/standard"
 TIMEOUT = 15
@@ -119,9 +124,28 @@ def plies_to_mate(m: dict) -> int | None:
     return 1 + abs(m["dtm"])
 
 
+def box(board: chess.Board, defender: chess.Color) -> int:
+    """How many squares the defender's king can walk to (its own square included) without stepping onto a
+    square the other side attacks or holds. Attacks are counted with that king lifted off the board, so a check
+    line also covers the squares behind the king. (A piece left hanging next to the king is the tablebase's
+    business: that move no longer wins.)"""
+    king = board.king(defender)
+    lifted = board.copy()
+    lifted.remove_piece_at(king)
+    seen, todo = {king}, [king]
+    while todo:
+        for sq in chess.SquareSet(chess.BB_KING_ATTACKS[todo.pop()]):
+            piece = board.piece_at(sq)
+            if sq in seen or piece or lifted.is_attacked_by(not defender, sq):
+                continue
+            seen.add(sq)
+            todo.append(sq)
+    return len(seen)
+
+
 def moves_text(plies: int) -> str:
     n = (plies + 1) // 2
-    return "a checkmate right now" if n == 1 else f"a mate in {n}"
+    return "a checkmate right now" if n == 1 else f"a faster mate: mate in {n}"
 
 
 def grade(board: chess.Board, kind: str, answer: chess.Move, tb: Tablebase) -> list[dict]:
@@ -132,6 +156,7 @@ def grade(board: chess.Board, kind: str, answer: chess.Move, tb: Tablebase) -> l
     if wins.get(answer.uci()) != best:
         raise ValueError(f"answer {board.san(answer)} is not among the fastest wins")
     lone = chess.popcount(board.occupied_co[not board.turn]) == 1     # the defender has only a king
+    shut = box(board, not board.turn)
     out = []
     for m in sorted(probe["moves"], key=lambda m: m["uci"]):
         if m["uci"] == answer.uci():
@@ -140,6 +165,11 @@ def grade(board: chess.Board, kind: str, answer: chess.Move, tb: Tablebase) -> l
         plies = wins[m["uci"]]
         if plies == best:
             p["kind"] = "also"
+        elif plies is not None and LESSON.get(kind) == "box" and _gives_check(board, m["uci"]) \
+                and escapes(shut, _box_after(board, m["uci"])):
+            p.update(kind="worse", feel="draw",
+                     text=f"That check lets their king out: {_box_after(board, m['uci'])} squares to run in, "
+                          f"not {shut}. It still wins, but slower.")
         elif plies is not None:
             p.update(kind="close", text=f"It still wins, but there is {moves_text(best)}.")
         elif m["stalemate"]:
@@ -156,6 +186,22 @@ def grade(board: chess.Board, kind: str, answer: chess.Move, tb: Tablebase) -> l
     return out
 
 
+def escapes(before: int, after: int) -> bool:
+    """Their king got out: its box grew by at least 3 squares and a quarter (a square or two more is a
+    looser box, not an escape: those moves stay neutral)."""
+    return after >= before + 3 and after >= before * 1.25
+
+
+def _gives_check(board: chess.Board, uci: str) -> bool:
+    return board.gives_check(chess.Move.from_uci(uci))
+
+
+def _box_after(board: chess.Board, uci: str) -> int:
+    after = board.copy()
+    after.push_uci(uci)
+    return box(after, after.turn)
+
+
 def throw_text(after: chess.Board, reply: chess.Move, category: str) -> str:
     """Why a move that throws the win away fails. `category` = the tablebase's verdict after the move, from
     the defender's side ("win" = they win; anything else short of "loss" = a draw)."""
@@ -170,7 +216,7 @@ def throw_text(after: chess.Board, reply: chess.Move, category: str) -> str:
     return f"This throws the win away: after {after.san(reply)}, {result}."
 
 
-def claims(card: dict, board: chess.Board, right: set[str]) -> list[str]:
+def claims(card: dict, board: chess.Board, right: set[str], red: set[str] | None = None) -> list[str]:
     """Problems with the hand-written boxes (module docstring); [] = every checked claim holds."""
     problems = []
     for i, box in enumerate(card.get("box", []), 1):
@@ -185,6 +231,8 @@ def claims(card: dict, board: chess.Board, right: set[str]) -> list[str]:
             problems.append(f"box {i}: marked ✓ but plays {box.get('play', ['nothing'])[0]}, not a right move")
         if box.get("mark") == "x" and first in right:
             problems.append(f"box {i}: marked ✗ but plays a right move")
+        elif box.get("mark") == "x" and red is not None and first not in red:
+            problems.append(f"box {i}: marked ✗ but plays {box['play'][0]}, not the mistake this card teaches")
         if box.get("mark") == "x" and "stalemate" in box["text"].lower():
             s = board.copy()
             if first:
@@ -219,9 +267,15 @@ def note(card: dict, tb: Tablebase, parent: str) -> dict:
     kind = card["kind"]
     puns = grade(board, kind, answer, tb)
     right = {answer.uci()} | {p["move"] for p in puns if p["kind"] == "also"}
-    if LESSON.get(kind) == "stalemate" and not any(p.get("feel") == "draw" for p in puns):
-        raise ValueError("an avoid-stalemate card needs a move that stalemates")
-    problems = claims(card, board, right)
+    red = {p["move"] for p in puns if p.get("feel") == "draw"}
+    if LESSON.get(kind) and not red:
+        raise ValueError(f"a {kind} card needs a move that makes its mistake ({LESSON[kind]})")
+    if LESSON.get(kind) == "box":
+        shut = box(board, not board.turn)
+        loose = [board.san(chess.Move.from_uci(u)) for u in sorted(right) if escapes(shut, _box_after(board, u))]
+        if loose:
+            raise ValueError(f"a right move lets their king out of the box: {', '.join(loose)}")
+    problems = claims(card, board, right, red if LESSON.get(kind) else None)
     if problems:
         raise ValueError("; ".join(problems))
     side = "White" if board.turn == chess.WHITE else "Black"
@@ -244,7 +298,7 @@ def note(card: dict, tb: Tablebase, parent: str) -> dict:
         "Strip": "",
         "Next": f"{number} ?",
         "Header": f"Endgames · {KINDS[kind]}",
-        "Prompt": f"{side} to move · win the game",
+        "Prompt": f"{side} to move · fastest mate",
         "Miss": "Not this card’s move",
         "Intro": card["intro"],
         "ShowFrom": "",

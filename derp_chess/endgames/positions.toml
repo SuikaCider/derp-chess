@@ -7,6 +7,8 @@
 # endgames.claims() checks every move a box names before the card is built.
 #
 # kind "avoid-stalemate": the natural squeeze stalemates; that move turns the card red.
+# kind "queen-mate" / "rook-mate": a step of the mating technique; a check that lets their king out of the
+# box (endgames.box) turns the card red, and every ✗ box must play such a check.
 
 [[card]]
 key = "endgame:stalemate-qk-b8"
@@ -102,3 +104,117 @@ mark = "x"
 text = "Qf7? takes every square from their king without check: stalemate. A queen can't mate alone: bring your king first."
 play = ["Qf7"]
 arrows = [["f7", "g8"], ["f7", "h7"]]
+
+[[card]]
+key = "endgame:queen-squeeze-d7"
+kind = "queen-mate"
+fen = "8/3k4/5K2/8/8/2Q5/8/8 w - - 0 1"
+answer = "Qc5"
+intro = "Queen against a lone king. Start the mate."
+
+[[card.box]]
+mark = "check"
+text = "Qc5 confines their king to d7, d8 and e8. Your king and queen finish it from there."
+play = ["Qc5"]
+arrows = [["c5", "c8"], ["c5", "e7"], ["f6", "e6"]]
+
+[[card.box]]
+mark = "x"
+text = "Qh3+? checks, but their king runs to c6 or d6, back toward the middle. Squeeze the king; don't chase it."
+play = ["Qh3+"]
+arrows = [["d7", "c6"], ["d7", "d6"]]
+
+[[card]]
+key = "endgame:queen-edge-a6"
+kind = "queen-mate"
+fen = "3K4/8/k7/8/8/6Q1/8/8 w - - 0 1"
+answer = "Qb3"
+intro = "Queen against a lone king near the edge. Start the mate."
+
+[[card.box]]
+mark = "check"
+text = "Qb3 confines their king to the a-file, a5 to a8. Your king comes next."
+play = ["Qb3"]
+arrows = [["b3", "b8"], ["b3", "a4"]]
+
+[[card.box]]
+mark = "x"
+text = "Qa3+? checks, but their king runs to b7 and back toward the middle. Squeeze the king; don't chase it."
+play = ["Qa3+"]
+arrows = [["a6", "b7"]]
+
+[[card]]
+key = "endgame:queen-king-c8"
+kind = "queen-mate"
+fen = "2k5/4Q3/8/8/8/5K2/8/8 w - - 0 1"
+answer = "Ke4"
+intro = "Their king is stuck on the back rank. What now?"
+
+[[card.box]]
+mark = "check"
+text = "Ke4 brings your king up while the queen on e7 keeps theirs on a8, b8 and c8. A queen can't mate alone."
+play = ["Ke4"]
+arrows = [["e7", "a7"], ["e4", "d5"]]
+
+[[card.box]]
+mark = "x"
+text = "Qe8+? checks, but their king slips out to c7 or b7. Once the box is shut, walk your king in."
+play = ["Qe8+"]
+arrows = [["c8", "c7"], ["c8", "b7"]]
+
+[[card]]
+key = "endgame:rook-cut-e8"
+kind = "rook-mate"
+fen = "4k3/K7/8/8/2R5/8/8/8 w - - 0 1"
+answer = "Rc7"
+intro = "Rook against a lone king. Start the mate."
+
+[[card.box]]
+mark = "check"
+text = "Rc7 cuts their king off on the 8th rank: it is stuck on d8 to h8. Next, bring your king over."
+play = ["Rc7"]
+arrows = [["c7", "h7"]]
+
+[[card.box]]
+mark = "x"
+text = "Rc8+? is a check that lets their king back to the 7th rank and the middle. Box the king in; don't chase it."
+play = ["Rc8+"]
+arrows = [["e8", "e7"], ["e8", "d7"]]
+
+[[card]]
+key = "endgame:rook-king-h7"
+kind = "rook-mate"
+fen = "8/7k/8/8/8/4K3/8/6R1 w - - 0 1"
+answer = "Ke4"
+intro = "Their king is boxed in on the h-file. What now?"
+
+[[card.box]]
+mark = "check"
+text = "Ke4 walks your king toward theirs while the rook on g1 keeps the box shut. Kf4 works too. A rook can't mate alone."
+play = ["Ke4"]
+arrows = [["g1", "g8"], ["e4", "f5"]]
+
+[[card.box]]
+mark = "x"
+text = "Rh1+? opens the g-file: their king steps out of the box, and your king got no closer. Keep the rook on g1; walk your king in."
+play = ["Rh1+"]
+arrows = [["h7", "g6"]]
+
+[[card]]
+key = "endgame:rook-tempo-e8"
+kind = "rook-mate"
+fen = "4k3/8/5K2/1R6/8/8/8/8 w - - 0 1"
+answer = "Rd5"
+intro = "Rook against a lone king on the back rank. Finish it."
+
+[[card.box]]
+mark = "check"
+text = "Rd5 takes d7 and d8, and your king covers e7 and f7, so their only move is Kf8. Then Rd8# mates: your king covers the 7th rank."
+play = ["Rd5", "Kf8", "Rd8#"]
+arrows = [["d8", "h8"], ["f6", "g7"]]
+
+[[card.box]]
+mark = "x"
+text = "Rb8+? checks too early: their king escapes to d7. Take its squares first; check when the check is mate."
+play = ["Rb8+"]
+arrows = [["e8", "d7"]]

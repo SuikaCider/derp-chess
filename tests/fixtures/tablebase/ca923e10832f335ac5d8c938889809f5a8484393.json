@@ -1,0 +1,1 @@
+{"category": "draw", "dtm": 0, "checkmate": false, "stalemate": false, "moves": [{"uci": "d7c8", "san": "Kxc8", "category": "draw", "dtm": 0, "checkmate": false, "stalemate": false}, {"uci": "d7d6", "san": "Kd6", "category": "win", "dtm": 7, "checkmate": false, "stalemate": false}]}
