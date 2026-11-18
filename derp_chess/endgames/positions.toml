@@ -23,6 +23,82 @@ arrows = [["e8", "b8"], ["b6", "a7"], ["b6", "c7"]]
 
 [[card.box]]
 mark = "x"
-text = "Qc6? isn't check, and their king has no square: stalemate, a draw. Squeezing a lone king? Check it still has a square."
+text = "Qc6? isn't check, and their king has no square: stalemate, a draw. If your move isn't check, make sure their king still has a move."
 play = ["Qc6"]
 arrows = [["c6", "a8"], ["c6", "c8"]]
+
+[[card]]
+key = "endgame:stalemate-qq-b8"
+kind = "avoid-stalemate"
+fen = "1k6/7Q/8/8/6K1/Q7/8/8 w - - 0 1"
+answer = "Qf8#"
+intro = "Two queens against a lone king. Finish it."
+
+[[card.box]]
+mark = "check"
+text = "Qf8# mates: check along the 8th rank, and your queen on h7 covers a7, b7 and c7."
+play = ["Qf8#"]
+arrows = [["f8", "b8"], ["h7", "a7"]]
+
+[[card.box]]
+mark = "x"
+text = "Qa6? isn't check, and their king has no square: stalemate. Qd7? does the same. Two queens cover a lot: if your move isn't check, make sure their king still has a move."
+play = ["Qa6"]
+arrows = [["a6", "a8"], ["a6", "c8"], ["h7", "c7"]]
+
+[[card]]
+key = "endgame:stalemate-qr-f8"
+kind = "avoid-stalemate"
+fen = "5k2/8/4K3/7Q/8/8/R7/8 w - - 0 1"
+answer = "Qh8#"
+intro = "A queen and a rook against a lone king. Finish it."
+
+[[card.box]]
+mark = "check"
+text = "Qh8# mates: the queen checks along the 8th rank and covers g7; your king covers e7 and f7. Qf7# also mates: your king guards the queen."
+play = ["Qh8#"]
+arrows = [["h8", "f8"], ["h8", "g7"], ["e6", "e7"], ["e6", "f7"]]
+
+[[card.box]]
+mark = "x"
+text = "Qg6? and Rg2? aren't check, and their king has no square: stalemate. If your move isn't check, count its squares."
+play = ["Qg6"]
+arrows = [["g6", "e8"], ["g6", "g8"]]
+
+[[card]]
+key = "endgame:stalemate-pawn-b8"
+kind = "avoid-stalemate"
+fen = "1k6/p7/P7/8/8/6K1/6Q1/8 w - - 0 1"
+answer = "Qb7#"
+intro = "Their king has only a pawn left, and it can't move. Finish it."
+
+[[card.box]]
+mark = "check"
+text = "Qb7# mates: your a6 pawn guards the queen, and the queen covers a8, c7 and c8."
+play = ["Qb7#"]
+arrows = [["a6", "b7"], ["b7", "a8"], ["b7", "c8"]]
+
+[[card.box]]
+mark = "x"
+text = "Qc6? isn't check, their king has no square, and their a7 pawn is blocked: stalemate. A stuck pawn gives them no move."
+play = ["Qc6"]
+arrows = [["c6", "a8"], ["c6", "c8"]]
+
+[[card]]
+key = "endgame:stalemate-quiet-h8"
+kind = "avoid-stalemate"
+fen = "7k/Q7/8/7K/8/8/8/8 w - - 0 1"
+answer = "Kh6"
+intro = "Queen against a lone king in the corner. Win it."
+
+[[card.box]]
+mark = "check"
+text = "Kh6 brings your king up: their only move is Kg8, and Qg7# mates. Kg6 works too."
+play = ["Kh6", "Kg8", "Qg7#"]
+arrows = [["h6", "g7"], ["g7", "g8"]]
+
+[[card.box]]
+mark = "x"
+text = "Qf7? takes every square from their king without check: stalemate. A queen can't mate alone: bring your king first."
+play = ["Qf7"]
+arrows = [["f7", "g8"], ["f7", "h7"]]

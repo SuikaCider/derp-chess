@@ -150,21 +150,24 @@ def grade(board: chess.Board, kind: str, answer: chess.Move, tb: Tablebase) -> l
             after = board.copy()
             after.push_uci(m["uci"])
             reply = tb.probe(after)["moves"][0]          # the tablebase lists the best reply first
-            p.update(kind="worse", reply=[reply["uci"]], text=throw_text(after, chess.Move.from_uci(reply["uci"])))
+            p.update(kind="worse", reply=[reply["uci"]],
+                     text=throw_text(after, chess.Move.from_uci(reply["uci"]), m["category"]))
         out.append(p)
     return out
 
 
-def throw_text(after: chess.Board, reply: chess.Move) -> str:
+def throw_text(after: chess.Board, reply: chess.Move, category: str) -> str:
+    """Why a move that throws the win away fails. `category` = the tablebase's verdict after the move, from
+    the defender's side ("win" = they win; anything else short of "loss" = a draw)."""
+    result = "you lose" if category in ("win", "maybe-win", "cursed-win") else "it is a draw"
     captured = after.piece_at(reply.to_square)
-    end = after.copy()
-    end.push(reply)
-    result = "a draw" if not end.is_checkmate() else "lost"
-    if captured and end.is_insufficient_material():
+    if captured:
+        end = after.copy()
+        end.push(reply)
         taker = chess.piece_name(after.piece_at(reply.from_square).piece_type)
-        rest = "King against king is a draw." if len(end.piece_map()) == 2 else "Without mating material it is a draw."
+        rest = "King against king is a draw." if len(end.piece_map()) == 2 else f"{result.capitalize()}."
         return f"Their {taker} takes your {chess.piece_name(captured.piece_type)}. {rest}"
-    return f"This throws the win away: after {after.san(reply)}, it is {result}."
+    return f"This throws the win away: after {after.san(reply)}, {result}."
 
 
 def claims(card: dict, board: chess.Board, right: set[str]) -> list[str]:
@@ -188,13 +191,21 @@ def claims(card: dict, board: chess.Board, right: set[str]) -> list[str]:
                 s.push_uci(first)
             if not s.is_stalemate():
                 problems.append(f"box {i}: says stalemate, but {box['play'][0]} is not stalemate")
+        # A move the box plays is judged where it is played ("Kh6, then Kg8, then Qg7#"); any other move
+        # it names, from the card's position ("Kg6 works too").
+        line, along = board.copy(), {}
+        for mv in played:
+            name = line.san(mv).rstrip("+#")
+            line.push(mv)
+            along.setdefault(name, line.copy())
         for word in SAN_WORD.findall(box["text"]):
-            s = board.copy()
-            try:
-                mv = s.parse_san(word.rstrip("+#"))
-            except ValueError:
-                continue                   # a square, not a move from the card's position
-            s.push(mv)
+            s = along.get(word.rstrip("+#"))
+            if s is None:
+                s = board.copy()
+                try:
+                    s.push(s.parse_san(word.rstrip("+#")))
+                except ValueError:
+                    continue               # a square, or a move of a later position the box does not play
             if word.endswith("#") and not s.is_checkmate():
                 problems.append(f"box {i}: {word} is not checkmate")
             if word.endswith("+") and not s.is_check():

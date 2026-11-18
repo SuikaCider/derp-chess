@@ -82,6 +82,16 @@ class EndgameTests(unittest.TestCase):
                     E.build(TB, "Chess", [bad])
         self.assertEqual(len(E.build(TB, "Chess", [CARD])), 1)              # the real card: no problem
 
+    def test_claims_follow_the_box_line(self):
+        """A move the box plays is judged where it is played, not from the card's position."""
+        board = chess.Board("7k/Q7/8/7K/8/8/8/8 w - - 0 1")
+        box = {"mark": "check", "play": ["Kh6", "Kg8", "Qg7#"], "text": "Kh6, then Kg8 and Qg7# mates."}
+        self.assertEqual(E.claims({"box": [box]}, board, {"h5h6"}), [])   # Qg7 at once is not mate: still fine
+        bad = dict(box, text="Qg7# mates at once.", play=[])
+        self.assertTrue(any("Qg7# is not checkmate" in p for p in E.claims({"box": [dict(bad, mark="")]}, board, set())))
+        wrong = dict(box, play=["Kh6", "Kg8", "Qb7"], text="Kh6, Kg8, then Qb7# mates.")
+        self.assertTrue(any("Qb7# is not checkmate" in p for p in E.claims({"box": [wrong]}, board, {"h5h6"})))
+
     def test_stalemate_card_needs_a_stalemate(self):
         bad = dict(CARD, fen="1k6/8/1K6/8/8/8/8/4Q3 w - - 0 1", answer="Qe8#", box=[])
         tb = Offline(TB.cache)
