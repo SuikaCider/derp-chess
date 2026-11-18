@@ -39,7 +39,7 @@ from .explorer import key
 from .games import player_id, since_ms
 from .puzzles import win_chance
 
-RULES = 1                 # bump when a rule below changes what a row says
+RULES = 2                 # bump when a rule below changes what a row says
 LABELS = ((15.0, "blunder"), (10.0, "mistake"), (5.0, "inaccuracy"))
 CAP_CP = 1000             # lichess caps centipawns here before turning them into win chances
 PIECE = 3                 # a ranked material event: 3 points or more
@@ -263,12 +263,14 @@ def mate_tag(start: chess.Board, line: list[chess.Move]) -> str:
 
 
 def mechanisms(start: chess.Board, line: list[chess.Move], gainer: bool,
-               cause: tuple[chess.Board, chess.Move] | None, judged: chess.Board) -> list[str]:
-    """Version-1 tags for a material event: the line `line` from `start`, won by `gainer`; `cause` =
-    (position before, move) that left the piece hanging (the hung-piece sub-kind)."""
+               cause: tuple[chess.Board, chess.Move] | None, judged: chess.Board, size: int) -> list[str]:
+    """Version-1 tags for a material event of `size` points: the line `line` from `start`, won by
+    `gainer`; `cause` = (position before, move) that left the piece hanging (the hung-piece sub-kind).
+    A hung piece must be worth the loss (up to PIECE): a loose pawn taken on the way to a forked rook
+    is not why the rook went."""
     tags = []
     hung = hung_capture(start, line, gainer, judged)
-    if hung is not None:
+    if hung is not None and punish.VALUE[hung[1]] >= min(size, PIECE):
         sq, kind = hung
         sub = hung_kind(cause[0], cause[1], sq) if cause is not None else "other"
         tags.append(f"{HUNG} ({sub}: {punish.NAME[kind]})")
@@ -403,8 +405,13 @@ def event(board: chess.Board, move: chess.Move, before: dict, after: dict) -> di
 
 
 def verdict_of(e: dict) -> tuple:
-    return (tuple(e["consequence"]), band(e["allowed"]), band(e["missed"]),
-            min(e["mate_allowed"], RANK_MATE + 1), min(e["mate_missed"], RANK_MATE + 1), bool(e["label"]))
+    """What the summary uses: is the move labelled, and which piece-sized consequences it carries.
+    A band shift that leaves both alone (1-2 <-> 2, a small second consequence) is not a changed verdict."""
+    sized = [name for name, on in ((ALLOWED_MATE, 0 < e["mate_allowed"] <= RANK_MATE),
+                                   (ALLOWED_LOSS, e["allowed"] >= PIECE),
+                                   (MISSED_MATE, 0 < e["mate_missed"] <= RANK_MATE),
+                                   (MISSED_GAIN, e["missed"] >= PIECE)) if on]
+    return bool(e["label"]), tuple(sized)
 
 
 def piece_sized(e: dict) -> bool:
@@ -517,12 +524,12 @@ def tags_for(row: dict, e: dict, b: chess.Board, boards, moves, i: int) -> None:
         row["allowed_mechanism"] = [mate_tag(b, e["played"])]
     elif e["allowed"]:
         after = boards[i + 1]
-        row["allowed_mechanism"] = mechanisms(b, e["played"], not me, (b, moves[i]), after)
+        row["allowed_mechanism"] = mechanisms(b, e["played"], not me, (b, moves[i]), after, e["allowed"])
     if e["mate_missed"]:
         row["missed_mechanism"] = [mate_tag(b, e["best"])]
     elif e["missed"]:
         cause = (boards[i - 1], moves[i - 1]) if i >= 1 else None
-        row["missed_mechanism"] = mechanisms(b, e["best"], me, cause, b)
+        row["missed_mechanism"] = mechanisms(b, e["best"], me, cause, b, e["missed"])
     if e["allowed"] or e["mate_allowed"]:
         reply_board = boards[i + 1]
         first = e["played"][1] if len(e["played"]) > 1 else None
@@ -626,21 +633,19 @@ def game_row(game: dict, me: bool, rows: list[dict], boards, moves, exit_ply) ->
 
 # ---------------------------------------------------------------- the deeper pass
 
-_DEEP = None
-
-
-def _deep_init(path, version, depth, threads, folder):
-    global _DEEP
-    _DEEP = Engine(path, version, depth, threads, Path(folder))
-
-
 def _deep_one(job):
-    sans, plies = job
+    """One deeper search in a worker. Each job opens and closes its own Stockfish: a worker that keeps
+    one open never exits, and the pool then waits for it forever (seen: a finished pass hung 9 hours)."""
+    (path, version, depth, folder), sans, plies = job
     b = chess.Board()
     for san in sans[:plies]:
         b.push_san(san)
-    view(_DEEP, b)
-    return _DEEP.searched
+    engine = Engine(path, version, depth, 1, Path(folder))
+    try:
+        view(engine, b)
+    finally:
+        engine.close()
+    return engine.searched
 
 
 def deep_positions(results: list[tuple[dict, dict]], deep: Engine) -> list[tuple[list[str], int]]:
@@ -676,9 +681,9 @@ def run_deep(jobs, sf: dict, folder: Path, workers: int, out=print) -> None:
     out(f"  DEEP       {len(jobs)} position(s) to search at depth {sf['depth']} · {workers} worker(s) side by side",
         flush=True)
     done = 0
-    with ProcessPoolExecutor(max_workers=workers, initializer=_deep_init,
-                             initargs=(sf["path"], str(sf["version"]), int(sf["depth"]), 1, str(folder))) as pool:
-        for _ in pool.map(_deep_one, jobs, chunksize=1):
+    setup = (sf["path"], str(sf["version"]), int(sf["depth"]), str(folder))
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for _ in pool.map(_deep_one, [(setup, sans, plies) for sans, plies in jobs], chunksize=1):
             done += 1
             if done % 25 == 0 or done == len(jobs):
                 out(f"  DEEP       {done}/{len(jobs)} searched", flush=True)
@@ -832,8 +837,10 @@ def summary(report: dict, today: dt.date) -> str:
                 opp_by[w] += 1
     ranked = sorted(by.items(), key=lambda kv: (-len({r["game"] for r in kv[1]}), -len(kv[1]), kv[0]))
     for n, (w, rs) in enumerate(ranked[:3], 1):
-        sizes = [max(r["allowed"], r["missed"]) for r in rs if r["allowed"] or r["missed"]]
-        mates = [r["mate_allowed"] or r["mate_missed"] for r in rs if r["mate_allowed"] or r["mate_missed"]]
+        field = {ALLOWED_LOSS: "allowed", MISSED_GAIN: "missed", ALLOWED_MATE: "mate_allowed",
+                 MISSED_MATE: "mate_missed"}[w.split(" · ")[0]]
+        sizes = [r[field] for r in rs] if field in ("allowed", "missed") else []
+        mates = [r[field] for r in rs] if field.startswith("mate") else []
         size = (f"median {statistics.median(sizes):g} points" if sizes else "") + \
                (f"{' · ' if sizes else ''}mate in {statistics.median(mates):g}" if mates else "")
         L.append(f"   {n}. {w}")
