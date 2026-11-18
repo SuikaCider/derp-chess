@@ -218,3 +218,98 @@ mark = "x"
 text = "Rb8+? checks too early: their king escapes to d7. Take its squares first; check when the check is mate."
 play = ["Rb8+"]
 arrows = [["e8", "d7"]]
+
+[[card]]
+key = "endgame:pawn-square-b5"
+kind = "pawn-king"
+fen = "8/8/8/1P3k2/8/8/8/7K w - - 0 1"
+answer = "b6"
+intro = "King and pawn against a lone king. Your king is far away. Can the pawn run on its own?"
+
+[[card.box]]
+mark = "check"
+text = "b6! The pawn needs two more moves to queen. Picture a square from b6 up to d8: their king on f5 is outside it and cannot get in in time, so the pawn queens."
+play = ["b6"]
+arrows = [["b6", "b8"], ["b6", "d6"], ["d6", "d8"]]
+
+[[card.box]]
+mark = "x"
+text = "Kg2? Your king is too far away to help, and now their king steps into the pawn's square (b5 up to e8): Ke5, and it catches the pawn."
+play = ["Kg2", "Ke5"]
+arrows = [["b5", "b8"], ["b5", "e5"], ["e5", "e8"]]
+
+[[card]]
+key = "endgame:pawn-opposition-e3"
+kind = "pawn-king"
+fen = "8/8/4k3/8/8/3KP3/8/8 w - - 0 1"
+answer = "Ke4"
+intro = "King and pawn against a lone king. Bring your king first: where does it go?"
+
+[[card.box]]
+mark = "check"
+text = "Ke4! Kings face to face, one square apart, and it is their move: that is the opposition. Their king has to back off or step aside, and yours walks forward."
+play = ["Ke4"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Kd4? Now THEY take the opposition: Kd6. Their king blocks yours, and pushing the pawn does not help either. A draw."
+play = ["Kd4", "Kd6"]
+arrows = []
+
+[[card]]
+key = "endgame:pawn-in-front-e4"
+kind = "pawn-king"
+fen = "8/4k3/8/8/3KP3/8/8/8 w - - 0 1"
+answer = "Ke5"
+intro = "Your king stands next to its pawn. Where does it go?"
+
+[[card.box]]
+mark = "check"
+text = "Ke5! Your king goes straight in front of its pawn, face to face with theirs (the opposition). Their king has to give way, and yours keeps walking forward."
+play = ["Ke5"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Kd5? Diagonally ahead is not enough: Kd7 takes the opposition. Push the pawn, and their king stays in front of it. A draw."
+play = ["Kd5", "Kd7"]
+arrows = []
+
+[[card]]
+key = "endgame:pawn-key-squares-e2"
+kind = "pawn-push"
+fen = "8/8/3k4/8/8/2K5/4P3/8 w - - 0 1"
+answer = "Kd4"
+intro = "Your pawn is still at home. King first, or pawn first?"
+
+[[card.box]]
+mark = "check"
+text = "Kd4! King first. The squares two in front of the pawn (d4, e4, f4) are the winning squares: once your king stands on one of them, the pawn queens, whatever they do."
+play = ["Kd4"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "e4? The pawn runs ahead of your king, and their king gets in front of it: Ke5. Your king can't get in front any more. A draw."
+play = ["e4", "Ke5"]
+arrows = []
+
+[[card]]
+key = "endgame:pawn-too-early-e5"
+kind = "pawn-push"
+fen = "4k3/8/5K2/4P3/8/8/8/8 w - - 0 1"
+answer = "Ke6"
+intro = "Your king is on the 6th, next to its pawn. One careful move wins."
+
+[[card.box]]
+mark = "check"
+text = "Ke6! In front of your pawn, face to face with their king. It has to step aside; step up on the other side (after Kd8, Kf7; after Kf8, Kd7), and the pawn queens."
+play = ["Ke6"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "e6? Too early: Kf8! Then e7+ Ke8, and the only move that keeps the pawn, Ke6, is stalemate. A draw."
+play = ["e6", "Kf8", "e7+", "Ke8", "Ke6"]
+arrows = []

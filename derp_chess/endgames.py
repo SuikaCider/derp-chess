@@ -11,11 +11,14 @@ Grading (one card = one position, the side to move must win):
     squares it can reach without stepping into your fire grow by at least 3 and a quarter: escapes()),
     even though it still wins: chasing the king with checks. A quiet move that loosens the box is only
     slower (a sideways rook move can keep its barrier while the count grows on paper).
+    On a king-and-pawn card exactly one move wins (the build refuses more: the lesson is winning, not
+    mating fast), and the red mistake is the kind of move that draws: "pawn-king", a king move (it gives
+    up the opposition, or the square); "pawn-push", a pawn move (pushed before the king was ready).
 
 The back's boxes are written by hand in positions.toml; claims() checks every move they name before a
 card is built: the moves are legal, a "#" mates, a "+" checks, a ✓ box plays a right move, a ✗ box a
-wrong one (on a card with a lesson: the red mistake), and a ✗ box that says "stalemate" plays a move that
-stalemates. A card with a problem stops the build (sync prints which card and why).
+wrong one (on a card with a lesson: the red mistake), and a ✗ box that says "stalemate" plays a line that
+ends in stalemate. A card with a problem stops the build (sync prints which card and why).
 """
 from __future__ import annotations
 
@@ -40,8 +43,9 @@ FIELDS = ["Key", "Start", "Side", "Bottom", "Line", "Answer", "AnswerSAN", "Full
           "Header", "Prompt", "Miss", "Intro", "ShowFrom", "Punishments", "Callout"]
 POSITIONS = Path(__file__).parent / "endgames" / "positions.toml"
 KINDS = {"avoid-stalemate": "Avoid stalemate", "queen-mate": "Mate with the queen",   # card kind -> header
-         "rook-mate": "Mate with the rook"}
-LESSON = {"avoid-stalemate": "stalemate", "queen-mate": "box", "rook-mate": "box"}   # what turns the card red
+         "rook-mate": "Mate with the rook", "pawn-king": "King and pawn", "pawn-push": "King and pawn"}
+LESSON = {"avoid-stalemate": "stalemate", "queen-mate": "box", "rook-mate": "box",
+          "pawn-king": chess.KING, "pawn-push": chess.PAWN}   # what turns the card red
 
 URL = "https://tablebase.lichess.ovh/standard"
 TIMEOUT = 15
@@ -182,6 +186,8 @@ def grade(board: chess.Board, kind: str, answer: chess.Move, tb: Tablebase) -> l
             reply = tb.probe(after)["moves"][0]          # the tablebase lists the best reply first
             p.update(kind="worse", reply=[reply["uci"]],
                      text=throw_text(after, chess.Move.from_uci(reply["uci"]), m["category"]))
+        if plies is None and LESSON.get(kind) == board.piece_type_at(chess.parse_square(m["uci"][:2])):
+            p["feel"] = "draw"                       # king-and-pawn: the kind of move the card teaches
         out.append(p)
     return out
 
@@ -233,12 +239,9 @@ def claims(card: dict, board: chess.Board, right: set[str], red: set[str] | None
             problems.append(f"box {i}: marked ✗ but plays a right move")
         elif box.get("mark") == "x" and red is not None and first not in red:
             problems.append(f"box {i}: marked ✗ but plays {box['play'][0]}, not the mistake this card teaches")
-        if box.get("mark") == "x" and "stalemate" in box["text"].lower():
-            s = board.copy()
-            if first:
-                s.push_uci(first)
-            if not s.is_stalemate():
-                problems.append(f"box {i}: says stalemate, but {box['play'][0]} is not stalemate")
+        if box.get("mark") == "x" and "stalemate" in box["text"].lower() and not b.is_stalemate():
+            problems.append(f"box {i}: says stalemate, but {' '.join(box.get('play', [])) or 'it'} "
+                            "does not end in stalemate")
         # A move the box plays is judged where it is played ("Kh6, then Kg8, then Qg7#"); any other move
         # it names, from the card's position ("Kg6 works too").
         line, along = board.copy(), {}
@@ -275,6 +278,9 @@ def note(card: dict, tb: Tablebase, parent: str) -> dict:
         loose = [board.san(chess.Move.from_uci(u)) for u in sorted(right) if escapes(shut, _box_after(board, u))]
         if loose:
             raise ValueError(f"a right move lets their king out of the box: {', '.join(loose)}")
+    pawn = isinstance(LESSON.get(kind), int)
+    if pawn and len([p for p in puns if p["kind"] in ("also", "close")]):
+        raise ValueError("a king-and-pawn card needs exactly one winning move")
     problems = claims(card, board, right, red if LESSON.get(kind) else None)
     if problems:
         raise ValueError("; ".join(problems))
@@ -298,7 +304,7 @@ def note(card: dict, tb: Tablebase, parent: str) -> dict:
         "Strip": "",
         "Next": f"{number} ?",
         "Header": f"Endgames · {KINDS[kind]}",
-        "Prompt": f"{side} to move · fastest mate",
+        "Prompt": f"{side} to move · " + ("win" if pawn else "fastest mate"),
         "Miss": "Not this card’s move",
         "Intro": card["intro"],
         "ShowFrom": "",

@@ -71,7 +71,7 @@ class EndgameTests(unittest.TestCase):
             "a ✗ box playing a right move": (1, {"play": ["Qb7#"]}, "marked ✗ but plays a right move"),
             "a mate that is not mate": (0, {"text": "Qe5# mates."}, "Qe5# is not checkmate"),
             "a check that is not check": (0, {"text": "Qe8# mates, and Qd4+ does not."}, "Qd4\\+ is not check"),
-            "a stalemate that is not stalemate": (1, {"play": ["Qe5+"]}, "Qe5\\+ is not stalemate"),
+            "a stalemate that is not stalemate": (1, {"play": ["Qe5+"]}, "Qe5\\+ does not end in stalemate"),
             "an illegal move": (1, {"play": ["Qh8"]}, "is not legal"),
         }
         for name, (i, change, message) in plants.items():
@@ -128,6 +128,39 @@ class EndgameTests(unittest.TestCase):
              "checkmate": m.uci() == "e1e8", "stalemate": False} for m in board.legal_moves]}
         with self.assertRaisesRegex(ValueError, "needs a move that makes its mistake"):
             E.note(bad, tb, "Chess")
+
+    def test_pawn_card_red_is_the_kind_of_move_it_teaches(self):
+        """King and pawn: red = a drawing king move ("pawn-king") or a drawing pawn move ("pawn-push")."""
+        def puns(key):
+            card = next(c for c in E.load() if c["key"] == key)
+            f = E.note(card, TB, "Chess")["fields"]
+            return f, {p["san"].split()[-1]: p for p in json.loads(f["Punishments"])}
+        f, p = puns("endgame:pawn-opposition-e3")
+        self.assertEqual((f["Prompt"], f["Header"]), ("White to move · win", "Endgames · King and pawn"))
+        self.assertEqual((p["Kd4"]["kind"], p["Kd4"].get("feel")), ("worse", "draw"))   # gives up the opposition
+        self.assertEqual((p["e4"]["kind"], p["e4"].get("feel")), ("worse", None))       # a pawn move: orange
+        f, p = puns("endgame:pawn-key-squares-e2")
+        self.assertEqual((p["e4"].get("feel"), p["e3"].get("feel")), ("draw", "draw"))  # pawn first: red
+        self.assertEqual((p["Kd3"]["kind"], p["Kd3"].get("feel")), ("worse", None))     # a king move: orange
+        self.assertEqual(f["Prompt"], "White to move · win")
+
+    def test_pawn_card_needs_one_winning_move(self):
+        card = {"key": "t", "kind": "pawn-king", "fen": "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1", "answer": "Kd6",
+                "intro": "", "box": []}
+        tb = Offline(TB.cache)
+        tb.probe = lambda board: {"category": "win", "moves": [
+            {"uci": m.uci(), "san": board.san(m), "category": "loss" if board.san(m) in ("Kd6", "Kf6") else "draw",
+             "dtm": -20 if board.san(m) == "Kd6" else -22, "checkmate": False, "stalemate": False}
+            for m in board.legal_moves]}
+        with self.assertRaisesRegex(ValueError, "exactly one winning move"):
+            E.note(card, tb, "Chess")
+
+    def test_stalemate_box_is_judged_at_the_end_of_its_line(self):
+        card = copy.deepcopy(next(c for c in E.load() if c["key"] == "endgame:pawn-too-early-e5"))
+        self.assertEqual(len(E.build(TB, "Chess", [card])), 1)          # e6 Kf8 e7+ Ke8 Ke6: stalemate
+        card["box"][1]["play"] = ["e6", "Kf8", "e7+", "Ke8"]               # planted: the line stops short
+        with self.assertRaisesRegex(ValueError, "does not end in stalemate"):
+            E.build(TB, "Chess", [card])
 
 
 if __name__ == "__main__":
