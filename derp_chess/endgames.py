@@ -244,13 +244,15 @@ def claims(card: dict, board: chess.Board, right: set[str], red: set[str] | None
                             "does not end in stalemate")
         # A move the box plays is judged where it is played ("Kh6, then Kg8, then Qg7#"); any other move
         # it names, from the card's position ("Kg6 works too").
+        # The same move can be played twice in a line ("Qxe8+ Rxe8 Rxe8#"): its exact spelling wins.
         line, along = board.copy(), {}
         for mv in played:
-            name = line.san(mv).rstrip("+#")
+            full = line.san(mv)
             line.push(mv)
-            along.setdefault(name, line.copy())
+            along.setdefault(full, line.copy())
+            along.setdefault(full.rstrip("+#"), line.copy())
         for word in SAN_WORD.findall(box["text"]):
-            s = along.get(word.rstrip("+#"))
+            s = along.get(word) or along.get(word.rstrip("+#"))
             if s is None:
                 s = board.copy()
                 try:
@@ -264,11 +266,14 @@ def claims(card: dict, board: chess.Board, right: set[str], red: set[str] | None
     return problems
 
 
-def note(card: dict, tb: Tablebase, parent: str) -> dict:
+def note(card: dict, tb, parent: str, *, grader=None, deck: str = DECK, section: str = "Endgames",
+         kinds: dict | None = None, prompt: str | None = None, tag: str = "endgame") -> dict:
+    """One card's note. The keyword arguments let another card family (derp_chess/patterns.py) reuse the
+    note type with its own grader (`tb` is then that grader's oracle), deck, header and front."""
     board = chess.Board(card["fen"])
     answer = board.parse_san(card["answer"])
     kind = card["kind"]
-    puns = grade(board, kind, answer, tb)
+    puns = (grader or grade)(board, kind, answer, tb)
     right = {answer.uci()} | {p["move"] for p in puns if p["kind"] == "also"}
     red = {p["move"] for p in puns if p.get("feel") == "draw"}
     if LESSON.get(kind) and not red:
@@ -303,16 +308,16 @@ def note(card: dict, tb: Tablebase, parent: str) -> dict:
         "FullLine": board.san(answer) + (f" (or {', '.join(others)})" if others else ""),
         "Strip": "",
         "Next": f"{number} ?",
-        "Header": f"Endgames · {KINDS[kind]}",
-        "Prompt": f"{side} to move · " + ("win" if pawn else "fastest mate"),
+        "Header": f"{section} · {(kinds or KINDS)[kind]}",
+        "Prompt": f"{side} to move · " + (prompt or ("win" if pawn else "fastest mate")),
         "Miss": "Not this card’s move",
         "Intro": card["intro"],
         "ShowFrom": "",
         "Punishments": json.dumps(puns, ensure_ascii=False),
         "Callout": json.dumps({"kind": "opportunity", "steps": boxes}, ensure_ascii=False),
     }
-    return {"fields": fields, "tags": sorted(["endgame", kind]),
-            "deck": f"{parent}::{DECK}" if parent else DECK}
+    return {"fields": fields, "tags": sorted([tag, kind]),
+            "deck": f"{parent}::{deck}" if parent else deck}
 
 
 def _uci(board: chess.Board, play: list[str]) -> list[str]:

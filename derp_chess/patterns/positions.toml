@@ -1,0 +1,406 @@
+# Pattern cards (derp_chess/patterns.py; PRD §12 "Pattern cards"), in the order new cards come up.
+#
+# Each [[card]]: a position from the lichess puzzle database (public domain; `source` = its puzzle id) where
+# the side to move mates. Same fields as endgames/positions.toml: `answer` is one of the fastest mates (SAN),
+# every equally fast mate counts as right too; each [[card.box]] is one box on the back, checked by
+# endgames.claims() before the card is built.
+
+[[card]]
+key = "pattern:back-rank-popOX"
+kind = "back-rank"
+source = "popOX"
+fen = "4r1k1/5ppp/3n4/8/8/4BQ2/5PPP/1qR3K1 b - - 2 24"
+answer = "Qxc1+"
+intro = "Their king is stuck behind its own pawns. What guards their back rank?"
+
+[[card.box]]
+mark = "check"
+text = "Qxc1+! It removes the rook guarding their back rank, and Bxc1 drags the bishop off the e-file. Re1# mates: their own pawns wall the king in. (If Qd1 blocks, Qxd1# mates.)"
+play = ["Qxc1+", "Bxc1", "Re1#"]
+arrows = [["e8", "e1"]]
+
+[[card.box]]
+mark = "x"
+text = "Rxe3? grabs the bishop, but leaves your queen to their rook: Rxb1. Look for mate before you grab material."
+play = ["Rxe3", "Rxb1"]
+arrows = []
+
+[[card]]
+key = "pattern:smothered-UvN0Q"
+kind = "smothered"
+source = "UvN0Q"
+fen = "3r3k/p4Qbp/4B1p1/4q1N1/8/2r5/PP3PPP/1KB5 w - - 0 27"
+answer = "Qg8+"
+intro = "Their king is hemmed in by its own pieces. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Qg8+! Your bishop on e6 guards g8, so the rook must take: Rxg8. Their king is now boxed in by its own pieces, and Nf7# mates."
+play = ["Qg8+", "Rxg8", "Nf7#"]
+arrows = [["g5", "f7"]]
+
+[[card.box]]
+mark = "x"
+text = "Qf8+? Rxf8 leaves g8 open for their king, and that rook could take a knight on f7. Qg8+ forces the rook onto g8, blocking its own king."
+play = ["Qf8+", "Rxf8"]
+arrows = []
+
+[[card]]
+key = "pattern:anastasia-kDoP7"
+kind = "anastasia"
+source = "kDoP7"
+fen = "5r1k/p3Nppp/n7/4R3/8/7R/P4PPP/1rn2K2 w - - 1 22"
+answer = "Rxh7+"
+intro = "A knight next to their king, a rook ready for the edge. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Rxh7+! Kxh7 is forced (your knight on e7 guards g8). Then Rh5# mates down the h-file: the knight covers g6 and g8, and their own pawn blocks g7."
+play = ["Rxh7+", "Kxh7", "Rh5#"]
+arrows = [["h5", "h7"]]
+
+[[card.box]]
+mark = "x"
+text = "Ng6+? fxg6 takes the knight. Without it on e7, there is no net around their king."
+play = ["Ng6+", "fxg6"]
+arrows = []
+
+[[card]]
+key = "pattern:arabian-prfqg"
+kind = "arabian"
+source = "prfqg"
+fen = "7k/4qpp1/2p1bN1p/p3P2Q/3r4/6R1/P4PPP/6K1 w - - 3 32"
+answer = "Qxh6+"
+intro = "A rook and a knight against a king in the corner. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Qxh6+! The g7 pawn has to take (gxh6), and that opens the g-file. Rg8# mates: your knight on f6 guards the rook and h7."
+play = ["Qxh6+", "gxh6", "Rg8#"]
+arrows = [["g3", "g8"]]
+
+[[card.box]]
+mark = "x"
+text = "Rxg7? Kxg7 takes your rook. Give up the queen on h6 instead: it pulls the g7 pawn away and opens the g-file."
+play = ["Rxg7", "Kxg7"]
+arrows = []
+
+[[card]]
+key = "pattern:hook-GZevn"
+kind = "hook"
+source = "GZevn"
+fen = "4rk2/1b4p1/pp1Npq2/1BP2p2/7R/6P1/PP6/6K1 w - - 0 33"
+answer = "Rh8+"
+intro = "A rook, a knight and a pawn work together. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Rh8+! The king has only e7 (your knight covers f7). Rxe8# mates: the knight guards the rook, the c5 pawn guards the knight, and the bishop covers d7."
+play = ["Rh8+", "Ke7", "Rxe8#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Bxe8? isn't check: bxc5 takes the pawn guarding your knight, and your bishop now blocks e8, the mating square."
+play = ["Bxe8", "bxc5"]
+arrows = []
+
+[[card]]
+key = "pattern:back-rank-cCqjC"
+kind = "back-rank"
+source = "cCqjC"
+fen = "3r3k/6pp/3Q1b2/3Bn3/4P3/2P5/1q4PP/5R1K w - - 1 30"
+answer = "Qxd8+"
+intro = "Their king is stuck behind its own pawns. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Qxd8+! Bxd8 is forced, and it drags the bishop off the f-file. Rf8# mates: your bishop on d5 covers g8, and their own pawns wall the king in."
+play = ["Qxd8+", "Bxd8", "Rf8#"]
+arrows = [["f1", "f8"]]
+
+[[card.box]]
+mark = "x"
+text = "Qf8+? Rxf8 takes your queen: their rook on d8 still guards the back rank. Take that rook first."
+play = ["Qf8+", "Rxf8"]
+arrows = []
+
+[[card]]
+key = "pattern:smothered-GvCOE"
+kind = "smothered"
+source = "GvCOE"
+fen = "4r1k1/Qp3ppp/8/8/8/B2n4/PP4PP/4R2K b - - 0 25"
+answer = "Rxe1+"
+intro = "Their king is hemmed in by its own pieces. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Rxe1+! Their queen has to block on g1 (Qg1). Now the king is smothered by its own queen and pawns, and Nf2# mates: the queen can't take f2, because your rook pins it to the king."
+play = ["Rxe1+", "Qg1", "Nf2#"]
+arrows = [["e1", "g1"]]
+
+[[card.box]]
+mark = "x"
+text = "Nf2+? Qxf2 takes the knight. Check with the rook first, so their queen has to block on g1 and gets pinned."
+play = ["Nf2+", "Qxf2"]
+arrows = []
+
+[[card]]
+key = "pattern:anastasia-su5D2"
+kind = "anastasia"
+source = "su5D2"
+fen = "2r2rk1/pp3pp1/3p4/3Nn3/2P1P3/6P1/PP2BR2/4K3 w - - 1 28"
+answer = "Ne7+"
+intro = "A knight and a rook against a king on the edge. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Ne7+! The knight checks and covers g8 and g6. After Kh7, Rh2# mates down the h-file: their own pawn on g7 blocks the last square. (Kh8 runs into the same mate.)"
+play = ["Ne7+", "Kh7", "Rh2#"]
+arrows = [["h2", "h7"]]
+
+[[card.box]]
+mark = "x"
+text = "Nf6+? gxf6 takes the knight. On e7 it is safe, and it covers g8 and g6."
+play = ["Nf6+", "gxf6"]
+arrows = []
+
+[[card]]
+key = "pattern:arabian-18Gb1"
+kind = "arabian"
+source = "18Gb1"
+fen = "8/5kpR/1p2p1r1/5p2/8/1P2Qn2/P4PBP/3q1N1K b - - 23 40"
+answer = "Qxf1+"
+intro = "A rook and a knight against a king in the corner. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Qxf1+! Bxf1 is forced, and it pulls the bishop off the g-file. Rg1# mates: your knight on f3 guards the rook and covers h2, and the rook covers g2."
+play = ["Qxf1+", "Bxf1", "Rg1#"]
+arrows = [["g6", "g1"]]
+
+[[card.box]]
+mark = "x"
+text = "Rxg2? Kxg2 takes your rook, and the mate is gone. Give up the queen instead, to clear the g-file."
+play = ["Rxg2", "Kxg2"]
+arrows = []
+
+[[card]]
+key = "pattern:hook-mcWiQ"
+kind = "hook"
+source = "mcWiQ"
+fen = "7r/P2k4/1Bp5/4p3/R4pp1/3P1n2/1PP2P2/5K2 b - - 3 36"
+answer = "Rh1+"
+intro = "A rook, a knight and a pawn work together. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Rh1+! After Ke2, Re1# mates: the knight on f3 guards the rook, the g4 pawn guards the knight, the f4 pawn covers e3. (Kg2: Rg1# mates.)"
+play = ["Rh1+", "Ke2", "Re1#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Nd2+? Ke2, and their king is out: Rh1 is no longer check, and they have time for a8=Q."
+play = ["Nd2+", "Ke2"]
+arrows = []
+
+[[card]]
+key = "pattern:back-rank-ZHwuR"
+kind = "back-rank"
+source = "ZHwuR"
+fen = "1Rr1r1k1/p1b2ppp/2Q5/8/8/4B3/q4PPP/1R4K1 w - - 0 28"
+answer = "Qxe8+"
+intro = "Their king is stuck behind its own pawns. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Qxe8+! Rxe8 is forced, and now their rook has left c8. Rxe8# mates: your rook on b8 comes along the back rank, and their own pawns wall the king in."
+play = ["Qxe8+", "Rxe8", "Rxe8#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Rxc8? Qxb1+ takes your other rook with check, and they are winning."
+play = ["Rxc8", "Qxb1+"]
+arrows = []
+
+[[card]]
+key = "pattern:smothered-XVIv9"
+kind = "smothered"
+source = "XVIv9"
+fen = "7k/1p4pp/p2rb3/4N3/8/P3n3/1PP3PP/5RK1 w - - 0 29"
+answer = "Rf8+"
+intro = "Their king is hemmed in by its own pieces. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Rf8+! The only block is Bg8, and it boxes in its own king. Nf7# mates: the bishop on g8 is pinned by your rook, so it can't take the knight."
+play = ["Rf8+", "Bg8", "Nf7#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Nf7+? Bxf7 takes the knight. Check with the rook first, so their bishop has to block on g8."
+play = ["Nf7+", "Bxf7"]
+arrows = []
+
+[[card]]
+key = "pattern:anastasia-ysB0g"
+kind = "anastasia"
+source = "ysB0g"
+fen = "2Q5/kp6/p4q2/P1Np1n2/8/6P1/6KP/8 b - - 8 42"
+answer = "Ne3+"
+intro = "A knight and a queen against a king near the edge. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Ne3+! The knight checks and covers g2 and g4. After Kh3, Qh6# mates down the h-file: their own pawns on g3 and h2 hem the king in. (If it goes to g1 or h1, Qf1# mates.)"
+play = ["Ne3+", "Kh3", "Qh6#"]
+arrows = [["h6", "h3"]]
+
+[[card.box]]
+mark = "x"
+text = "Nxg3? grabs a pawn, but leaves your own king open: Qxb7#, and they mate first."
+play = ["Nxg3", "Qxb7#"]
+arrows = []
+
+[[card]]
+key = "pattern:arabian-sazWy"
+kind = "arabian"
+source = "sazWy"
+fen = "4N3/p6k/1pb4p/5n2/3r4/1B6/PPP5/2K3R1 w - - 2 31"
+answer = "Nf6+"
+intro = "A rook and a knight against a king near the corner. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Nf6+! The knight checks and covers g8 and h7, and your rook already holds the g-file. After Kh8, Rg8# mates: the knight and the bishop on b3 both guard the rook."
+play = ["Nf6+", "Kh8", "Rg8#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Rg7+? Nxg7 takes your rook: their knight on f5 guards g7. Check with the knight first."
+play = ["Rg7+", "Nxg7"]
+arrows = []
+
+[[card]]
+key = "pattern:hook-TZCYi"
+kind = "hook"
+source = "TZCYi"
+fen = "r1b2rk1/5p2/p2p2p1/1p1N2P1/2Pp4/8/P4P2/4K2R w K - 0 25"
+answer = "Nf6+"
+intro = "A rook, a knight and a pawn work together. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Nf6+! Their king must go to g7 (your rook already holds the h-file). Then Rh7# mates: the knight guards the rook, and the g5 pawn guards the knight."
+play = ["Nf6+", "Kg7", "Rh7#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Rh8+? Kxh8 takes your rook: nothing guards h8. Bring the knight to f6 first, so it guards h7 for the rook."
+play = ["Rh8+", "Kxh8"]
+arrows = []
+
+[[card]]
+key = "pattern:back-rank-GTWmB"
+kind = "back-rank"
+source = "GTWmB"
+fen = "6k1/6p1/4p2p/1p2Pr2/2pP1n2/Q1P5/6PP/2R1N1K1 b - - 0 33"
+answer = "Ne2+"
+intro = "Their king is stuck behind its own pawns. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Ne2+! Your rook covers f1 and f2, so the king has only h1. Then Rf1# mates: their own pawns wall the king in, and their knight on e1 blocks their rook from taking yours."
+play = ["Ne2+", "Kh1", "Rf1#"]
+arrows = [["f5", "f1"]]
+
+[[card.box]]
+mark = "x"
+text = "Nh3+? gxh3 takes the knight. On e2 nothing can take it."
+play = ["Nh3+", "gxh3"]
+arrows = []
+
+[[card]]
+key = "pattern:smothered-85MrZ"
+kind = "smothered"
+source = "85MrZ"
+fen = "4r1k1/5p2/6p1/R6p/3Q4/3n1P2/6PP/7K b - - 0 32"
+answer = "Re1+"
+intro = "Their king is hemmed in by its own pieces. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Re1+! Their queen has to block on g1 (Qg1), and your rook pins it there. Nf2# mates: the king is smothered by its own queen and pawns."
+play = ["Re1+", "Qg1", "Nf2#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Nf2+? Qxf2 takes the knight. Check with the rook first: then their queen has to block on g1 and can't take."
+play = ["Nf2+", "Qxf2"]
+arrows = []
+
+[[card]]
+key = "pattern:anastasia-4ZOds"
+kind = "anastasia"
+source = "4ZOds"
+fen = "5rk1/1p3pp1/p7/3N3p/8/P3PQP1/1q3P2/6K1 w - - 0 26"
+answer = "Ne7+"
+intro = "A knight and a queen against a king on the edge. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Ne7+! The knight checks and covers g8 and g6. After Kh7, Qxh5# mates down the h-file: their own pawn on g7 blocks the last square. (Kh8 runs into the same mate.)"
+play = ["Ne7+", "Kh7", "Qxh5#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Nf6+? Qxf6 takes the knight. On e7 it is safe, and it covers g8 and g6."
+play = ["Nf6+", "Qxf6"]
+arrows = []
+
+[[card]]
+key = "pattern:arabian-rNl27"
+kind = "arabian"
+source = "rNl27"
+fen = "1r6/k7/p2p3p/2p5/1N3p2/3b4/3K3P/1R6 w - - 0 47"
+answer = "Nc6+"
+intro = "A rook and a knight against a king near the corner. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Nc6+! The knight checks and attacks the rook on b8, and your rook already holds the b-file. After Ka8, Rxb8# mates: the knight guards the rook and covers a7."
+play = ["Nc6+", "Ka8", "Rxb8#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Nxd3? grabs the bishop, but it opens the b-file: Rxb1 takes your rook."
+play = ["Nxd3", "Rxb1"]
+arrows = []
+
+[[card]]
+key = "pattern:hook-kd0oQ"
+kind = "hook"
+source = "kd0oQ"
+fen = "5k2/5p2/p3pN1p/3nPr1P/8/8/4K3/6R1 w - - 2 46"
+answer = "Rg8+"
+intro = "A rook, a knight and a pawn work together. Find the mate."
+
+[[card.box]]
+mark = "check"
+text = "Rg8+! Their king must go to e7 (your knight on f6 covers e8). Then Re8# mates: the knight guards the rook and covers d7, and the e5 pawn guards the knight and covers d6."
+play = ["Rg8+", "Ke7", "Re8#"]
+arrows = []
+
+[[card.box]]
+mark = "x"
+text = "Nxd5? trades off your knight, and without it there is no mate: exd5."
+play = ["Nxd5", "exd5"]
+arrows = []

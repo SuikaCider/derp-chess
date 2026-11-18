@@ -91,6 +91,11 @@ class EndgameTests(unittest.TestCase):
         self.assertTrue(any("Qg7# is not checkmate" in p for p in E.claims({"box": [dict(bad, mark="")]}, board, set())))
         wrong = dict(box, play=["Kh6", "Kg8", "Qb7"], text="Kh6, Kg8, then Qb7# mates.")
         self.assertTrue(any("Qb7# is not checkmate" in p for p in E.claims({"box": [wrong]}, board, {"h5h6"})))
+        twice = chess.Board("1Rr1r1k1/p1b2ppp/2Q5/8/8/4B3/q4PPP/1R4K1 w - - 0 28")   # Rxe8 played by both sides
+        box = {"mark": "check", "play": ["Qxe8+", "Rxe8", "Rxe8#"], "text": "Qxe8+ Rxe8, then Rxe8# mates."}
+        self.assertEqual(E.claims({"box": [box]}, twice, {"c6e8"}), [])
+        short = dict(box, play=["Qxe8+", "Rxe8"])          # planted: the mate is named but never played
+        self.assertTrue(any("Rxe8# is not checkmate" in p for p in E.claims({"box": [short]}, twice, {"c6e8"})))
 
     def test_every_card_builds_offline(self):
         notes = E.build(TB, "Chess")

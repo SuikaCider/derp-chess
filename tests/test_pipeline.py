@@ -193,6 +193,7 @@ class PipelineTests(unittest.TestCase):
              patch.object(sync.pipeline,'incremental_puzzles',return_value=([note],report)), \
              patch.object(sync,'analyze_openings',side_effect=openings), \
              patch.object(sync.endgames_mod,'build',side_effect=endgames or (lambda *a: [])), \
+             patch.object(sync.patterns_mod,'build',side_effect=lambda *a: []), \
              patch.object(sync.install_card,'install_note_type',return_value='current'), \
              patch.object(sync.install_card,'Anki',return_value=anki):
             code=sync.main()
@@ -244,7 +245,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('ENDGAMES   skipped · lichess tablebase unreachable (TimeoutError) · the rest still applies',text)
         plan=json.loads((self.folder/'analysis/plans/all.json').read_text())['payload']
         self.assertEqual((sorted(plan),[n['fields']['Key'] for n in plan['puzzles']['notes']]),
-                         (['created','openings','puzzles','reached','scope'],['one#0']))
+                         (['created','openings','patterns','puzzles','reached','scope'],['one#0']))
         code,text,a=self.outage_run(['--only','endgames'],endgames=down)
         self.assertEqual((code,a.notes),(1,{}))
         self.assertIn('STOP       TablebaseDown',text)
