@@ -53,6 +53,28 @@ OPENING_MOVES = 10        # a decisive move up to this move number counts as an 
 NEAR_EVEN = 50.0          # "even": the loser's win chance at or above this
 SLIDERS = (chess.BISHOP, chess.ROOK, chess.QUEEN)
 BANDS = ((5, "5+"), (3, "3-4"), (1, "1-2"))
+# Speed and slow-down tips (summary only; no row changes). Fast = his quickest third of timed moves, slow = his
+# slowest third, from his own spread at report time.
+TARGET_MIN = 5            # one-move rows with a speed class needed before a weakness gets a training target
+TIP_MOVES, TIP_MISTAKES, TIP_GAMES = 30, 8, 5   # a tip's floor: the signal on this many of his moves, mistakes, games
+TIP_LIFT = 1.25           # a tip's signal must make a mistake at least this much likelier than on his other moves;
+                          # without it a signal present on nearly every move (a loose piece) tops the list
+TIPS = 3
+SPEND_LEFT = 120          # seconds: losing with at least this much left (median) earns the "spend it" tip
+SLOW_TIPS = {
+    "their_move_attacks": "When their last move attacks one of your pieces, deal with it before anything else",
+    "loose_mine": "When one of your pieces is undefended, check it is safe before you move",
+    "loose_theirs": "When one of their pieces is undefended, look for a way to win it",
+    "check_available_mine": "When you have a check, look at what it wins before playing anything else",
+    "check_available_theirs": "When they could give check, look at what each check does before you move",
+    "just_won": "Right after you win material, look for what they threaten back",
+    "just_lost": "Right after you lose material, slow down before the next move",
+    "winning": "When you are clearly winning, check their threats before every move",
+    "after_cards": "For the first 3 moves after leaving your opening cards, slow down",
+    "recapture": "Before an automatic recapture, look for something better first",
+    "defender_away": "Before moving a piece, check what it was defending",
+    "queen_move": "Before moving your queen, check where it can be attacked",
+}
 
 HUNG = "hung piece"
 FORK = "fork"
@@ -804,6 +826,81 @@ def _pct(values: list[float], q: float) -> float:
     return s[min(len(s) - 1, int(q * (len(s) - 1) + 0.5))]
 
 
+def timed(r: dict) -> bool:
+    """A move whose time says something: clock known, not an opening-card move, not forced, not a first move."""
+    return r["spent"] is not None and not r["in_cards"] and not r["forced"] and r["ply"] >= 2
+
+
+def speed_cuts(rows: list[dict]) -> tuple[float, float] | None:
+    """(fast at or below, slow at or above): the player's quickest and slowest third of timed moves."""
+    t = [r["spent"] for r in rows if timed(r)]
+    return (_pct(t, 1 / 3), _pct(t, 2 / 3)) if t else None
+
+
+def speed(r: dict, cuts) -> str | None:
+    if cuts is None or not timed(r):
+        return None
+    return "fast" if r["spent"] <= cuts[0] else "slow" if r["spent"] >= cuts[1] else "middle"
+
+
+def _clock(s: float | None) -> str:
+    return "-" if s is None else f"{int(s) // 60}:{int(s) % 60:02d}"
+
+
+def tips(his: list[dict]) -> tuple[list[tuple[str, int, int, int]], int, list[dict]]:
+    """Slow-down tips ranked by his ranked mistakes covered: [(signal, mistakes, moves, games)], the moves
+    population size, and the mistakes. A signal shows above the floor and the lift (see the constants)."""
+    pop = [r for r in his if not r["in_cards"] and not r["forced"] and not r["decided"]]
+    bad = [r for r in pop if r["ranked"]]
+    on, hit, games = Counter(), Counter(), defaultdict(set)
+    for r in pop:
+        on.update(set(r["signals"]))
+    for r in bad:
+        hit.update(set(r["signals"]))
+        for s in set(r["signals"]):
+            games[s].add(r["game"])
+    out = []
+    for s in on:
+        if on[s] < TIP_MOVES or hit[s] < TIP_MISTAKES or len(games[s]) < TIP_GAMES:
+            continue
+        rest_moves, rest_hit = len(pop) - on[s], len(bad) - hit[s]
+        rate_on = hit[s] / on[s]
+        rate_off = rest_hit / rest_moves if rest_moves else 0.0
+        if rate_off and rate_on < TIP_LIFT * rate_off:
+            continue
+        out.append((s, hit[s], on[s], len(games[s])))
+    out.sort(key=lambda x: (-x[1], x[0]))
+    return out[:TIPS], len(pop), bad
+
+
+def pace(moves: list[dict], games: list[dict]) -> dict:
+    """Median clock left, his against his opponent's: after move 20, at his decisive move in lost games (the
+    opponent's clock after their move before it), at the end of lost games."""
+    by = defaultdict(list)
+    for r in moves:
+        by[r["game"]].append(r)
+    def after(rs, who, pred):
+        c = [r["clock_after"] for r in rs if r["player"] == who and pred(r) and r["clock_after"] is not None]
+        return c[-1] if c else None
+    m20, dec, end = [], [], []
+    for g in games:
+        rs = sorted(by[g["game"]], key=lambda r: r["ply"])
+        a, b = after(rs, "him", lambda r: r["move_no"] == 20), after(rs, "opponent", lambda r: r["move_no"] == 20)
+        if a is not None and b is not None:
+            m20.append((a, b))
+        if g["result"] != "loss":
+            continue
+        d = g["decisive"]
+        if d and d["player"] == "him" and d["clock_before"] is not None:
+            o = after(rs, "opponent", lambda r: r["ply"] < d["ply"])
+            dec.append((d["clock_before"], o if o is not None else d["clock_before"]))
+        a, b = after(rs, "him", lambda r: True), after(rs, "opponent", lambda r: True)
+        if a is not None and b is not None:
+            end.append((a, b))
+    med = lambda ps: (statistics.median(p[0] for p in ps), statistics.median(p[1] for p in ps), len(ps)) if ps else None
+    return {"move20": med(m20), "decisive": med(dec), "end": med(end)}
+
+
 def summary(report: dict, today: dt.date) -> str:
     moves, games, meta = report["moves"], report["games"], report["meta"]
     his = [r for r in moves if r["player"] == "him"]
@@ -831,10 +928,15 @@ def summary(report: dict, today: dt.date) -> str:
     L.append(f"   Lost games ({len(lost)}) by decisive move: opening {where['opening']} · middlegame "
              f"{where['middlegame']} · endgame {where['endgame']} · never worse than even {where['none']}")
     ended = Counter(g["ended"] for g in lost)
-    L.append("   Losses ended by: " + " · ".join(f"{k} {v}" for k, v in sorted(ended.items(), key=lambda x: -x[1])))
+    L.append("   Losses ended by: " + " · ".join(f"{k} {v}" for k, v in sorted(ended.items(), key=lambda x: (-x[1], x[0]))))
     # 2
+    cuts = speed_cuts(his)
     L.append("")
     L.append("2. TOP 3 RECURRING WEAKNESSES (piece-sized or mate in 3; ranked by games it happened in)")
+    if cuts:
+        L.append(f"   Speed: fast = your quickest third of moves ({cuts[0]:.1f} s or less), slow = your slowest third "
+                 f"({cuts[1]:.1f} s or more), counted on one-move cases")
+        L.append("   (cashed in at once). Fast-heavy = you didn't look: a habit. Slow-heavy = a hard position: cards.")
     by = defaultdict(list)
     for r in his:
         if r["ranked"]:
@@ -856,7 +958,16 @@ def summary(report: dict, today: dt.date) -> str:
         L.append(f"   {n}. {w}")
         L.append(f"      {len(rs)} times in {len({r['game'] for r in rs})} games · {100 * len(rs) / max(1, len(his)):.1f} "
                  f"per 100 moves (opponents {100 * opp_by[w] / max(1, len(opp)):.1f}) · {size}")
-        L.append("      fast vs slow share, training target: step 2 (speed classes)")
+        side = "allowed" if field in ("allowed", "mate_allowed") else "missed"
+        sp = Counter(speed(r, cuts) for r in rs if f"{side}: immediate" in r["timing"])
+        n = sp["fast"] + sp["middle"] + sp["slow"]
+        if n < TARGET_MIN:
+            target = f"too few timed one-move cases to tell ({n})"
+        else:
+            target = (f"fast {100 * sp['fast'] / n:.0f}% · slow {100 * sp['slow'] / n:.0f}% of {n} one-move cases → "
+                      + ("habit: slow down" if sp["fast"] > sp["slow"] else
+                         "cards: learn the pattern" if sp["slow"] > sp["fast"] else "both: habit and cards"))
+        L.append(f"      {target}")
         for r in rs[-2:]:
             L.append(f"      {r['link']}  {r['move_no']}{'.' if r['colour'] == 'white' else '...'}{r['san']}")
     if len(ranked) > 3:
@@ -872,11 +983,35 @@ def summary(report: dict, today: dt.date) -> str:
                 out[_primary(r["allowed_mechanism"])][r["response"]] += 1
         return out
     mine, theirs = chances("opponent"), chances("him")
-    for mech in sorted(set(mine) | set(theirs), key=lambda m: -sum(mine[m].values())):
+    for mech in sorted(set(mine) | set(theirs), key=lambda m: (-sum(mine[m].values()), m)):
         a, b = mine[mech], theirs[mech]
         partly = f" (partly kept {a['partly kept']})" if a["partly kept"] else ""
         L.append(f"   {mech}: you took {a['taken']} of {sum(a.values())}{partly} · "
                  f"opponents took {b['taken']} of {sum(b.values())}")
+    # 4
+    L.append("")
+    top, pop_n, bad = tips(his)
+    L.append(f"4. WHEN TO SLOW DOWN ({len(bad)} piece-sized mistakes in {pop_n} moves past your cards, not forced, "
+             f"game undecided; a pattern, not a cause)")
+    for n, (s, hit, on, g) in enumerate(top, 1):
+        L.append(f"   {n}. {SLOW_TIPS.get(s, s)}: covers {100 * hit / max(1, len(bad)):.0f}% of your mistakes "
+                 f"({hit}, in {g} games) · on {100 * on / max(1, pop_n):.0f}% of your moves")
+    if top:
+        both = sum(any(s in r["signals"] for s, *_ in top) for r in bad)
+        L.append(f"      together: {100 * both / max(1, len(bad)):.0f}% of your mistakes")
+    else:
+        L.append(f"   No tip yet: no signal reaches the floor ({TIP_MOVES} moves, {TIP_MISTAKES} mistakes, "
+                 f"{TIP_GAMES} games) and makes a mistake {TIP_LIFT:g}x likelier")
+    p = pace(moves, games)
+    parts = [f"{name} {_clock(v[0])} vs {_clock(v[1])} ({v[2]} games)" for name, v in
+             (("after move 20", p["move20"]), ("at your decisive move in lost games", p["decisive"]),
+              ("at the end of lost games", p["end"])) if v]
+    L.append("   Clock left (median, you vs opponent): " + (" · ".join(parts) if parts else "no clocks"))
+    lost_on = Counter(g["ended"] for g in lost)
+    L.append(f"   Losses on time: {lost_on['outoftime']} of {len(lost)}"
+             + (f" · left the game {lost_on['timeout']}" if lost_on["timeout"] else ""))
+    if p["end"] and p["end"][0] >= SPEND_LEFT:
+        L.append(f"   You lose with {_clock(p['end'][0])} left: spend it on the moves the tips above mark.")
     # 5
     L.append("")
     dec = [r for r in moves if r["row"] and r["decided"]]
@@ -898,7 +1033,7 @@ def summary(report: dict, today: dt.date) -> str:
     L.append("")
     L.append("TIME PER MOVE (seconds; leaving out opening-card moves, forced moves, each side's first move)")
     for who, rs in (("you", his), ("opponents", opp)):
-        t = [r["spent"] for r in rs if r["spent"] is not None and not r["in_cards"] and not r["forced"] and r["ply"] >= 2]
+        t = [r["spent"] for r in rs if timed(r)]
         if t:
             L.append(f"   {who:<10} n {len(t)} · 10% {_pct(t, .1):.1f} · 25% {_pct(t, .25):.1f} · 33% {_pct(t, 1 / 3):.1f} · "
                      f"median {_pct(t, .5):.1f} · 67% {_pct(t, 2 / 3):.1f} · 75% {_pct(t, .75):.1f} · 90% {_pct(t, .9):.1f}")
