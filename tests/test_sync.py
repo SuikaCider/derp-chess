@@ -589,6 +589,15 @@ def test_anki() -> None:
     check("not signed in to AnkiWeb: carry on (one device)", sync.pull_ankiweb(d, out=lambda *_: None) is None)
     d.sync_error = "Sync status 2 not one of [0, 1]"
     check("any other AnkiWeb failure stops the sync", bool(sync.pull_ankiweb(d, out=lambda *_: None)))
+    # AnkiWeb last, after every write: a user not signed in finishes cleanly (one device)
+    e = FakeAnki()
+    check("AnkiWeb synced after writing", sync.push_ankiweb(e, out=lambda *_: None) is None and e.writes == ["sync"])
+    e.sync_error = "sync: auth not configured"
+    said = []
+    check("not signed in at the end: no error, says the cards stay on this computer",
+          sync.push_ankiweb(e, out=said.append) is None and "stay on this computer" in " ".join(said), str(said))
+    e.sync_error = "Sync status 2 not one of [0, 1]"
+    check("any other AnkiWeb failure at the end is reported", bool(sync.push_ankiweb(e, out=lambda *_: None)))
 
 
 # ---------------------------------------------------------------------------- terminology (PRD §7)

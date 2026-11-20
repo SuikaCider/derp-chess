@@ -456,18 +456,28 @@ def retire_blunders(anki, notes: list[dict], eligible_games: set[str], dry_run: 
     return len(suspend)
 
 
-def pull_ankiweb(anki, out=print) -> str | None:
-    """Sync with AnkiWeb before any write, so a card studied on another device is never taken for a new
-    one (re-ordering it here would undo that review at the next sync). Returns a reason to stop, or None."""
+def _ankiweb(anki, done: str, signed_out: str, out) -> str | None:
+    """One AnkiWeb sync. Not signed in to AnkiWeb is fine (one device); any other failure returns its reason."""
     try:
         anki("sync")
     except RuntimeError as e:
         if "auth not configured" in str(e):
-            out("  ANKIWEB    not signed in: one device, nothing to pull")
+            out(f"  ANKIWEB    not signed in: {signed_out}")
             return None
         return f"AnkiWeb sync failed: {e}"
-    out("  ANKIWEB    synced first: reviews from other devices are in")
+    out(f"  ANKIWEB    {done}")
     return None
+
+
+def pull_ankiweb(anki, out=print) -> str | None:
+    """Sync with AnkiWeb before any write, so a card studied on another device is never taken for a new
+    one (re-ordering it here would undo that review at the next sync). Returns a reason to stop, or None."""
+    return _ankiweb(anki, "synced first: reviews from other devices are in", "one device, nothing to pull", out)
+
+
+def push_ankiweb(anki, out=print) -> str | None:
+    """Sync with AnkiWeb after every write, so the new cards reach the user's phone. Returns a reason, or None."""
+    return _ankiweb(anki, "final sync completed", "the cards stay on this computer", out)
 
 
 def frequent_paths(s, games):
@@ -791,8 +801,9 @@ def apply_analysis(s, result, dry_run=False, anki=None):
     if r.failures or install_card.failures:
         return 1
     if not dry_run:
-        anki('sync')
-        print('  ANKIWEB    final sync completed')
+        stop = push_ankiweb(anki)
+        if stop:
+            raise RuntimeError(stop)
     return 0
 
 
