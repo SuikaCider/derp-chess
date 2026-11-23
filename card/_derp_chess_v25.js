@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 24;
+  var VERSION = 25;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1131,6 +1131,7 @@
     if (!el) return;
     clearTimers();
     token++;
+    BASE = null;            // a card with its own start (Endgame, Pattern) must not leave it to the next card: AnkiMobile keeps this script loaded between cards
     setFeel('');            // the page body outlives the card on desktop Anki
     if (el.getAttribute('data-face') !== 'back') flipOnTap(el);
     if (el.getAttribute('data-kind') === 'term') { mountTerm(el); return; }
