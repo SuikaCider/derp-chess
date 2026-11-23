@@ -39,7 +39,7 @@ from .explorer import key
 from .games import player_id, since_ms
 from .puzzles import win_chance
 
-RULES = 4                 # bump when a rule below changes what a row says
+RULES = 5                 # bump when a rule below changes what a row says
 LABELS = ((15.0, "blunder"), (10.0, "mistake"), (5.0, "inaccuracy"))
 CAP_CP = 1000             # lichess caps centipawns here before turning them into win chances
 PIECE = 3                 # a ranked material event: 3 points or more
@@ -50,6 +50,7 @@ LINE = 12                 # half-moves of an engine line read
 WINNING_CP = 300          # "clearly winning" slow-down signal
 ENDGAME_POINTS = 13       # total non-pawn material on the board (both sides) at or below = endgame
 OPENING_MOVES = 10        # a decisive move up to this move number counts as an opening loss
+EARLY_MOVES = 15          # section 7: his mistakes up to this move number, sorted against his opening cards
 NEAR_EVEN = 50.0          # "even": the loser's win chance at or above this
 SLIDERS = (chess.BISHOP, chess.ROOK, chess.QUEEN)
 BANDS = ((5, "5+"), (3, "3-4"), (1, "1-2"))
@@ -351,6 +352,62 @@ def card_positions(openings_plan: Path) -> tuple[set[str], str]:
     return keys, f"openings plan {created} · {len(notes)} cards · {len(keys)} positions · {digest}"
 
 
+def card_keys(openings_plan: Path) -> dict[str, str]:
+    """{position an opening card asks about: the card's answer (UCI)}. Empty when the plan is unreadable."""
+    try:
+        notes = json.loads(openings_plan.read_text())["payload"]["openings"]["notes"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    return {n["fields"]["Key"]: n["fields"].get("Answer", "") for n in notes if n["fields"].get("Key")}
+
+
+def first_studied(anki, parent: str) -> dict[str, str]:
+    """{card Key: UTC date its opening card was first reviewed}, from Anki's review log (read-only). AnkiConnect's
+    getReviewsOfCards answers empty lists even for reviewed cards, so this reads the decks' review log instead."""
+    decks = [d for d in anki("deckNames") if d.split("::1 Openings")[0] == parent and "::1 Openings" in d]
+    first: dict[int, int] = {}
+    for d in decks:
+        for row in anki("cardReviews", deck=d, startID=0):
+            first[row[1]] = min(first.get(row[1], row[0]), row[0])
+    if not first:
+        return {}
+    info = anki("cardsInfo", cards=sorted(first))
+    return {c["fields"]["Key"]["value"]: dt.datetime.fromtimestamp(first[c["cardId"]] / 1000, dt.timezone.utc).date().isoformat()
+            for c in info if "Key" in c.get("fields", {})}
+
+
+def early_vs_cards(report: dict, studied: dict[str, str] | None) -> list[str]:
+    """Section 7: his early mistakes + blunders sorted by where they fell against his opening cards (Astra's three
+    kinds: studied and forgot · on a card not studied yet · outside the cards), and how studied cards hold up."""
+    date = {g["game"]: g["date"] for g in report["games"]}
+    his = [r for r in report["moves"] if r["player"] == "him"]
+    bad = [r for r in his if r["move_no"] <= EARLY_MOVES and r["label"] in ("mistake", "blunder")]
+    def known(r):            # the card behind this move had been studied before the game's day
+        return studied is not None and r.get("card") in studied and studied[r["card"]] < date[r["game"]]
+    on_card = [r for r in bad if r.get("card")]
+    off = [r for r in bad if not r.get("card")]
+    def bucket(n):
+        return "never" if n is None else "0" if n == 0 else "1-2" if n <= 2 else "3-5" if n <= 5 else "6+"
+    buckets = Counter(bucket(r["since_cards"]) for r in off)
+    L = [f"7. EARLY MISTAKES AND YOUR OPENING CARDS (your mistakes + blunders, moves 1-{EARLY_MOVES}): {len(bad)}"]
+    if studied is None:
+        L.append(f"   On one of your cards: {len(on_card)} (study dates not read: run anatomy.py with Anki open)")
+    else:
+        forgot = sum(known(r) for r in on_card)
+        L.append(f"   On a card you had studied before that game (forgot): {forgot} · on a card not studied yet: "
+                 f"{len(on_card) - forgot}")
+    L.append(f"   Outside your cards: right as the cards ran out {buckets['0']} · 1-2 moves later {buckets['1-2']} · "
+             f"3-5 later {buckets['3-5']} · 6+ later {buckets['6+']}"
+             + (f" · game never met a card {buckets['never']}" if buckets["never"] else ""))
+    if studied is not None:
+        met = [r for r in his if r.get("card") and known(r)]
+        right = sum(bool(r.get("card_right")) for r in met)
+        slips = sum(r["label"] in ("mistake", "blunder") for r in met if not r.get("card_right"))
+        L.append(f"   Studied cards met in games: {len(met)} time(s) · card's move played {right} · another move "
+                 f"{len(met) - right} (mistakes + blunders {slips})")
+    return L
+
+
 def signals(before: chess.Board, move: chess.Move, cp: int, earlier: chess.Board | None,
             since_cards: int | None) -> list[str]:
     """Slow-down signals on this move (recorded for step 2; none of them decides a row)."""
@@ -497,7 +554,7 @@ def link(gid: str, colour: bool, ply: int) -> str:
     return f"https://lichess.org/{gid}{'' if colour == chess.WHITE else '/black'}#{ply + 1}"
 
 
-def analyse_game(game: dict, user: str, engine, cards: set[str], deep=None) -> dict:
+def analyse_game(game: dict, user: str, engine, cards: set[str], deep=None, deck: dict[str, str] | None = None) -> dict:
     """{'moves': every move with its fields, 'game': the per-game row}. `deep`: the deeper engine for
     flagged rows (its results are expected in the cache; None = depth 14 only)."""
     me = his_colour(game, user)
@@ -540,6 +597,9 @@ def analyse_game(game: dict, user: str, engine, cards: set[str], deep=None) -> d
                "clock_after": clocks[i][2] if clocks[i] else None,
                "signals": signals(b, mv, e["cp_before"], boards[i - 2] if i >= 2 else None, since_cards),
                "best_line": san_line(b, e["best"]), "played_line": san_line(b, e["played"])}
+        here = key(b) if mover_is_him and deck else ""
+        row["card"] = here if here in (deck or {}) else ""          # this position is one of his opening cards
+        row["card_right"] = (mv.uci() == deck[here]) if row["card"] else None
         row["row"] = is_row(e)
         row["ranked"] = bool(row["row"] and e["label"] and piece_sized(e) and not in_cards and not decided)
         tags_for(row, e, b, boards, moves, i)
@@ -753,16 +813,17 @@ def build(games: list[dict], s: dict, deep_workers: int | None = None, out=print
     depth = int(s.get("puzzles", {}).get("depth", 14))
     folder = base / "cache" / "stockfish"
     cards, snapshot = card_positions(base / "analysis" / "plans" / "openings.json")
+    deck = card_keys(base / "analysis" / "plans" / "openings.json")
     chosen = user_games(games, user, since)
     shallow = Engine(sf["path"], str(sf["version"]), depth, int(sf["threads"]), folder)
     deep = Engine(sf["path"], str(sf["version"]), int(sf["depth"]), 1, folder) if deep_workers != 0 else None
     try:
-        first = [(g, analyse_game(g, user, shallow, cards)) for g in chosen]
+        first = [(g, analyse_game(g, user, shallow, cards, deck=deck)) for g in chosen]
         out(f"  ANATOMY    {len(chosen)} game(s) scored at depth {depth} · {shallow.searched} new search(es)", flush=True)
         if deep is not None:
             jobs = deep_positions(first, deep)
             run_deep(jobs, sf, folder, deep_workers or max(1, (os.cpu_count() or 2) - 2), out)
-            results = [(g, analyse_game(g, user, shallow, cards, deep)) for g in chosen]
+            results = [(g, analyse_game(g, user, shallow, cards, deep, deck)) for g in chosen]
             if deep.searched:
                 out(f"  DEEP       {deep.searched} search(es) ran outside the worker pool", flush=True)
         else:
@@ -1059,6 +1120,8 @@ def summary(report: dict, today: dt.date) -> str:
         recent = {g["game"] for g in games if g["date"] >= cutoff.isoformat()}
         L.append(f"6. TREND: ranked events per 100 moves · last 30 days {rate(recent):.1f} · before "
                  f"{rate({g['game'] for g in old}):.1f}")
+    L.append("")
+    L.extend(early_vs_cards(report, report.get("studied")))
     # spread
     L.append("")
     L.append("TIME PER MOVE (seconds; leaving out opening-card moves, forced moves, each side's first move)")

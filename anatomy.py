@@ -34,6 +34,14 @@ def main() -> int:
     print(f"  GAMES      {len(games)} game records · {source}", flush=True)
     today = dt.date.fromisoformat(args.date) if args.date else dt.date.today()
     report = anatomy.build(games, s, 0 if args.no_deep else args.workers)
+    try:     # when each opening card was first studied (section 7); the report still runs without Anki
+        a = s.get("anki", {})
+        report["studied"] = anatomy.first_studied(sync.install_card.Anki(a.get("ankiconnect_url", sync.install_card.DEFAULT_URL)),
+                                                  a.get("parent_deck", ""))
+        print(f"  STUDIED    {len(report['studied'])} opening card(s) with a first review (Anki review log)", flush=True)
+    except Exception as exc:
+        report["studied"] = None
+        print(f"  STUDIED    not read · {type(exc).__name__}: {exc} (section 7 leaves study dates out)", flush=True)
     paths = anatomy.save(report, s, today)
     print(paths["summary"].read_text())
     for name, path in paths.items():
