@@ -26,6 +26,8 @@ import hashlib
 import io
 import json
 import os
+import signal
+import threading
 import statistics
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -39,7 +41,7 @@ from .explorer import key
 from .games import player_id, since_ms
 from .puzzles import win_chance
 
-RULES = 5                 # bump when a rule below changes what a row says
+RULES = 6                 # bump when a rule below changes what a row says
 LABELS = ((15.0, "blunder"), (10.0, "mistake"), (5.0, "inaccuracy"))
 CAP_CP = 1000             # lichess caps centipawns here before turning them into win chances
 PIECE = 3                 # a ranked material event: 3 points or more
@@ -50,6 +52,7 @@ LINE = 12                 # half-moves of an engine line read
 WINNING_CP = 300          # "clearly winning" slow-down signal
 ENDGAME_POINTS = 13       # total non-pawn material on the board (both sides) at or below = endgame
 OPENING_MOVES = 10        # a decisive move up to this move number counts as an opening loss
+DEEP_DEADLINE = 300        # seconds one deeper search may run before its Stockfish is killed (code review A12)
 EARLY_MOVES = 15          # section 7: his mistakes up to this move number, sorted against his opening cards
 NEAR_EVEN = 50.0          # "even": the loser's win chance at or above this
 SLIDERS = (chess.BISHOP, chess.ROOK, chess.QUEEN)
@@ -130,6 +133,10 @@ def settle(board: chess.Board, moves: list[chess.Move], side: bool) -> tuple[int
         nxt = moves[k] if k < len(moves) else None
         if not b.is_check() and (not b.is_capture(nxt) if nxt is not None else not captured):
             out = (punish.material(b, side) - base, k)
+    if moves and out[1] < len(moves) and captured and not b.is_check():
+        # the line stops on a capture nobody answered yet (code review A11): settle that square's exchange
+        back = _retake(b, moves[-1].to_square)
+        out = (punish.material(b, side) - base + (back if b.turn == side else -back), len(moves))
     return out
 
 
@@ -158,17 +165,30 @@ def _value(piece: chess.Piece) -> int:
     return steps._value(piece)
 
 
+def _retake(b: chess.Board, square: int) -> int:
+    """The most the side to move gains by taking on `square` and the exchange that follows there, each side
+    taking with its cheapest legal capturer or stopping (0). Legal moves only, so a pinned piece cannot take."""
+    caps = [m for m in b.legal_moves if m.to_square == square and b.is_capture(m)]
+    if not caps:
+        return 0
+    m = min(caps, key=lambda c: (_value(b.piece_at(c.from_square)), c.from_square))
+    gain = _worth(b, m)
+    nb = b.copy()
+    nb.push(m)
+    return max(0, gain - _retake(nb, square))
+
+
 def wins_on_capture(b: chess.Board, m: chess.Move) -> bool:
-    """The capture wins material by itself: the victim is unguarded, worth more than the capturer,
-    or attacked more often than it is guarded."""
+    """The capture wins material by itself: what it takes, less the best the exchange on that square then
+    costs (played out with legal recaptures, cheapest first), is more than nothing. Code review A9: counting
+    attackers called Qxd4 exd4 Bxd4+ (5 points lost) a win."""
     victim = b.piece_at(m.to_square) or (chess.Piece(chess.PAWN, not b.turn) if b.is_en_passant(m) else None)
     mover = b.piece_at(m.from_square)
     if victim is None or mover is None or victim.piece_type == chess.KING:
         return False
-    guards = b.attackers(victim.color, m.to_square)
-    if not guards or punish.VALUE[victim.piece_type] > _value(mover):
-        return True
-    return len(b.attackers(mover.color, m.to_square)) > len(guards)
+    nb = b.copy()
+    nb.push(m)
+    return _worth(b, m) - _retake(nb, m.to_square) > 0
 
 
 def hung_capture(start: chess.Board, line: list[chess.Move], gainer: bool, judged: chess.Board):
@@ -214,13 +234,14 @@ def _worth(board: chess.Board, move: chess.Move) -> int:
 
 
 def _captured_later(after: chess.Board, rest: list[chess.Move], gainer: bool, squares: set[int],
-                    worth: int = 0) -> bool:
+                    worth: int = 0, by: set[int] | None = None) -> bool:
     """A later gainer capture on one of `squares` taking a piece worth `worth` or more: the tactic
     must win what the event lost (a queen hitting a knight and a pawn, then taking the pawn, is not
-    why a queen went)."""
+    why a queen went). `by`: the squares the capture must start from (the threatening piece, code review A10)."""
     c = after.copy()
     for m in rest:
-        if c.turn == gainer and c.is_capture(m) and m.to_square in squares and _worth(c, m) >= worth:
+        if c.turn == gainer and c.is_capture(m) and m.to_square in squares and _worth(c, m) >= worth \
+                and (by is None or m.from_square in by):
             return True
         c.push(m)
     return False
@@ -235,9 +256,9 @@ def fork(start: chess.Board, line: list[chess.Move], gainer: bool, worth: int = 
         if b.turn == gainer:
             a = b.copy()
             a.push(m)
-            hits = set(steps.targets(a, m.to_square))
-            check = a.is_check() and m.to_square in a.checkers()
-            if len(hits) + check >= 2 and _captured_later(a, line[j + 1:], gainer, hits, worth):
+            hits = {t for t in steps.targets(a, m.to_square) if t in chess.SquareSet(a.pin(gainer, m.to_square))}
+            check = a.is_check() and m.to_square in a.checkers()       # a pinned piece threatens only along its pin
+            if len(hits) + check >= 2 and _captured_later(a, line[j + 1:], gainer, hits, worth, {m.to_square}):
                 return a.piece_at(m.to_square).piece_type, check
         b.push(m)
     return None
@@ -258,6 +279,7 @@ def discovered(start: chess.Board, line: list[chess.Move], gainer: bool, worth: 
                     continue
                 hits = {t for t in a.attacks(sq) - b.attacks(sq)
                         if (q := a.piece_at(t)) is not None and q.color != gainer
+                        and t in chess.SquareSet(a.pin(gainer, sq))      # a pinned slider uncovers nothing (A10)
                         and (q.piece_type == chess.KING or not a.is_attacked_by(not gainer, t)
                              or punish.VALUE[q.piece_type] > punish.VALUE[p.piece_type])}
                 if not hits:
@@ -265,7 +287,8 @@ def discovered(start: chess.Board, line: list[chess.Move], gainer: bool, worth: 
                 king = a.king(not gainer)
                 if b.is_capture(m) and king in hits and _worth(b, m) >= worth:
                     return True
-                if _captured_later(a, line[j + 1:], gainer, (hits - {king}) | set(a.attacks(m.to_square)), worth):
+                if _captured_later(a, line[j + 1:], gainer, hits - {king}, worth, {sq}) or \
+                        _captured_later(a, line[j + 1:], gainer, set(a.attacks(m.to_square)), worth, {m.to_square}):
                     return True
         b.push(m)
     return False
@@ -740,19 +763,40 @@ def game_row(game: dict, me: bool, rows: list[dict], boards, moves, exit_ply) ->
 
 # ---------------------------------------------------------------- the deeper pass
 
+def _kill(engine: Engine) -> None:
+    sf = engine._sf
+    if sf is not None:
+        try:
+            os.kill(sf.transport.get_pid(), signal.SIGKILL)
+        except (OSError, AttributeError):
+            pass
+
+
 def _deep_one(job):
-    """One deeper search in a worker. Each job opens and closes its own Stockfish: a worker that keeps
-    one open never exits, and the pool then waits for it forever (seen: a finished pass hung 9 hours)."""
-    (path, version, depth, folder), sans, plies = job
+    """One deeper search in a worker; None when it ran past its deadline. Each job opens and closes its own
+    Stockfish: a worker that keeps one open never exits, and the pool then waits for it forever (seen: a
+    finished pass hung 9 hours). A search that never returns is killed at the deadline (code review A12), so
+    the worker always comes back."""
+    (path, version, depth, folder), sans, plies, *rest = job
+    deadline = rest[0] if rest else DEEP_DEADLINE
     b = chess.Board()
     for san in sans[:plies]:
         b.push_san(san)
     engine = Engine(path, version, depth, 1, Path(folder))
+    timer = threading.Timer(deadline, _kill, (engine,))
+    timer.daemon = True
+    timer.start()
     try:
         view(engine, b)
+        return engine.searched
+    except chess.engine.EngineError:
+        return None
     finally:
-        engine.close()
-    return engine.searched
+        timer.cancel()
+        try:
+            engine.close()
+        except Exception:
+            engine._sf = None
 
 
 def deep_positions(results: list[tuple[dict, dict]], deep: Engine) -> list[tuple[list[str], int]]:
@@ -787,13 +831,18 @@ def run_deep(jobs, sf: dict, folder: Path, workers: int, out=print) -> None:
         return
     out(f"  DEEP       {len(jobs)} position(s) to search at depth {sf['depth']} · {workers} worker(s) side by side",
         flush=True)
-    done = 0
+    done, stalled = 0, []
     setup = (sf["path"], str(sf["version"]), int(sf["depth"]), str(folder))
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        for _ in pool.map(_deep_one, [(setup, sans, plies) for sans, plies in jobs], chunksize=1):
+        for (sans, plies), got in zip(jobs, pool.map(_deep_one, [(setup, sans, plies) for sans, plies in jobs],
+                                                     chunksize=1)):
             done += 1
+            if got is None:
+                stalled.append(" ".join(sans[:plies]) or "start")
             if done % 25 == 0 or done == len(jobs):
                 out(f"  DEEP       {done}/{len(jobs)} searched", flush=True)
+    for moves in stalled:
+        out(f"  DEEP       stopped after {DEEP_DEADLINE} s, left at depth 14: {moves}", flush=True)
 
 
 # ---------------------------------------------------------------- the report
