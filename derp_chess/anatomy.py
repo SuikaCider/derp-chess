@@ -133,8 +133,9 @@ def settle(board: chess.Board, moves: list[chess.Move], side: bool) -> tuple[int
         nxt = moves[k] if k < len(moves) else None
         if not b.is_check() and (not b.is_capture(nxt) if nxt is not None else not captured):
             out = (punish.material(b, side) - base, k)
-    if moves and out[1] < len(moves) and captured and not b.is_check():
-        # the line stops on a capture nobody answered yet (code review A11): settle that square's exchange
+    if moves and out[1] == 0 and captured and not b.is_check():
+        # no quiet point at all and the line stops on an unanswered capture (code review A11: this read as a
+        # definite 0): settle that square's exchange. A line that settled earlier keeps that point.
         back = _retake(b, moves[-1].to_square)
         out = (punish.material(b, side) - base + (back if b.turn == side else -back), len(moves))
     return out
