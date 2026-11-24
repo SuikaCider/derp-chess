@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 25;
+  var VERSION = 26;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1222,14 +1222,15 @@
     n.classList.toggle('dc-wrapped', n.getBoundingClientRect().top > t.getBoundingClientRect().top + 4);
   }
 
-  // One board size for the window, the same on every card and both faces: as wide as the text; a window
+  // One board size for the window, the same on every card and both faces: as wide as the text (measured again
+  // whenever the card's width changes, since it may not be final at mount); a window
   // shorter than the card's budget (BOARD_REST + board) makes it smaller, never under 240 px.
   function sizeBoard(el) {
     var w = el.getBoundingClientRect().width - 32, h = (root.innerHeight || 0) - BOARD_REST;
     el.style.setProperty('--dc-board', Math.floor(Math.max(240, h > 0 ? Math.min(w, h) : w)) + 'px');
   }
 
-  var onResize = null;
+  var onResize = null, watcher = null;
   function mount(el) {
     if (!el) return;
     mountCard(el);
@@ -1237,6 +1238,12 @@
     nameDot(el);
     sizeBoard(el);
     reserveBanner(el);
+    if (watcher) watcher.disconnect();
+    watcher = null;
+    if (root.ResizeObserver) {         // the card's own width can settle after mount without a window resize (AnkiMobile)
+      watcher = new root.ResizeObserver(function () { nameDot(el); sizeBoard(el); });
+      watcher.observe(el);
+    }
     if (!root.addEventListener) return;
     if (onResize) root.removeEventListener('resize', onResize);
     onResize = function () { nameDot(el); sizeBoard(el); };
