@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 28;
+  var VERSION = 29;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1224,36 +1224,11 @@
 
   // One board size for the window, the same on every card and both faces: as wide as the text; a window
   // shorter than the card's budget (BOARD_REST + board) makes it smaller, never under 240 px. The card's width
-  // and the window's height may not be final when the card appears (AnkiMobile), so mount measures again.
-  function sizeBoard(el, why) {
-    var cw = el.getBoundingClientRect().width, ih = root.innerHeight || 0;
-    var w = cw - 32, h = ih - BOARD_REST;
-    var px = Math.floor(Math.max(240, h > 0 ? Math.min(w, h) : w));
-    el.style.setProperty('--dc-board', px + 'px');
-    showSizes(el, px, cw, ih, why || 'start');
-  }
-
-  // TEMPORARY readout of the board's measurements (a front kept a small board on iPhone): remove once fixed.
-  // Shown only on a card whose board size changed after it appeared, as a line under the buttons.
-  var sizes = null;
-  function showSizes(el, px, cw, ih, why) {
-    if (typeof document === 'undefined' || !el.appendChild) return;
-    var vv = root.visualViewport;
-    var now = 'card ' + Math.round(cw) + ' · screen ' + (root.innerWidth || 0) + '×' + ih +
-              (vv ? ' · visible ' + Math.round(vv.width) + '×' + Math.round(vv.height) : '');
-    if (!sizes || sizes.el !== el) sizes = { el: el, first: px, start: now, changed: '' };
-    else if (px !== sizes.last) sizes.changed = why;
-    sizes.last = px;
-    var d = el.querySelector('.dc-sizes');
-    if (!sizes.changed) { if (d) d.parentNode.removeChild(d); return; }
-    if (!d) {
-      d = document.createElement('div');
-      d.className = 'dc-sizes';
-      d.style.cssText = 'text-align:center;font-size:10px;line-height:1.3;color:#6e7681;pointer-events:none';
-      el.appendChild(d);
-    }
-    d.textContent = 'v' + VERSION + ' · board ' + px + ' · ' + now + ' | at start: board ' + sizes.first + ' · ' +
-                    sizes.start + (sizes.changed ? ' | changed by ' + sizes.changed : '');
+  // and the window's height are not final when the card appears: AnkiMobile shrinks the window as its bottom bar
+  // loads, without a resize event (709 -> 647 px within 0.25 s), so mount measures again.
+  function sizeBoard(el) {
+    var w = el.getBoundingClientRect().width - 32, h = (root.innerHeight || 0) - BOARD_REST;
+    el.style.setProperty('--dc-board', Math.floor(Math.max(240, h > 0 ? Math.min(w, h) : w)) + 'px');
   }
 
   var onResize = null, onVisible = null, watcher = null, mounts = 0;
@@ -1265,23 +1240,23 @@
     nameDot(el);
     sizeBoard(el);
     reserveBanner(el);
-    function again(why) { return function () { if (me === mounts) { nameDot(el); sizeBoard(el, why); } }; }
+    function again() { if (me === mounts) { nameDot(el); sizeBoard(el); } }
     if (watcher) watcher.disconnect();
     watcher = null;
     if (root.ResizeObserver) {
-      watcher = new root.ResizeObserver(again('card width'));
+      watcher = new root.ResizeObserver(again);
       watcher.observe(el);
     }
-    if (root.requestAnimationFrame) root.requestAnimationFrame(again('next frame'));
-    if (root.setTimeout) { root.setTimeout(again('0.25 s'), 250); root.setTimeout(again('1 s'), 1000); }
+    if (root.requestAnimationFrame) root.requestAnimationFrame(again);
+    if (root.setTimeout) { root.setTimeout(again, 250); root.setTimeout(again, 1000); }
     if (root.visualViewport && root.visualViewport.addEventListener) {
       if (onVisible) root.visualViewport.removeEventListener('resize', onVisible);
-      onVisible = again('visible area');
+      onVisible = again;
       root.visualViewport.addEventListener('resize', onVisible);
     }
     if (!root.addEventListener) return;
     if (onResize) root.removeEventListener('resize', onResize);
-    onResize = again('window');
+    onResize = again;
     root.addEventListener('resize', onResize);
   }
 
