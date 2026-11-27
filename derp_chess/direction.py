@@ -19,7 +19,7 @@ from pathlib import Path
 
 import chess
 
-from . import purpose
+from . import punish, purpose
 from .explorer import ExplorerDown
 
 NOTES_FILE = Path(__file__).parent / "openings" / "direction-notes.toml"
@@ -67,6 +67,82 @@ def strong_line(board: chess.Board, explorer, strong: list[int],
         out.append(moves[0]["san"])
         b.push_san(moves[0]["san"])
     return out
+
+
+_GAMBIT_TAIL = re.compile(r"\s+(Accepted|Declined|Deferred)$")
+
+
+def gambit_name(names: list[str]) -> str:
+    """The first gambit the line's opening names call one ("Danish Gambit Accepted: Copenhagen Defense" ->
+    "Danish Gambit"); "" when none does."""
+    for name in names:
+        for part in re.split(r"[:,]", name):
+            part = part.strip()
+            if "gambit" in part.lower():
+                return _GAMBIT_TAIL.sub("", part)
+    return ""
+
+
+def settled_balance(board: chess.Board, moves: list[chess.Move]) -> tuple[int, int, int] | None:
+    """(material, pawns, half-moves to it) of White minus Black at the line's last quiet point: not in check,
+    and the next move (at the end: the last move) no capture. None when the line never comes to rest."""
+    b, out = board.copy(), None
+    for k, m in enumerate(moves, 1):
+        captured = b.is_capture(m)
+        b.push(m)
+        nxt = moves[k] if k < len(moves) else None
+        if not b.is_check() and (not b.is_capture(nxt) if nxt is not None else not captured):
+            pawns = len(b.pieces(chess.PAWN, chess.WHITE)) - len(b.pieces(chess.PAWN, chess.BLACK))
+            out = (punish.material(b, chess.WHITE), pawns, k)
+    return out
+
+
+def gambit_text(board: chess.Board, answer: chess.Move, line: list[str], explorer, strong: list[int],
+                side: str) -> str:
+    """One sentence when the strong line enters a named gambit AND a side is still down pawns, and only pawns,
+    once the line's trades are over (a name alone overcounts: lichess files plain lines under gambit names; a
+    deficit in pieces means the line stopped mid-trade, not a gambit)."""
+    b, names, moves = board.copy(), [], [answer]
+    try:
+        for k in range(len(line) + 1):
+            m = answer if k == 0 else b.parse_san(line[k - 1])
+            if k:
+                moves.append(m)
+            _, listed = explorer.moves(b, strong)
+            san = b.san(m)
+            names += [x["opening"] for x in listed if x["san"] == san and x.get("opening")]
+            b.push(m)
+    except ExplorerDown:
+        return ""
+    name = gambit_name(names)
+    rest = settled_balance(board, moves) if name else None
+    if not rest or rest[0] == 0:
+        return ""
+    material, pawns, k = rest
+    if pawns != material:
+        return ""
+    giver = chess.WHITE if material < 0 else chess.BLACK
+    down = deepest = 0                 # the gambit side's pawn deficit along the line, and its worst point:
+    b = board.copy()                   # a plain pawn swap on the way is no part of the gambit
+    for m in moves[:k]:
+        taken = b.piece_at(m.to_square)
+        if taken and taken.piece_type == chess.PAWN:
+            down += 1 if taken.color == giver else -1
+            deepest = max(deepest, down)
+        b.push(m)
+
+    def pawns_text(n):
+        return "a pawn" if n == 1 else f"{n} pawns"
+    net = abs(material)
+    mine = (giver == chess.WHITE) == (side == "White")
+    gives = f"{'you give' if mine else ('White' if giver == chess.WHITE else 'Black') + ' gives'} up "
+    if deepest > net:
+        gives += f"{pawns_text(deepest)} and {'win' if mine else 'wins'} back {deepest - net}"
+    else:
+        gives += pawns_text(net)
+    if mine:
+        return f"This is the {name}: {gives} to get pieces out fast and attack."
+    return f"This is the {name}: {gives}, hoping for fast development and an attack. You end up {pawns_text(net)} ahead."
 
 
 def _listed(names: list[str]) -> str:
@@ -203,6 +279,10 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
         seq = numbered_from(len(card.path) + 1, line)
         words.append(f"What strong players do next: {', then '.join(mine)} ({seq})." if mine
                      else f"What strong players do next: {seq}.")
+    said = " ".join([why] + words + [st.get("text", "") for st in own]).lower()
+    gambit = gambit_text(board, answer, line, explorer, strong, card.side) if line and "gambit" not in said else ""
+    if gambit:
+        words.append(gambit)
     if words:
         play = [] if shown else line_uci
         arrows = [[f, t] for f, t, _ in note["arrows"]] if note else []

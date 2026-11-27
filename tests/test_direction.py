@@ -276,6 +276,62 @@ def main() -> int:
     check("saved content with none waiting is reused", sync.stale_openings({"apart": [], "lines_pending": []}) is None)
     check("content from before the boost is rebuilt", sync.stale_openings({}))
 
+    print("gambits named on the card")
+    class Names:
+        """Opening names by (position, move); every position has enough strong games."""
+        def __init__(self, names):
+            self.names = {(board(k).epd(), m): v for (k, m), v in names.items()}
+        def moves(self, b, ratings):
+            return 100, [{"san": m, "games": 100, "opening": v} for (e, m), v in self.names.items() if e == b.epd()]
+    danish = Names({("e4 e5 d4 exd4", "c3"): "Danish Gambit", ("e4 e5 d4 exd4 c3", "dxc3"): "Danish Gambit Accepted"})
+    line = ["c3", "dxc3", "Bc4", "cxb2", "Bxb2", "Bb4+"]
+    start, exd4 = board("e4 e5 d4"), chess.Move.from_uci("e5d4")
+    got = D.gambit_text(start, exd4, line, danish, [2000], "Black")
+    check("a named gambit with White two pawns down once the trades are over",
+          got == "This is the Danish Gambit: White gives up 3 pawns and wins back 1, hoping for fast development and an attack. You end up 2 pawns ahead.", got)
+    got = D.gambit_text(start, exd4, line, danish, [2000], "White")
+    check("on the gambit side's own card it says 'you give up', and no 'ahead'",
+          got == "This is the Danish Gambit: you give up 3 pawns and win back 1 to get pieces out fast and attack.", got)
+    check("no gambit name: no sentence, whatever the material",
+          D.gambit_text(start, exd4, line, Names({}), [2000], "Black") == "")
+    check("a gambit name but even material (the Italian's 'Greco Gambit' main line): no sentence",
+          D.gambit_text(board("e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6"), chess.Move.from_uci("d2d4"), ["exd4", "cxd4"],
+                        Names({("e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6", "d4"): "Italian Game: Classical Variation, Greco Gambit"}),
+                        [2000], "White") == "")
+    check("a line that stops mid-trade (a piece down, not pawns): no sentence",
+          D.gambit_text(board("e4 e5 Nf3 Nf6"), chess.Move.from_uci("f3e5"), ["Nxe4", "Qe2", "Qe7", "Qxe4", "d6"],
+                        Names({("e4 e5 Nf3 Nf6 Nxe5 Nxe4", "Qe2"): "Petrov's Defense: Damiano Variation, Kholmov Gambit"}),
+                        [2000], "White") == "")
+    one = D.gambit_text(board("e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4"), chess.Move.from_uci("e5d4"),
+                        ["cxd4", "Bb4+", "Nc3", "Nxe4", "O-O", "Bxc3"],
+                        Names({("e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Nc3", "Nxe4"): "Italian Game: Greco Gambit, Main Line"}),
+                        [2000], "Black")
+    check("a single pawn given, none won back: no 'wins back'; settled before the unfinished Bxc3 trade",
+          one == "This is the Greco Gambit: White gives up a pawn, hoping for fast development and an attack. You end up a pawn ahead.", one)
+    check("the gambit's own name is cut from the opening name",
+          D.gambit_name(["Center Game", "Danish Gambit Accepted: Copenhagen Defense"]) == "Danish Gambit"
+          and D.gambit_name(["Italian Game: Classical Variation, Greco Gambit, Main Line"]) == "Greco Gambit")
+    class Seen(Names):
+        def __init__(self, names):
+            super().__init__(names); self.calls = 0
+        def moves(self, b, ratings):
+            self.calls += 1
+            return super().moves(b, ratings)
+    gcard = card("e4 e5 d4", "exd4", how="stockfish", side="Black", line="Center Game")
+    strong = Seen({("e4 e5 d4 exd4", "c3"): "Danish Gambit", ("e4 e5 d4 exd4 c3", "dxc3"): "Danish Gambit Accepted",
+                   ("e4 e5 d4 exd4 c3 dxc3", "Bc4"): None, ("e4 e5 d4 exd4 c3 dxc3 Bc4", "cxb2"): None,
+                   ("e4 e5 d4 exd4 c3 dxc3 Bc4 cxb2", "Bxb2"): None, ("e4 e5 d4 exd4 c3 dxc3 Bc4 cxb2 Bxb2", "Bb4+"): None})
+    class Eng:
+        def top(self, b):
+            return [("exd4", 0), ("d6", -60)]
+    gst = D.steps(gcard, Eng(), strong, [2000], 30, [], "Center Game")[0]
+    check("the card's step 2 ends with the sentence, after strong players' line",
+          gst[1]["text"].endswith("(3.c3 dxc3 4.Bc4 cxb2 5.Bxb2 Bb4+). This is the Danish Gambit: White gives up 3 pawns and wins back 1, hoping for fast development and an attack. You end up 2 pawns ahead."),
+          gst[1]["text"])
+    told = dict(NOTE, side="Black", name="Center Game", text="The Danish Gambit gives pawns for fast development.", arrows=[])
+    gst2 = D.steps(gcard, Eng(), strong, [2000], 30, [told], "Center Game")[0]
+    check("a note that already says gambit: said once, no sentence", gst2[1]["text"].lower().count("gambit") == 1, gst2[1]["text"])
+
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")
     return 1 if failed else 0
