@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 27;
+  var VERSION = 28;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1234,6 +1234,7 @@
   }
 
   // TEMPORARY readout of the board's measurements (a front kept a small board on iPhone): remove once fixed.
+  // Shown only on a card whose board size changed after it appeared, as a line under the buttons.
   var sizes = null;
   function showSizes(el, px, cw, ih, why) {
     if (typeof document === 'undefined' || !el.appendChild) return;
@@ -1244,11 +1245,11 @@
     else if (px !== sizes.last) sizes.changed = why;
     sizes.last = px;
     var d = el.querySelector('.dc-sizes');
+    if (!sizes.changed) { if (d) d.parentNode.removeChild(d); return; }
     if (!d) {
       d = document.createElement('div');
       d.className = 'dc-sizes';
-      d.style.cssText = 'position:fixed;left:0;right:0;bottom:2px;margin:0;text-align:center;font-size:10px;' +
-                        'line-height:1.3;color:#6e7681;pointer-events:none;white-space:normal';
+      d.style.cssText = 'text-align:center;font-size:10px;line-height:1.3;color:#6e7681;pointer-events:none';
       el.appendChild(d);
     }
     d.textContent = 'v' + VERSION + ' · board ' + px + ' · ' + now + ' | at start: board ' + sizes.first + ' · ' +
