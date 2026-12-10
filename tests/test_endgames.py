@@ -160,6 +160,43 @@ class EndgameTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one winning move"):
             E.note(card, tb, "Chess")
 
+    def test_played_out_box(self):
+        by = {n["fields"]["Key"]: json.loads(n["fields"]["Callout"])["steps"] for n in E.build(TB, "Chess")}
+        start = chess.Board(next(c for c in E.load() if c["key"] == "endgame:queen-squeeze-d7")["fen"])
+        last = by["endgame:queen-squeeze-d7"][-1]
+        self.assertEqual(last["mark"], "")                                   # a ▶ box, neither ✓ nor ✗
+        end = start.copy()
+        for u in last["play"]:
+            end.push_uci(u)
+        self.assertTrue(end.is_checkmate())
+        self.assertEqual(last["play"][0], "c3c5")                             # starts with the card's answer
+        self.assertEqual(last["text"], "Play it out: mate in 3.")
+        self.assertEqual(len(by["endgame:stalemate-qk-b8"]), 2)              # its ✓ box already mates: no third box
+        self.assertEqual(sum(1 for s in by.values() if s[-1]["mark"] == ""), 10)
+
+    def test_pawn_line_stops_at_promotion_with_their_king_on_the_pawn(self):
+        card = next(c for c in E.load() if c["key"] == "endgame:pawn-too-early-e5")
+        board = chess.Board(card["fen"])
+        line = E.finish(board, board.parse_san(card["answer"]), card["kind"], TB)
+        self.assertTrue(line[-1].promotion and not any(m.promotion for m in line[:-1]))
+        b = board.copy()
+        for m in line[:-1]:
+            b.push(m)
+        self.assertLessEqual(chess.square_distance(b.king(chess.BLACK), chess.E8), 1)   # their king at the pawn
+
+    def test_played_out_line_is_capped(self):
+        card = next(c for c in E.load() if c["key"] == "endgame:rook-cut-e8")
+        board = chess.Board(card["fen"])
+        old, E.FINISH_CAP = E.FINISH_CAP, 6                                  # planted: a line too long to show
+        try:
+            with self.assertRaisesRegex(ValueError, "runs past 6"):
+                E.finish(board, board.parse_san(card["answer"]), card["kind"], TB)
+        finally:
+            E.FINISH_CAP = old
+
+    def test_patterns_get_no_played_out_box(self):
+        self.assertEqual(len(json.loads(note()["fields"]["Callout"])["steps"]), 2)   # note() default: off
+
     def test_stalemate_box_is_judged_at_the_end_of_its_line(self):
         card = copy.deepcopy(next(c for c in E.load() if c["key"] == "endgame:pawn-too-early-e5"))
         self.assertEqual(len(E.build(TB, "Chess", [card])), 1)          # e6 Kf8 e7+ Ke8 Ke6: stalemate

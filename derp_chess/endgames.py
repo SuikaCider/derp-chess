@@ -15,7 +15,12 @@ Grading (one card = one position, the side to move must win):
     mating fast), and the red mistake is the kind of move that draws: "pawn-king", a king move (it gives
     up the opposition, or the square); "pawn-push", a pawn move (pushed before the king was ready).
 
-The back's boxes are written by hand in positions.toml; claims() checks every move they name before a
+The back ends with the card played out (`finish`), when no box already plays it: the answer, then the
+tablebase's fastest win for the side to move against their best defence, to mate. On a king-and-pawn card the
+line stops at promotion, and their king heads for the queening square instead (the tablebase's longest
+defence there runs away from the pawn to put off the later mate, which teaches nothing about the pawn).
+
+The back's other boxes are written by hand in positions.toml; claims() checks every move they name before a
 card is built: the moves are legal, a "#" mates, a "+" checks, a ✓ box plays a right move, a ✗ box a
 wrong one (on a card with a lesson: the red mistake), and a ✗ box that says "stalemate" plays a line that
 ends in stalemate. A card with a problem stops the build (sync prints which card and why).
@@ -266,10 +271,51 @@ def claims(card: dict, board: chess.Board, right: set[str], red: set[str] | None
     return problems
 
 
+FINISH_TEXT = {True: "Play it out: a new queen in {n} moves.",      # one line, so the back stays near iPhone height (660 px)
+               False: "Play it out: mate in {n}."}
+FINISH_CAP = 80     # half-moves; every card here ends far sooner (a tablebase line never loops)
+
+
+def finish(board: chess.Board, answer: chess.Move, kind: str, tb: Tablebase) -> list[chess.Move]:
+    """The card played out (module docstring): the answer, then the fastest win against the best defence. Among
+    equally fast moves, a mating card keeps their king in the smallest box (the card's lesson), then the
+    tablebase's order."""
+    pawn_card = isinstance(LESSON.get(kind), int)
+    us, b, line = board.turn, board.copy(), [answer]
+    b.push(answer)
+    if pawn_card:
+        pawn = next(iter(board.pieces(chess.PAWN, us)))
+        goal = chess.square(chess.square_file(pawn), 7 if us == chess.WHITE else 0)
+    while not b.is_game_over() and not (pawn_card and line[-1].promotion):
+        if len(line) >= FINISH_CAP:
+            raise ValueError(f"the line to the end runs past {FINISH_CAP} half-moves")
+        moves = tb.probe(b)["moves"]
+        if b.turn == us:
+            wins = [(plies_to_mate(m), i, m["uci"]) for i, m in enumerate(moves) if plies_to_mate(m) is not None]
+            fastest = min(w[0] for w in wins)
+            keys = [(_box_after(b, u) if LESSON.get(kind) == "box" else 0, i, u) for p, i, u in wins if p == fastest]
+            uci = min(keys)[2]
+        elif pawn_card:
+            uci = min(moves, key=lambda m: _king_to(b, m["uci"], goal))["uci"]   # first of the nearest: stable
+        else:
+            uci = moves[0]["uci"]                     # the tablebase lists the longest defence first
+        mv = chess.Move.from_uci(uci)
+        line.append(mv)
+        b.push(mv)
+    return line
+
+
+def _king_to(board: chess.Board, uci: str, goal: chess.Square) -> int:
+    after = board.copy()
+    after.push_uci(uci)
+    return chess.square_distance(after.king(board.turn), goal)
+
+
 def note(card: dict, tb, parent: str, *, grader=None, deck: str = DECK, section: str = "Endgames",
-         kinds: dict | None = None, prompt: str | None = None, tag: str = "endgame") -> dict:
+         kinds: dict | None = None, prompt: str | None = None, tag: str = "endgame", played_out: bool = False) -> dict:
     """One card's note. The keyword arguments let another card family (derp_chess/patterns.py) reuse the
-    note type with its own grader (`tb` is then that grader's oracle), deck, header and front."""
+    note type with its own grader (`tb` is then that grader's oracle), deck, header and front. `played_out`
+    adds the box that plays the card to its end (`finish`; endgame cards only, it needs the tablebase)."""
     board = chess.Board(card["fen"])
     answer = board.parse_san(card["answer"])
     kind = card["kind"]
@@ -286,6 +332,16 @@ def note(card: dict, tb, parent: str, *, grader=None, deck: str = DECK, section:
     pawn = isinstance(LESSON.get(kind), int)
     if pawn and len([p for p in puns if p["kind"] in ("also", "close")]):
         raise ValueError("a king-and-pawn card needs exactly one winning move")
+    if played_out:
+        line = finish(board, answer, kind, tb)
+        uci = [m.uci() for m in line]
+        if not any(_uci(board, x.get("play", [])) == uci for x in card.get("box", [])):
+            sans, b = [], board.copy()
+            for m in line:
+                sans.append(b.san(m))
+                b.push(m)
+            text = FINISH_TEXT[pawn].format(n=(len(line) + 1) // 2)
+            card = {**card, "box": [*card.get("box", []), {"mark": "", "play": sans, "text": text}]}
     problems = claims(card, board, right, red if LESSON.get(kind) else None)
     if problems:
         raise ValueError("; ".join(problems))
@@ -331,7 +387,7 @@ def build(tb: Tablebase, parent: str, positions: list[dict] | None = None) -> li
     notes = []
     for card in positions if positions is not None else load():
         try:
-            notes.append(note(card, tb, parent))
+            notes.append(note(card, tb, parent, played_out=True))
         except ValueError as e:
             raise ValueError(f"endgame card {card.get('key')}: {e}") from e
     return notes
