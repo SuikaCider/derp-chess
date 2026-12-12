@@ -364,7 +364,7 @@ def note(card: dict, tb, parent: str, *, grader=None, deck: str = DECK, section:
         "FullLine": board.san(answer) + (f" (or {', '.join(others)})" if others else ""),
         "Strip": "",
         "Next": f"{number} ?",
-        "Header": f"{section} · {(kinds or KINDS)[kind]}",
+        "Header": f"{section} · {name}" if (name := (kinds or KINDS)[kind]) else section,   # principles: no name
         "Prompt": f"{side} to move · " + (prompt or ("win" if pawn else "fastest mate")),
         "Miss": "Not this card’s move",
         "Intro": card["intro"],

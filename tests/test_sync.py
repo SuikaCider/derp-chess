@@ -463,7 +463,7 @@ class FakeAnki:
         self.writes.append("sync")
 
 
-LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 3, "endgames": 2, "patterns": 1}
+LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 3, "endgames": 2, "patterns": 1, "principles": 1}
 
 
 def wave_notes() -> list[dict]:

@@ -16,7 +16,7 @@ it writes, each read back afterwards (an open Anki editor can silently undo a wr
   - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
   - three presets of its own, copied from the parent deck's preset the first time, so no other deck's
     options ever change: new cards a day 5 (parent) · 1 (1 Openings and its subdecks) · 1 (0 Terminology) ·
-    2 (2 Puzzles) · 1 (3 Endgames) · 1 (4 Patterns),
+    2 (2 Puzzles) · 1 (3 Endgames) · 1 (4 Patterns) · 1 (5 Principles),
     new cards shown by ascending position
   - one note per card, matched by its Key (the position): a re-run updates, never duplicates; sync
     never deletes a note.
@@ -60,6 +60,7 @@ from derp_chess import twins  # noqa: E402
 from derp_chess import direction  # noqa: E402
 from derp_chess import endgames as endgames_mod  # noqa: E402
 from derp_chess import patterns as patterns_mod  # noqa: E402
+from derp_chess import principles as principles_mod  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
 from derp_chess.explorer import Explorer  # noqa: E402
 from derp_chess.tree import Card, Cut, build  # noqa: E402
@@ -69,8 +70,9 @@ MODEL = install_card.MODEL
 GATHER_ASCENDING = 1        # Anki deck options: new cards gathered by "ascending position"
 PRESET = {"parent": "Derp Chess", "openings": "Derp Chess · Openings", "terminology": "Derp Chess · Terminology",
           "puzzles": "Derp Chess · Puzzles", "endgames": "Derp Chess · Endgames",
-          "patterns": "Derp Chess · Patterns"}
-DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 2, "endgames": 1, "patterns": 1}
+          "patterns": "Derp Chess · Patterns", "principles": "Derp Chess · Principles"}
+DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 2, "endgames": 1, "patterns": 1,
+                  "principles": 1}
 RETIRED_TAG = "derp_chess::retired"
 INTRODUCED_PREFIX = "derp_chess::introduced::"
 DEFAULT_PUZZLES_PER_WEEK = 15
@@ -102,6 +104,7 @@ def preset_plan(parent: str, limits: dict) -> list[tuple[str, int, list[str]]]:
     plan.append((PRESET["puzzles"], limits["puzzles"], [under(parent, puzzles_mod.DECK)]))
     plan.append((PRESET["endgames"], limits["endgames"], [under(parent, endgames_mod.DECK)]))
     plan.append((PRESET["patterns"], limits["patterns"], [under(parent, patterns_mod.DECK)]))
+    plan.append((PRESET["principles"], limits["principles"], [under(parent, principles_mod.DECK)]))
     return plan
 
 
@@ -557,7 +560,7 @@ def stale_openings(openings: dict) -> str | None:
 
 
 def plan_recipe(s, scope):
-    scopes = ('openings', 'puzzles', 'endgames', 'patterns') if scope == 'all' else (scope,)
+    scopes = ('openings', 'puzzles', 'endgames', 'patterns', 'principles') if scope == 'all' else (scope,)
     return pipeline.digest({name: pipeline.recipe(s, name) for name in scopes})
 
 
@@ -607,13 +610,16 @@ def analyze(s, scope, rebuild_puzzles=False):
             if scope != 'all':
                 raise
             print(f'  ENDGAMES   skipped · {exc} · the rest still applies')
-    if scope in ('all', 'patterns'):
+    for name, mod in (('patterns', patterns_mod), ('principles', principles_mod)):
+        if scope not in ('all', name):
+            continue
         engine = Engine(sf['path'], sf['version'], sf['depth'], sf['threads'], base / 'cache' / 'stockfish')
         try:
-            result['patterns'] = {'notes': patterns_mod.build(engine, parent)}
+            result[name] = {'notes': (mod.build(engine, endgames_mod.Tablebase(base / 'cache' / 'tablebase'), parent)
+                                      if mod is principles_mod else mod.build(engine, parent))}
         finally:
             engine.close()
-        print(f"  PATTERNS   {len(result['patterns']['notes'])} cards · Stockfish searched {engine.searched} "
+        print(f"  {name.upper():<10} {len(result[name]['notes'])} cards · Stockfish searched {engine.searched} "
               f"(the rest saved)")
     if scope in ('all', 'openings'):
         try:
@@ -793,12 +799,14 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         if r.failures:
             return 1
         sync_order(anki, notes, dry_run, r, model=endgames_mod.MODEL, label='END ORDER')
-    if 'patterns' in result:
-        notes = result['patterns']['notes']
-        sync_notes(anki, notes, dry_run, r, model=endgames_mod.MODEL, label='PATTERNS')
+    for name, label, order in (('patterns', 'PATTERNS', 'PAT ORDER'), ('principles', 'PRINCIPLES', 'PRI ORDER')):
+        if name not in result:
+            continue
+        notes = result[name]['notes']
+        sync_notes(anki, notes, dry_run, r, model=endgames_mod.MODEL, label=label)
         if r.failures:
             return 1
-        sync_order(anki, notes, dry_run, r, model=endgames_mod.MODEL, label='PAT ORDER')
+        sync_order(anki, notes, dry_run, r, model=endgames_mod.MODEL, label=order)
     if r.failures or install_card.failures:
         return 1
     if not dry_run:
@@ -843,7 +851,7 @@ def main() -> int:
     stages = ap.add_mutually_exclusive_group()
     stages.add_argument('--analyze-only', action='store_true', help='save results without connecting to Anki')
     stages.add_argument('--apply-only', action='store_true', help='apply the saved plan; no downloads or engine searches')
-    ap.add_argument('--only', choices=('all', 'puzzles', 'openings', 'endgames', 'patterns'), default='all')
+    ap.add_argument('--only', choices=('all', 'puzzles', 'openings', 'endgames', 'patterns', 'principles'), default='all')
     ap.add_argument('--dry-run', action='store_true', help='preview Anki changes; local analysis/report files may be written')
     ap.add_argument('--rebuild-puzzles', action='store_true', help='explicitly review all eligible games again')
     args = ap.parse_args()

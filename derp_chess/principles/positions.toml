@@ -1,0 +1,76 @@
+# Principle cards (derp_chess/principles.py; PRD §12 "Principle cards"), in the order new cards come up.
+#
+# Each [[card]]: a position where one idea decides the move. `source` = a lichess puzzle id (the lichess puzzle
+# database, public domain), or "game" for a position from a lichess game. `kind` picks the grader: rook-ending
+# cards are graded by the tablebase, the rest by Stockfish. Same fields as endgames/positions.toml: `answer` is
+# one right move (SAN); `intro` must not name the idea (the front only says who is to move, as in a game); each
+# [[card.box]] is one box on the back, checked by endgames.claims() before the card is built, and the first one
+# names the idea.
+
+[[card]]
+key = "principle:trapped-M98Td"
+kind = "trapped"
+source = "M98Td"
+fen = "3r4/p2P1k2/1p6/5p2/P1PR4/3RP1Pq/1P3P2/6K1 w - - 0 36"
+answer = "Rh4"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Trapped piece. Rh4! hits their queen, and it has no safe square: h1, h2, g2 and f1 are your king's, g4 is the rook's, Qxg3+ meets fxg3 and Qxh4 meets gxh4. The best they have is Qg4 Rxg4: the queen for a rook. Before you chase a piece, count its safe squares."
+play = ["Rh4", "Qg4", "Rxg4", "fxg4"]
+arrows = [["d4", "h4"]]
+
+[[card]]
+key = "principle:guards-zHBLR"
+kind = "guards"
+source = "zHBLR"
+fen = "1k1b4/ppp2pp1/2p2n2/4B2b/8/2N2B2/PP3P1P/6K1 w - - 0 20"
+answer = "Bxf6"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Remove the guard. Your bishop on f3 and theirs on h5 attack each other, and theirs has one guard: the knight on f6. Bxf6! takes the guard, and after Bxf6, Bxh5 wins the bishop. You were two pawns down; now you have a piece for them."
+play = ["Bxf6", "Bxf6", "Bxh5"]
+arrows = [["f3", "h5"]]
+
+[[card.box]]
+mark = "x"
+text = "Bxh5? Nxh5: the knight takes back, so it is only a trade, and you stay two pawns down."
+play = ["Bxh5", "Nxh5"]
+arrows = []
+
+[[card]]
+key = "principle:ahead-threats"
+kind = "ahead"
+source = "game"
+fen = "4r2k/ppp3pp/3b1pq1/8/8/1B4BP/PP3P2/3RQ1K1 w - - 6 26"
+answer = "Qc3"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Check their threats. You are winning, and they have two: Rxe1+ wins your queen for a rook, and your bishop on g3 has only the f-pawn to guard it (Bxg3, and after fxg3 Qxg3+ their queen reaches your king). Qc3! answers both: it leaves the e-file, and along the third rank it guards g3."
+play = ["Qc3"]
+arrows = [["e8", "e1"], ["d6", "g3"]]
+
+[[card.box]]
+mark = "x"
+text = "Bc2? misses the threat: Rxe1+ wins your queen for a rook."
+play = ["Bc2", "Rxe1+"]
+arrows = []
+
+[[card]]
+key = "principle:rook-ending-cutoff"
+kind = "rook-ending"
+source = "game"
+fen = "8/8/8/R5p1/6k1/5r2/4K3/8 b - - 7 61"
+answer = "Rf6"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Cut the king off. Your rook on the f-file keeps their king from crossing toward your g-pawn. Every move that keeps the rook on that file and out of reach wins: Rf4, Rf6, Rf7, Rf8 (and Rg3, which cuts it off one file further). Kf4? lets Rxg5: if your king takes back, their king takes your rook on f3, and it is a draw."
+play = ["Rf6"]
+arrows = [["f3", "f1"]]
