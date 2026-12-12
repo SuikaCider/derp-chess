@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 31;
+  var VERSION = 32;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -835,17 +835,23 @@
     if (!box) return;
     var steps = parseCallout(field(el, 'Callout')).steps, hues = cardHues(steps);
     box.innerHTML = '';
-    // card v31: a card whose steps all carry a label (opening cards) shows them as one row of small buttons
-    // under the board's controls, the ✓ first, then the alternates, with one text box under the row for the
-    // tapped button's words; so every button is reachable without scrolling the board away
+    // card v31: a card whose steps all carry a label (opening cards) shows them as buttons under the board's
+    // controls, with one text box under them for the tapped button's words; so every button is reachable
+    // without scrolling the board away. v32: two rows: the card's own steps (the ✓ answer, and a trap card's
+    // boxes) share a full-width first row in larger buttons, the alternates sit in a second row below it
     var chips = steps.length > 0 && steps.every(function (s) { return s.label; });
-    var chipRow = null, chipText = null;
+    var chipMain = null, chipAlts = null, chipText = null;
     if (chips) {
-      chipRow = document.createElement('div');
-      chipRow.className = 'dc-chips';
+      chipMain = document.createElement('div');
+      chipMain.className = 'dc-chips dc-chips-main';
+      box.appendChild(chipMain);
+      if (steps.some(function (s) { return s.alt; })) {
+        chipAlts = document.createElement('div');
+        chipAlts.className = 'dc-chips dc-chips-alts';
+        box.appendChild(chipAlts);
+      }
       chipText = document.createElement('div');
       chipText.className = 'dc-chip-text';
-      box.appendChild(chipRow);
       box.appendChild(chipText);
     }
     var rows = steps.map(function (s, i) {
@@ -865,7 +871,7 @@
           ev.stopPropagation();
           if (s.play.length || s.arrows.length) run(i); else show(i);
         });
-        chipRow.appendChild(b);
+        (s.alt ? chipAlts : chipMain).appendChild(b);
         return b;
       }
       b.className = 'dc-step';

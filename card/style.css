@@ -295,6 +295,28 @@
   cursor: pointer;
   touch-action: manipulation;
 }
+/* v32: the card's own steps (the ✓ answer, a trap card's boxes) fill a first row of their own, larger */
+.dc-chips-main { flex-wrap: nowrap; }
+.dc .dc-steps .dc-chips-main button.dc-chip,
+.dc .dc-steps .dc-chips-main button.dc-chip:hover,
+.dc .dc-steps .dc-chips-main button.dc-chip:active,
+.dc .dc-steps .dc-chips-main button.dc-chip:focus {
+  flex: 1 1 0 !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  padding: 9px 10px !important;
+  border-radius: 10px !important;
+  font-size: 16px !important;
+  white-space: nowrap !important;
+}
+/* four or more own steps (a trap card with two ✗ boxes) share the row in smaller type */
+.dc .dc-steps .dc-chips-main button.dc-chip:first-child:nth-last-child(n+4),
+.dc .dc-steps .dc-chips-main button.dc-chip:first-child:nth-last-child(n+4) ~ button.dc-chip {
+  gap: 3px !important;
+  padding: 9px 4px !important;
+  font-size: 14px !important;
+}
+.dc-chips-main .dc-chip-icon, .dc-chips-main .dc-chip-icon svg { width: 17px; height: 17px; }
 .dc-chip-icon { display: inline-flex; width: 14px; height: 14px; }
 .dc-chip-icon svg { width: 14px; height: 14px; }
 .dc .dc-steps button.dc-chip.dc-chip-check { border-color: #2f6f3e !important; }
