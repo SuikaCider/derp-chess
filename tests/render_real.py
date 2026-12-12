@@ -105,11 +105,12 @@ def main() -> int:
                 keep = " ".join(cd.path).startswith(flt)
             if not keep:
                 continue
+            front = steps.front_lines(cd, puns[k], en, ex, s["band"]["ratings"])
             co, _, _ = direction.with_direction(cd, co, en, ex, s["band"]["strong_ratings"],
-                                             round(c["near_tie_pawns"] * 100), direction.load_notes())
+                                             round(c["near_tie_pawns"] * 100), direction.load_notes(),
+                                             s["band"]["ratings"], front)
             note = N.note(cd, "08 Chess", twins.text(tw[k]) if k in tw else "", co)
-            note["fields"]["Punishments"] = json.dumps(steps.front_lines(cd, puns[k], en, ex, s["band"]["ratings"]),
-                                                       ensure_ascii=False)
+            note["fields"]["Punishments"] = json.dumps(front, ensure_ascii=False)
             d = out / f"card{n}"
             render(d, "08 Chess::1 Openings", note["fields"], note["tags"])
             st = json.loads(co[1])["steps"]

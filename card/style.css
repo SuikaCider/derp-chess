@@ -269,6 +269,42 @@
 .dc-step-n.dc-mark-x { color: #f85149 !important; }
 .dc-step-n.dc-mark-check { color: #3fb950 !important; }
 
+/* the alternates (v30): one row, 'Also played:' then a small button per move, the move only; a tap plays its line and colours it */
+.dc-alts { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 2px; }
+.dc-alts-head { margin-right: 2px; font: 12px/1.3 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: #a3abb4; }
+.dc-alts-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.dc .dc-steps button.dc-alt,
+.dc .dc-steps button.dc-alt:hover,
+.dc .dc-steps button.dc-alt:active,
+.dc .dc-steps button.dc-alt:focus {
+  display: inline-block !important;
+  width: auto !important;
+  min-width: 44px !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 5px 9px !important;
+  border: 1px solid #2c333b !important;
+  border-radius: 999px !important;
+  background: #1c2026 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: #e3e7eb !important;
+  font: 600 13px/1.2 -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  text-align: center !important;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dc .dc-steps button.dc-alt.dc-alt-fine { border-color: #3fb950 !important; color: #7ee787 !important; }
+.dc .dc-steps button.dc-alt.dc-alt-worse { border-color: #d29922 !important; color: #f2cc60 !important; }
+.dc .dc-steps button.dc-alt.dc-alt-bad { border-color: #f85149 !important; color: #ff7b72 !important; }
+.dc .dc-steps button.dc-alt.dc-step-now { background: #2a2219 !important; }
+.dc-alt-text { padding: 8px 12px; border-radius: 10px; background: #1c2026; border-left: 3px solid #2c333b;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: #e3e7eb; }
+.dc-alt-text[hidden] { display: none !important; }
+.dc-alt-text.dc-alt-text-fine { border-left-color: #3fb950; }
+.dc-alt-text.dc-alt-text-worse { border-left-color: #d29922; }
+.dc-alt-text.dc-alt-text-bad { border-left-color: #f85149; }
+
 /* term cards (0 Terminology): front and back share one layout (name · board · move bubbles); the
    front's board waits dimmed at the start, the back plays the moves and fills the bubbles in */
 .dc-term-name { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px; text-align: center; }

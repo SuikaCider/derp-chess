@@ -166,23 +166,26 @@ def main() -> int:
     print("why this move")
     tie = D.why_text("Bc4", "near-tie", [("Bb5", 22), ("Bc4", 11), ("Nc3", 10)], {"Bc4": 41, "Bb5": 31}, 100, 30)
     check("near-tie: the tied moves, the answer first, then the strong-band shares",
-          tie == "Why Bc4: Stockfish rates Bc4, Bb5 and Nc3 about equal; of those, strong players (2000+) pick Bc4 most: 41% of games (Bb5 31%).", tie)
+          tie == "Stockfish rates Bc4, Bb5 and Nc3 about equal; of those, strong players (2000+) pick Bc4 most: 41% of games (Bb5 31%).", tie)
     clear = D.why_text("exd5", "stockfish", [("exd5", 50), ("e5", -20)], {}, 0, 30)
     check("clear best: the next choice and its gap in pawns",
-          clear == "Why exd5: Stockfish's clear best here; its next choice, e5, is 0.7 pawns worse.", clear)
+          clear == "exd5 is Stockfish's clear best: its next choice, e5, is 0.7 pawns worse.", clear)
     even = D.why_text("e5", "pinned", [("e5", 30), ("c5", 25), ("c6", 20)], {"e5": 300, "c5": 299}, 1000, 30)
     check("pinned with equal shares: says 'equally', never 'most'",
-          even == "Why e5: your chosen opening. Stockfish rates e5, c5 and c6 about equal; strong players (2000+) play e5 and c5 about equally: 30% of games each.", even)
+          even == "e5 is your chosen opening. Stockfish rates e5, c5 and c6 about equal; strong players (2000+) play e5 and c5 about equally: 30% of games each.", even)
     outside = D.why_text("f4", "pinned", [("Nf3", 40), ("f4", -50)], {}, 0, 30)
-    check("a one-ply continuation is the opponent's move, numbered, with no 'then' list",
-          D.steps(card("e4 e5 Nf3 Nc6", "Bc4"), FakeEngine(), OnePly(), [2000], 30, [], "Italian Game")[0][1]["text"]
-          == "Where it heads: What strong players do next: 3…Bc5.")
+    does = D.why_text("exd4", "stockfish", [("exd4", 0), ("d6", -60)], {}, 0, 30, "takes their pawn on d4.")
+    check("with what the move does: the move opens the sentence, then 'It's'",
+          does == "exd4 takes their pawn on d4. It's Stockfish's clear best: its next choice, d6, is 0.6 pawns worse.", does)
+    one = D.steps(card("e4 e5 Nf3 Nc6", "Bc4"), FakeEngine(), OnePly(), [2000], 30, [], "Italian Game")[0]
+    check("a one-ply continuation: the ✓ button plays the answer and that one reply",
+          len(one) == 1 and one[0]["play"][-2:] == ["f1c4", "f8c5"], one)
     check("a pinned move outside the tie says Stockfish prefers another", "Stockfish prefers Nf3" in outside, outside)
 
     print("strong continuation")
     ex = FakeExplorer()
-    check("follows the most-played move for six plies",
-          D.strong_line(board(ITALIAN), ex, [2000]) == ["Bc5", "c3", "Nf6", "d4", "exd4", "cxd4"])
+    check("follows the most-played move for up to eight plies (the table has seven)",
+          D.strong_line(board(ITALIAN), ex, [2000]) == ["Bc5", "c3", "Nf6", "d4", "exd4", "cxd4", "Bb4+"])
     check("stops where the strong band has too few games",
           D.strong_line(board(ITALIAN), ex, [2000], min_games=250) == ["Bc5", "c3", "Nf6"])
     check("numbering starts on Black's move with '…'",
@@ -208,51 +211,49 @@ def main() -> int:
     check("a piece move with no number", D.problems(dict(NOTE, text="then Bc5 comes"), after, "White", sans))
     check("squares in prose are not moves", D.problems(dict(NOTE, text="aims at f7 and d5"), after, "White", sans) == [])
 
-    print("the two steps")
+    print("the ✓ button")
     cd = card("e4 e5 Nf3 Nc6", "Bc4", how="pinned")
     co, bad, wait = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [NOTE])
     st = json.loads(co[1])["steps"]
-    check("a card with no callout gets tag '' and two steps", co[0] == "" and len(st) == 2 and bad == [] and not wait)
-    check("step 1 plays the answer (its arrows held), then strong players' next two moves; says what it does, then why",
-          st[0]["play"] == ["f1c4", "f8c5", "c2c3"] and st[0]["at"] == {"0": [["c4", "f7"]]}
-          and st[0]["text"].startswith("Why Bc4: aims at their pawn on f7, which only their king guards")
-          and " Your chosen opening. " in st[0]["text"], st[0])
+    check("a card with no callout gets tag '' and one ✓ button", co[0] == "" and len(st) == 1 and bad == [] and not wait
+          and st[0]["mark"] == "check")
+    check("it plays the answer (its arrows and the note's held), then strong players' whole continuation",
+          st[0]["play"] == ["f1c4", "f8c5", "c2c3", "g8f6", "d2d4", "e5d4", "c3d4", "c5b4"]
+          and st[0]["at"] == {"0": [["c4", "f7"]]}, st[0])
+    check("its words: what the move does, why, then the note; no list of strong players' moves",
+          st[0]["text"].startswith("Bc4 aims at their pawn on f7, which only their king guards")
+          and " It's your chosen opening. " in st[0]["text"] and st[0]["text"].endswith(NOTE["text"])
+          and "What strong players do next" not in st[0]["text"], st[0]["text"])
     ws = D.why_step("t", chess.Move.from_uci("h7h6"), [["h6", "g5"]],
                     {"post": ["c1g5", "h6g5"], "post_at": [["g5", "f6"]]}, chess.Board(), [])
-    check("step 1 shows the threat after the answer, then takes it back",
+    check("the button shows the threat after the answer, then takes it back",
           ws["play"] == ["h7h6", "c1g5", "h6g5", "-2"] and ws["at"] == {"0": [["h6", "g5"]], "1": [["g5", "f6"]], "3": [["h6", "g5"]]}
           and ws["arrows"] == [["h6", "g5"]], ws)
     ws = D.why_step("t", chess.Move.from_uci("g8f6"), [], {"pre": ["f3f7"], "pre_at": [["f3", "f7"]]}, chess.Board(), [])
-    check("step 1 shows the mate it stops before the answer, then takes it back",
+    check("the button shows the mate it stops before the answer, then takes it back",
           ws["play"] == ["f3f7", "-1", "g8f6"] and ws["at"] == {"0": [["f3", "f7"]]}, ws)
-    check("step 2: the note, then what strong players do next",
-          st[1]["text"] == "Where it heads: " + NOTE["text"] + " What strong players do next: c3, then d4 (3…Bc5 4.c3 Nf6 5.d4 exd4 6.cxd4).",
-          st[1]["text"])
-    check("step 2 starts after the answer, plays the line, holds the note's arrows first",
-          st[1]["setup"] == ["f1c4"] and st[1]["play"][:2] == ["f8c5", "c2c3"] and st[1]["at"] == {"-1": [["c4", "f7"]]})
     old = ("danger", json.dumps({"kind": "danger", "steps": [{"text": "d", "setup": [], "play": [], "arrows": []}]}))
     co2, _, _ = D.with_direction(cd, old, FakeEngine(), ex, [2000], 30, [NOTE])
     check("a card's own steps stay first, its tag kept",
-          co2[0] == "danger" and [s["text"] for s in json.loads(co2[1])["steps"]][0] == "d" and len(json.loads(co2[1])["steps"]) == 3)
+          co2[0] == "danger" and [s["text"] for s in json.loads(co2[1])["steps"]][0] == "d" and len(json.loads(co2[1])["steps"]) == 2)
     tick = ("opportunity", json.dumps({"kind": "opportunity", "steps": [
         {"text": "This card's move takes it.", "mark": "check", "setup": [], "play": ["f1c4", "f8c5", "c2c3"], "arrows": []}]}))
     st4 = json.loads(D.with_direction(cd, tick, FakeEngine(), ex, [2000], 30, [NOTE])[0][1])["steps"]
-    check("a ✓ box says what the move does: step 1 keeps only the numbers and plays only the answer",
-          st4[1]["text"].startswith("Why Bc4: your chosen opening.") and st4[1]["play"] == ["f1c4"], st4[1])
-    check("a box that already plays strong players' first moves: step 2 keeps the note, no line, no play",
-          st4[2]["text"] == "Where it heads: " + NOTE["text"] and st4[2]["play"] == [] and st4[2]["arrows"] == [["c4", "f7"]], st4[2])
+    check("after a ✓ box that explains the move and plays strong players' first moves: numbers and note only, plays only the answer",
+          st4[1]["text"].startswith("Bc4 is your chosen opening.") and st4[1]["text"].endswith(NOTE["text"])
+          and st4[1]["play"] == ["f1c4"], st4[1])
     wrong = dict(NOTE, arrows=[["c4", "g8", "mine"]])
     co3, bad3, _ = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [wrong])
     check("a note failing its check is left off; the strong line stays",
-          bad3 and NOTE["text"] not in json.loads(co3[1])["steps"][1]["text"]
-          and "What strong players do next" in json.loads(co3[1])["steps"][1]["text"])
+          bad3 and NOTE["text"] not in json.loads(co3[1])["steps"][0]["text"]
+          and len(json.loads(co3[1])["steps"][0]["play"]) == 8)
     check("the opening's name after the answer comes from the explorer", D.opening_after(cd, ex, [2000]) == "Italian Game")
 
     print("explorer unreachable")
     down = Down()
     check("explorer down: no line (None), the card waits", D.strong_line(board(ITALIAN), down, [2000]) is None)
     check("saved answers still give the full line",
-          D.strong_line(board(ITALIAN), Down(saved=True), [2000]) == ["Bc5", "c3", "Nf6", "d4", "exd4", "cxd4"])
+          D.strong_line(board(ITALIAN), Down(saved=True), [2000]) == ["Bc5", "c3", "Nf6", "d4", "exd4", "cxd4", "Bb4+"])
     refused = Down()
     refused.moves = lambda b, r: (_ for _ in ()).throw(E.ExplorerTokenError("refused"))
     check("a refused token is not an outage: it stops sync", raises(lambda: D.strong_line(board(ITALIAN), refused, [2000]),
@@ -267,8 +268,8 @@ def main() -> int:
     explorer_checks()
     co4, bad4, wait4 = D.with_direction(cd, None, FakeEngine(), Down(), [2000], 30, [NOTE])
     st4 = json.loads(co4[1])["steps"]
-    check("a waiting card keeps step 1 and its note, with no line yet, and says it waits",
-          wait4 and len(st4) == 2 and st4[1]["text"] == "Where it heads: " + NOTE["text"] and st4[1]["play"] == [])
+    check("a waiting card keeps the button and its note, plays only the answer, and says it waits",
+          wait4 and len(st4) == 1 and st4[0]["text"].endswith(NOTE["text"]) and st4[0]["play"] == ["f1c4"], st4)
 
     print("a later sync rebuilds while cards wait")
     import sync
@@ -325,12 +326,12 @@ def main() -> int:
         def top(self, b):
             return [("exd4", 0), ("d6", -60)]
     gst = D.steps(gcard, Eng(), strong, [2000], 30, [], "Center Game")[0]
-    check("the card's step 2 ends with the sentence, after strong players' line",
-          gst[1]["text"].endswith("(3.c3 dxc3 4.Bc4 cxb2 5.Bxb2 Bb4+). This is the Danish Gambit: White gives up 3 pawns and wins back 1, hoping for fast development and an attack. You end up 2 pawns ahead."),
-          gst[1]["text"])
+    check("the ✓ button ends with the gambit's sentence",
+          gst[0]["text"].endswith(". This is the Danish Gambit: White gives up 3 pawns and wins back 1, hoping for fast development and an attack. You end up 2 pawns ahead."),
+          gst[0]["text"])
     told = dict(NOTE, side="Black", name="Center Game", text="The Danish Gambit gives pawns for fast development.", arrows=[])
     gst2 = D.steps(gcard, Eng(), strong, [2000], 30, [told], "Center Game")[0]
-    check("a note that already says gambit: said once, no sentence", gst2[1]["text"].lower().count("gambit") == 1, gst2[1]["text"])
+    check("a note that already says gambit: said once, no sentence", gst2[0]["text"].lower().count("gambit") == 1, gst2[0]["text"])
 
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")

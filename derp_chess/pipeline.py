@@ -28,7 +28,8 @@ def recipe(settings: dict, scope: str) -> str:
         return digest({'format': FORMAT, 'code': code, 'stockfish': settings.get('stockfish', {}),
                        'parent': settings['anki']['parent_deck'].strip()})
     names = ('puzzles', 'punish', 'steps', 'notes', 'engine', 'pipeline') if scope == 'puzzles' else (
-        'tree', 'notes', 'terms', 'twins', 'steps', 'punish', 'engine', 'pipeline', 'direction', 'explorer')
+        'tree', 'notes', 'terms', 'twins', 'steps', 'punish', 'engine', 'pipeline', 'direction', 'explorer',
+        'alternates', 'purpose')
     code = {n: hashlib.sha256((package / f'{n}.py').read_bytes()).hexdigest() for n in names}
     if scope == 'openings':
         orchestration = (package.parent / 'sync.py').read_text()

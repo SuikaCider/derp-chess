@@ -517,13 +517,14 @@ def build_openings(s, games):
         for cd in white + black:
             k = notes_mod.card_key(cd)
             co = steps_mod.callout(cd, engine, explorer, s['band']['ratings'], puns)
+            front[k] = steps_mod.front_lines(cd, puns[k], engine, explorer, s['band']['ratings'])
             callouts[k], left_off, waiting = direction.with_direction(cd, co, engine, explorer, s['band']['strong_ratings'],
-                                                             round(c['near_tie_pawns'] * 100), dir_notes)
+                                                             round(c['near_tie_pawns'] * 100), dir_notes,
+                                                             s['band']['ratings'], front[k])
             for why in left_off:
                 print(f'  DIRECTION  {notes_mod.numbered(cd.path)} · note left off: {why}', flush=True)
             if waiting:
                 pending.append(k)
-            front[k] = steps_mod.front_lines(cd, puns[k], engine, explorer, s['band']['ratings'])
     finally:
         engine.close()
     if pending:

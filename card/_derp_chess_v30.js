@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 29;
+  var VERSION = 30;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -763,6 +763,8 @@
   // plus `setup` (no animation), plays `play` move by move, then draws `arrows` ([[from, to], …]). Optional:
   // `undo` = start that many half-moves before the card's position; `at` = {move index: arrows} drawn and
   // held right after that move ("-1" = before the first); `mark` = 'x' / 'check' shows ✗ / ✓ for the number.
+  // `alt` = an alternate move (v30): a small button showing only `label`, in a row under the other steps;
+  // a tap plays its line, then shows `text` under the row and colours the button by `tone` (fine / worse / bad).
   function parseCallout(text) {
     var t = String(text || '').trim();
     if (!t) return { steps: [] };
@@ -770,7 +772,8 @@
     try {
       var c = JSON.parse(t);
       return { kind: c.kind || '', steps: (c.steps || []).map(function (s) {
-        return { text: String(s.text || ''), setup: s.setup || [], play: s.play || [], arrows: s.arrows || [], undo: s.undo || 0, at: s.at || {}, mark: s.mark || '' };
+        return { text: String(s.text || ''), setup: s.setup || [], play: s.play || [], arrows: s.arrows || [], undo: s.undo || 0, at: s.at || {}, mark: s.mark || '',
+                 alt: !!s.alt, label: String(s.label || ''), tone: String(s.tone || '') };
       }) };
     } catch (e) { return { steps: [] }; }
   }
@@ -831,11 +834,34 @@
     if (!box) return;
     var steps = parseCallout(field(el, 'Callout')).steps, hues = cardHues(steps);
     box.innerHTML = '';
+    var altRow = null, altText = null;
+    if (steps.some(function (s) { return s.alt; })) {
+      var altBox = document.createElement('div');
+      altBox.className = 'dc-alts';
+      var altHead = document.createElement('div');
+      altHead.className = 'dc-alts-head';
+      altHead.textContent = 'Also played:';
+      altRow = document.createElement('div');
+      altRow.className = 'dc-alts-row';
+      altText = document.createElement('div');
+      altText.className = 'dc-alt-text';
+      altText.hidden = true;
+      altRow.appendChild(altHead);
+      altBox.appendChild(altRow);
+      altBox.appendChild(altText);
+    }
     var rows = steps.map(function (s, i) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'dc-step';
       b.setAttribute('data-act', 'step' + i);
+      if (s.alt) {
+        b.className = 'dc-alt';
+        b.textContent = s.label;
+        b.addEventListener('click', function (ev) { ev.stopPropagation(); run(i); });
+        altRow.appendChild(b);
+        return b;
+      }
+      b.className = 'dc-step';
       var n = document.createElement('span');
       n.className = 'dc-step-n';
       var live = s.play.length || s.arrows.length;
@@ -852,9 +878,11 @@
       box.appendChild(b);
       return b;
     });
+    if (altRow) box.appendChild(altRow.parentNode);
     var cur = null;
     stepsOff = function () {
       rows.forEach(function (r) { r.classList.remove('dc-step-now'); });
+      if (altText) altText.hidden = true;
       cur = null;
       controls(el, false);
     };
@@ -869,6 +897,12 @@
       token++;
       stepsOff();
       rows[i].classList.add('dc-step-now');
+      if (s.alt) {
+        if (s.tone) rows[i].classList.add('dc-alt-' + s.tone);
+        colourWords(altText, s.text, hues);
+        altText.className = 'dc-alt-text' + (s.tone ? ' dc-alt-text-' + s.tone : '');
+        altText.hidden = false;
+      }
       drawArrows(board, []);
       var origin = s.undo ? playMoves(card.line.slice(0, card.line.length - s.undo)) : card.start;
       var from = playMoves(s.setup, origin), last = s.setup[s.setup.length - 1] || card.line[card.line.length - 1 - s.undo] || null;

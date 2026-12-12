@@ -1,9 +1,10 @@
-"""Direction: two step buttons on an opening card's back (PRD §12 "Direction").
-
-1. **Why <move>** — from the data the card was built from: Stockfish's clear best, or, on a near-tie,
-   which of the tied moves strong players (the 2000+ band) choose most.
-2. **Where it heads** — the opening family's note (openings/direction-notes.toml, one per side and
-   name) and what strong players do next: the strong band's most-played continuation.
+"""Direction: the ✓ button on an opening card's back (PRD §12 "Direction"; one button since card v30, which
+replaced "1. next move" and "2. fuller continuation" as redundant). Its words: what the move does (purpose.py),
+then why it, from the data the card was built from (Stockfish's clear best, or, on a near-tie, which of the
+tied moves strong players, the 2000+ band, choose most), then the opening family's note
+(openings/direction-notes.toml, one per side and name) and a gambit's sentence. A tap plays the move and
+strong players' continuation (the strong band's most-played moves). The buttons under it, one per move
+players at the user's level also choose, are alternates.py's.
 
 A note is checked on every card it lands on (`problems`): each arrow it draws starts on a piece of the
 side it names and attacks its target on the card's board, and every move it names (always numbered,
@@ -23,7 +24,7 @@ from . import punish, purpose
 from .explorer import ExplorerDown
 
 NOTES_FILE = Path(__file__).parent / "openings" / "direction-notes.toml"
-LINE_PLIES = 6           # how far the strong continuation is followed
+LINE_PLIES = 8           # how far the strong continuation is followed
 LINE_MIN_GAMES = 50      # a position with fewer strong-band games ends it
 SHARE_MIN_GAMES = 50     # below this many strong-band games at the position, no percentages
 SHARE_MIN_PERCENT = 5    # nor when the answer's own share is below this
@@ -150,36 +151,42 @@ def _listed(names: list[str]) -> str:
 
 
 def why_text(answer: str, how: str, top: list[tuple[str, int]], strong_games: dict[str, int],
-             strong_total: int, tie_cp: int) -> str:
-    """Step 1's words. `top` = Engine.top at the card's position; `strong_games` = {san: games}."""
+             strong_total: int, tie_cp: int, does: str = "") -> str:
+    """The ✓ button's first words: "exd4 takes their pawn on d4. It's Stockfish's clear best: its next
+    choice, d6, is 0.6 pawns worse." `top` = Engine.top at the card's position; `strong_games` = {san:
+    games}; `does` = what the move does (purpose.scene, a sentence without its subject), or ""."""
     best = top[0][1]
     tied = [san for san, cp in top if best - cp <= tie_cp]
     pct = lambda san: round(100 * strong_games.get(san, 0) / strong_total) if strong_total else 0
-    lead = f"Why {answer}: " + ("your chosen opening. " if how == "pinned" else "")
+    said = [f"{answer} {does}"] if does else []
+    subject = lambda: "It's" if said else f"{answer} is"
+    if how == "pinned":
+        said.append(f"{subject()} your chosen opening.")
     if answer not in tied:
-        return lead + f"Stockfish prefers {top[0][0]} here; {answer} is the move your repertoire plays."
-    if len(tied) == 1:
+        said.append(f"Stockfish prefers {top[0][0]} here; {answer} is the move your repertoire plays.")
+    elif len(tied) == 1:
         if len(top) < 2:
-            return lead + "Stockfish's clear best here."
-        gap = (best - top[1][1]) / 100
-        return lead + f"Stockfish's clear best here; its next choice, {top[1][0]}, is {gap:.1f} pawns worse."
-    others = [s for s in tied if s != answer]
-    alt = max(others, key=lambda s: strong_games.get(s, 0))
-    rate = f"Stockfish rates {_listed([answer] + others)} about equal; "
-    if strong_total < SHARE_MIN_GAMES or pct(answer) < SHARE_MIN_PERCENT:
-        return lead + rate + "strong players (2000+) rarely reach this position, so their choice says little here."
-    if pct(answer) == pct(alt):
-        return lead + rate + f"strong players (2000+) play {answer} and {alt} about equally: {pct(answer)}% of games each."
-    return lead + rate + f"of those, strong players (2000+) pick {answer} most: {pct(answer)}% of games ({alt} {pct(alt)}%)."
-
-
-NEXT_PLIES = 2          # the Why step plays on: their usual reply and your next move (strong players')
+            said.append(f"{subject()} Stockfish's clear best here.")
+        else:
+            gap = (best - top[1][1]) / 100
+            said.append(f"{subject()} Stockfish's clear best: its next choice, {top[1][0]}, is {gap:.1f} pawns worse.")
+    else:
+        others = [s for s in tied if s != answer]
+        alt = max(others, key=lambda s: strong_games.get(s, 0))
+        rate = f"Stockfish rates {_listed([answer] + others)} about equal; "
+        if strong_total < SHARE_MIN_GAMES or pct(answer) < SHARE_MIN_PERCENT:
+            said.append(rate + "strong players (2000+) rarely reach this position, so their choice says little here.")
+        elif pct(answer) == pct(alt):
+            said.append(rate + f"strong players (2000+) play {answer} and {alt} about equally: {pct(answer)}% of games each.")
+        else:
+            said.append(rate + f"of those, strong players (2000+) pick {answer} most: {pct(answer)}% of games ({alt} {pct(alt)}%).")
+    return " ".join(said)
 
 
 def why_step(text: str, answer: chess.Move, arrows: list, show: dict, after: chess.Board, nxt: list[str]) -> dict:
-    """Step 1 as the card plays it: the threat the answer stops (played, held with its arrows, taken back),
-    the answer (held with its arrows), the threat it now meets (played, taken back), then `nxt`, the strong
-    players' next moves. "-N" in `play` = back N moves (card script v22)."""
+    """The ✓ button as the card plays it: the threat the answer stops (played, held with its arrows, taken
+    back), the answer (held with its arrows), the threat it now meets (played, taken back), then `nxt`, the
+    strong players' continuation. "-N" in `play` = back N moves (card script v22)."""
     play, at = [], {}
     if show.get("pre"):
         play += show["pre"]
@@ -200,7 +207,7 @@ def why_step(text: str, answer: chess.Move, arrows: list, show: dict, after: che
         play.append(m.uci())
         b.push(m)
     final = [] if nxt else arrows
-    return {"text": text, "setup": [], "play": play, "arrows": final, "at": at}
+    return {"mark": "check", "text": text, "setup": [], "play": play, "arrows": final, "at": at}
 
 
 def pick_note(notes: list[dict], side: str, name: str) -> dict | None:
@@ -234,32 +241,26 @@ def problems(note: dict, board: chess.Board, side: str, sans: list[str]) -> list
 
 def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[dict],
           name: str, own: list[dict] = ()) -> tuple[list[dict], list[str], bool]:
-    """(the two Direction steps for the Callout JSON, problems of the note left off this card,
-    whether its strong line is still waiting for the explorer).
+    """(the ✓ button for the Callout JSON, in a list; problems of the note left off this card; whether its
+    strong line is still waiting for the explorer).
     `name` = the opening's name once the answer is played; `own` = the card's own steps (steps.callout).
-    Each thing is said and played once per card: a ✓ box already says what the answer does and plays its
-    line, so then step 1 is the numbers only; strong players' line is left out of step 2 when a box
-    before it already plays its first moves after the answer."""
+    Each thing is said and played once per card: a ✓ box already says what the answer does,
+    so then the button leaves that out; and it plays only the answer when a box before it already plays
+    strong players' first moves after it."""
     board = chess.Board()
     for san in card.path:
         board.push_san(san)
     total, moves = explorer.moves(board, strong)
-    why = why_text(card.answer, card.how, engine.top(board), {m["san"]: m["games"] for m in moves},
-                   total, tie_cp)
     answer = board.parse_san(card.answer)
     explained = any(s.get("mark") == "check" for s in own)
     does, does_arrows, show = ("", [], {}) if explained else purpose.scene(board, answer)
-    if does:
-        lead = f"Why {card.answer}: "
-        assert why.startswith(lead), why
-        rest = why[len(lead):]
-        why = lead + does + " " + rest[:1].upper() + rest[1:]
+    why = why_text(card.answer, card.how, engine.top(board), {m["san"]: m["games"] for m in moves},
+                   total, tie_cp, does)
     after = board.copy()
     after.push(answer)
     line = strong_line(after, explorer, strong)
     pending = line is None
     line = line or []
-    out = [why_step(why, answer, does_arrows, show, after, [] if explained else line[:NEXT_PLIES])]
     b, line_uci = after.copy(), []
     for san in line:
         line_uci.append(b.parse_san(san).uci())
@@ -273,26 +274,16 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
         bad = problems(note, after, card.side, list(card.path) + [card.answer] + line)
         if bad:
             note = None
-    words = [note["text"]] if note else []
-    if line and not shown:
-        mine = line[1::2][:2]
-        seq = numbered_from(len(card.path) + 1, line)
-        words.append(f"What strong players do next: {', then '.join(mine)} ({seq})." if mine
-                     else f"What strong players do next: {seq}.")
-    said = " ".join([why] + words + [st.get("text", "") for st in own]).lower()
+    words = [why] + ([note["text"]] if note else [])
+    said = " ".join(words + [st.get("text", "") for st in own]).lower()
     gambit = gambit_text(board, answer, line, explorer, strong, card.side) if line and "gambit" not in said else ""
     if gambit:
         words.append(gambit)
-    if words:
-        play = [] if shown else line_uci
-        arrows = [[f, t] for f, t, _ in note["arrows"]] if note else []
-        if play:
-            out.append({"text": "Where it heads: " + " ".join(words), "setup": [answer.uci()], "play": play,
-                        "arrows": [], "at": {"-1": arrows} if arrows else {}})
-        else:
-            out.append({"text": "Where it heads: " + " ".join(words), "setup": [answer.uci()], "play": [],
-                        "arrows": arrows})
-    return out, bad, pending
+    arrows = list(does_arrows)
+    for a in ([[f, t] for f, t, _ in note["arrows"]] if note else []):
+        if a not in arrows:
+            arrows.append(a)
+    return [why_step(" ".join(words), answer, arrows, show, after, [] if shown else line)], bad, pending
 
 
 def opening_after(card, explorer, strong: list[int]) -> str:
@@ -306,13 +297,19 @@ def opening_after(card, explorer, strong: list[int]) -> str:
 
 
 def with_direction(card, callout: tuple[str, str] | None, engine, explorer, strong: list[int], tie_cp: int,
-                   notes: list[dict]) -> tuple[tuple[str, str], list[str], bool]:
-    """The card's (tag, Callout JSON) with the Direction steps after its own steps; a card with no
-    callout gets tag "" (no tag). Then: why its note was left off (empty = none), and whether its
-    strong line waits for the explorer."""
+                   notes: list[dict], band: list[int] | None = None,
+                   front: list[dict] = ()) -> tuple[tuple[str, str], list[str], bool]:
+    """The card's (tag, Callout JSON): its own steps, the ✓ button, then (with `band`, the user's rating
+    groups) the alternate buttons (alternates.py; `front` = the card's front punishments). A card with no
+    callout gets tag "" (no tag). Then: why its note was left off (empty = none), and whether its strong
+    line waits for the explorer."""
+    from . import alternates                     # it uses this module's strong line
     tag, data = callout if callout else ("", '{"kind": "", "steps": []}')
     co = json.loads(data)
-    extra, bad, pending = steps(card, engine, explorer, strong, tie_cp, notes, opening_after(card, explorer, strong),
-                                co["steps"])
+    name = opening_after(card, explorer, strong)
+    extra, bad, pending = steps(card, engine, explorer, strong, tie_cp, notes, name, co["steps"])
+    if band is not None:
+        skip = {s["play"][0] for s in co["steps"] if s.get("mark") == "x" and not s.get("setup") and s.get("play")}
+        extra += alternates.for_card(card, engine, explorer, band, strong, tie_cp, list(front), skip, name)
     co["steps"] = co["steps"] + extra
     return (tag, json.dumps(co, ensure_ascii=False)), bad, pending
