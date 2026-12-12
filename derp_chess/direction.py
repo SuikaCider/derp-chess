@@ -311,5 +311,33 @@ def with_direction(card, callout: tuple[str, str] | None, engine, explorer, stro
     if band is not None:
         skip = {s["play"][0] for s in co["steps"] if s.get("mark") == "x" and not s.get("setup") and s.get("play")}
         extra += alternates.for_card(card, engine, explorer, band, strong, tie_cp, list(front), skip, name)
-    co["steps"] = co["steps"] + extra
+    co["steps"] = label_steps(card, co.get("kind", ""), co["steps"] + extra, len(co["steps"]))
     return (tag, json.dumps(co, ensure_ascii=False)), bad, pending
+
+
+KIND_LABEL = {"danger": "Trap", "opportunity": "Chance", "mistake": "Mistake"}
+
+
+def label_steps(card, kind: str, steps: list[dict], own: int) -> list[dict]:
+    """Each step gets the short `label` its button in the card's button row shows (card v31): a ✗ box the move
+    it plays first ("4.Nxe5"); the ✓ button the card's move ("3.Bc4"); any other box of the card's own (the
+    first `own` steps) its kind ("Trap", "Chance"). An alternate keeps its move."""
+    from .notes import move_label
+    base = chess.Board()
+    for san in card.path:
+        base.push_san(san)
+    out = []
+    for i, s in enumerate(steps):
+        s = dict(s)
+        if not s.get("label"):
+            if i >= own:
+                s["label"] = move_label(base.ply(), card.answer)
+            elif s.get("mark") == "x" and s.get("play") and not s.get("undo"):
+                b = base.copy()
+                for u in s.get("setup", []):
+                    b.push_uci(u)
+                s["label"] = move_label(b.ply(), b.san(chess.Move.from_uci(s["play"][0])))
+            else:
+                s["label"] = KIND_LABEL.get(kind, "Why")
+        out.append(s)
+    return out

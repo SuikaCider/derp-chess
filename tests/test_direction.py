@@ -333,6 +333,16 @@ def main() -> int:
     gst2 = D.steps(gcard, Eng(), strong, [2000], 30, [told], "Center Game")[0]
     check("a note that already says gambit: said once, no sentence", gst2[0]["text"].lower().count("gambit") == 1, gst2[0]["text"])
 
+    print("button labels (card v31)")
+    lab = D.label_steps(card("e4 e5 Nf3 Nc6", "Bc4"), "danger",
+                        [{"mark": "check", "text": "3…Nd4 sets a trap.", "play": ["f1c4"], "setup": []},
+                         {"mark": "x", "text": "The trap: …", "play": ["f3e5", "d8g5"], "setup": []},
+                         {"mark": "x", "text": "The best you can do …", "play": ["e1g1"], "setup": ["f1c4", "g8f6"]},
+                         {"mark": "check", "text": "Bc4 aims at f7.", "play": ["f1c4"], "setup": []},
+                         {"alt": True, "label": "3.Bb5", "mark": "", "text": "…", "play": ["f1b5"], "setup": []}], 3)
+    check("labels: the card's kind, a ✗ box's first move, the ✓ button's move, an alternate's own",
+          [s["label"] for s in lab] == ["Trap", "3.Nxe5", "4.O-O", "3.Bc4", "3.Bb5"], [s["label"] for s in lab])
+
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")
     return 1 if failed else 0

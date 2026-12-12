@@ -130,7 +130,9 @@ def main() -> int:
     bait = ("mistake", json.dumps({"kind": "mistake", "steps": [{"mark": "x", "text": "m", "setup": [], "play": ["f7f6", "f3e5"], "arrows": []}]}))
     st2 = json.loads(D.with_direction(cd, bait, type("E", (), {"top": lambda s, b: [("Nc6", -30)], "line": Engine().line})(),
                                       Both(), [2000], 30, [], [1000], FRONT)[0][1])["steps"]
-    check("a common-mistake box's move gets no second button", "2…f6" not in [s.get("label") for s in st2])
+    check("a common-mistake box's move gets no second button (only the box's own, labelled with it: card v31)",
+          [s.get("label") for s in st2 if s.get("alt")].count("2…f6") == 0
+          and [s["label"] for s in st2 if s.get("mark") == "x"] == ["2…f6"], [(s.get("label"), s.get("alt")) for s in st2])
 
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")

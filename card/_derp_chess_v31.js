@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 30;
+  var VERSION = 31;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -763,8 +763,9 @@
   // plus `setup` (no animation), plays `play` move by move, then draws `arrows` ([[from, to], …]). Optional:
   // `undo` = start that many half-moves before the card's position; `at` = {move index: arrows} drawn and
   // held right after that move ("-1" = before the first); `mark` = 'x' / 'check' shows ✗ / ✓ for the number.
-  // `alt` = an alternate move (v30): a small button showing only `label`, in a row under the other steps;
-  // a tap plays its line, then shows `text` under the row and colours the button by `tone` (fine / worse / bad).
+  // `label` = the step's short button name (v31: opening cards show every step as a button in one row, words
+  // in one box under it); `alt` = an alternate move (v30), whose button, once tapped, takes the colour of
+  // `tone` (fine / worse / bad).
   function parseCallout(text) {
     var t = String(text || '').trim();
     if (!t) return { steps: [] };
@@ -834,31 +835,37 @@
     if (!box) return;
     var steps = parseCallout(field(el, 'Callout')).steps, hues = cardHues(steps);
     box.innerHTML = '';
-    var altRow = null, altText = null;
-    if (steps.some(function (s) { return s.alt; })) {
-      var altBox = document.createElement('div');
-      altBox.className = 'dc-alts';
-      var altHead = document.createElement('div');
-      altHead.className = 'dc-alts-head';
-      altHead.textContent = 'Also played:';
-      altRow = document.createElement('div');
-      altRow.className = 'dc-alts-row';
-      altText = document.createElement('div');
-      altText.className = 'dc-alt-text';
-      altText.hidden = true;
-      altRow.appendChild(altHead);
-      altBox.appendChild(altRow);
-      altBox.appendChild(altText);
+    // card v31: a card whose steps all carry a label (opening cards) shows them as one row of small buttons
+    // under the board's controls, the ✓ first, then the alternates, with one text box under the row for the
+    // tapped button's words; so every button is reachable without scrolling the board away
+    var chips = steps.length > 0 && steps.every(function (s) { return s.label; });
+    var chipRow = null, chipText = null;
+    if (chips) {
+      chipRow = document.createElement('div');
+      chipRow.className = 'dc-chips';
+      chipText = document.createElement('div');
+      chipText.className = 'dc-chip-text';
+      box.appendChild(chipRow);
+      box.appendChild(chipText);
     }
     var rows = steps.map(function (s, i) {
       var b = document.createElement('button');
       b.type = 'button';
       b.setAttribute('data-act', 'step' + i);
-      if (s.alt) {
-        b.className = 'dc-alt';
-        b.textContent = s.label;
-        b.addEventListener('click', function (ev) { ev.stopPropagation(); run(i); });
-        altRow.appendChild(b);
+      if (chips) {
+        b.className = 'dc-chip' + (s.alt ? ' dc-chip-alt' : ' dc-chip-' + (s.mark || 'n'));
+        if (!s.alt && (s.mark === 'x' || s.mark === 'check')) {
+          var ic = document.createElement('span');
+          ic.className = 'dc-chip-icon';
+          ic.innerHTML = s.mark === 'check' ? CHECK_SVG : X_SVG;
+          b.appendChild(ic);
+        }
+        b.appendChild(document.createTextNode(s.label));
+        b.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          if (s.play.length || s.arrows.length) run(i); else show(i);
+        });
+        chipRow.appendChild(b);
         return b;
       }
       b.className = 'dc-step';
@@ -878,11 +885,18 @@
       box.appendChild(b);
       return b;
     });
-    if (altRow) box.appendChild(altRow.parentNode);
+    function show(i) {
+      var s = steps[i];
+      rows.forEach(function (r) { r.classList.remove('dc-step-now'); });
+      rows[i].classList.add('dc-step-now');
+      if (s.alt && s.tone) rows[i].classList.add('dc-alt-' + s.tone);
+      colourWords(chipText, s.text, hues);
+      chipText.className = 'dc-chip-text dc-chip-text-' + (s.alt ? (s.tone || 'n') : (s.mark || 'n'));
+    }
+    if (chips) show(0);
     var cur = null;
     stepsOff = function () {
       rows.forEach(function (r) { r.classList.remove('dc-step-now'); });
-      if (altText) altText.hidden = true;
       cur = null;
       controls(el, false);
     };
@@ -896,13 +910,7 @@
       clearTimers();
       token++;
       stepsOff();
-      rows[i].classList.add('dc-step-now');
-      if (s.alt) {
-        if (s.tone) rows[i].classList.add('dc-alt-' + s.tone);
-        colourWords(altText, s.text, hues);
-        altText.className = 'dc-alt-text' + (s.tone ? ' dc-alt-text-' + s.tone : '');
-        altText.hidden = false;
-      }
+      if (chips) show(i); else rows[i].classList.add('dc-step-now');
       drawArrows(board, []);
       var origin = s.undo ? playMoves(card.line.slice(0, card.line.length - s.undo)) : card.start;
       var from = playMoves(s.setup, origin), last = s.setup[s.setup.length - 1] || card.line[card.line.length - 1 - s.undo] || null;
