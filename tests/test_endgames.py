@@ -172,7 +172,7 @@ class EndgameTests(unittest.TestCase):
         self.assertEqual(last["play"][0], "c3c5")                             # starts with the card's answer
         self.assertEqual(last["text"], "Play it out: mate in 3.")
         self.assertEqual(len(by["endgame:stalemate-qk-b8"]), 2)              # its ✓ box already mates: no third box
-        self.assertEqual(sum(1 for s in by.values() if s[-1]["mark"] == ""), 10)
+        self.assertEqual(sum(1 for s in by.values() if s[-1]["mark"] == ""), 9)
 
     def test_pawn_line_stops_at_promotion_with_their_king_on_the_pawn(self):
         card = next(c for c in E.load() if c["key"] == "endgame:pawn-too-early-e5")

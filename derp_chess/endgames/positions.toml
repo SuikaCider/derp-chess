@@ -258,25 +258,6 @@ play = ["Kd4", "Kd6"]
 arrows = []
 
 [[card]]
-key = "endgame:pawn-in-front-e4"
-kind = "pawn-king"
-fen = "8/4k3/8/8/3KP3/8/8/8 w - - 0 1"
-answer = "Ke5"
-intro = "Your king stands next to its pawn. Where does it go?"
-
-[[card.box]]
-mark = "check"
-text = "Ke5! Your king goes straight in front of its pawn, face to face with theirs (the opposition). Their king has to give way, and yours keeps walking forward."
-play = ["Ke5"]
-arrows = []
-
-[[card.box]]
-mark = "x"
-text = "Kd5? Diagonally ahead is not enough: Kd7 takes the opposition. Push the pawn, and their king stays in front of it. A draw."
-play = ["Kd5", "Kd7"]
-arrows = []
-
-[[card]]
 key = "endgame:pawn-key-squares-e2"
 kind = "pawn-push"
 fen = "8/8/3k4/8/8/2K5/4P3/8 w - - 0 1"
