@@ -173,6 +173,12 @@ def main() -> int:
     even = D.why_text("e5", "pinned", [("e5", 30), ("c5", 25), ("c6", 20)], {"e5": 300, "c5": 299}, 1000, 30)
     check("pinned with equal shares: says 'equally', never 'most'",
           even == "e5 is your chosen opening. Stockfish rates e5, c5 and c6 about equal; strong players (2000+) play e5 and c5 about equally: 30% of games each.", even)
+    less = D.why_text("Bb5", "pinned", [("Bc4", 22), ("Bb5", 20), ("Nc3", 10)], {"Bc4": 410, "Bb5": 310}, 1000, 30)
+    check("a chosen move strong players play less often is not called their most played",
+          less == "Bb5 is your chosen opening. Stockfish rates Bb5, Bc4 and Nc3 about equal; strong players (2000+) play Bc4 more often: 41% of games (Bb5 31%).", less)
+    rare = D.why_text("d5", "pinned", [("e5", 22), ("d5", 20)], {"e5": 290, "d5": 1}, 1000, 30)
+    check("a rare chosen move at a common position: the position is not called rare",
+          rare.endswith("strong players (2000+) play e5 more often: 29% of games (d5 0%)."), rare)
     outside = D.why_text("f4", "pinned", [("Nf3", 40), ("f4", -50)], {}, 0, 30)
     does = D.why_text("exd4", "stockfish", [("exd4", 0), ("d6", -60)], {}, 0, 30, "takes their pawn on d4.")
     check("with what the move does: the move opens the sentence, then 'It's'",

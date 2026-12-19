@@ -185,7 +185,9 @@ def why_text(answer: str, how: str, top: list[tuple[str, int]], strong_games: di
         others = [s for s in tied if s != answer]
         alt = max(others, key=lambda s: strong_games.get(s, 0))
         rate = f"Stockfish rates {_listed([answer] + others)} about equal; "
-        if strong_total < SHARE_MIN_GAMES or pct(answer) < SHARE_MIN_PERCENT:
+        if strong_total >= SHARE_MIN_GAMES and pct(alt) > pct(answer) and pct(alt) >= SHARE_MIN_PERCENT:
+            said.append(rate + f"strong players (2000+) play {alt} more often: {pct(alt)}% of games ({answer} {pct(answer)}%).")
+        elif strong_total < SHARE_MIN_GAMES or pct(answer) < SHARE_MIN_PERCENT:
             said.append(rate + "strong players (2000+) rarely reach this position, so their choice says little here.")
         elif pct(answer) == pct(alt):
             said.append(rate + f"strong players (2000+) play {answer} and {alt} about equally: {pct(answer)}% of games each.")
