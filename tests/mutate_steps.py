@@ -38,17 +38,17 @@ MUTANTS = [  # (label, file, old text, new text) in derp_chess/steps.py
     ("unguarded arrow lost", "steps.py", "chess.square_name(ans.to_square)]] if loose else []", "chess.square_name(ans.to_square)]] if False else []"),
     ("no common mistake", "steps.py", "            if bt else None", "            if False else None"),
     ("front: level move counted before the line stops", "steps.py",
-     "        if out and punish.material(b, me) - start <= -1 and not b.is_capture(nxt):\n            return out, \"loss\", first\n"
-     "        if on_pv and nxt != sf:              # only a move the line plays can be where it leaves Stockfish's\n"
-     "            on_pv = False\n            if sf is not None and b.turn == me:\n                first = i\n",
-     "        if on_pv and nxt != sf:              # only a move the line plays can be where it leaves Stockfish's\n"
-     "            on_pv = False\n            if sf is not None and b.turn == me:\n                first = i\n"
-     "        if out and punish.material(b, me) - start <= -1 and not b.is_capture(nxt):\n            return out, \"loss\", first\n"),
+     "            if early is None or early[1] != len(out):\n                return out, \"loss\", first\n",
+     "            if early is None or early[1] != len(out):\n                return out, \"loss\", i if b.turn == me else first\n"),
+    ("front: stops at a forking check", "steps.py", "if early is None and b.is_check() and i + 2 <= MAX_USUAL:", "if False:"),
+    ("front: runs past a check for nothing", "steps.py", "elif early and loss <= early[0]:", "elif False:"),
+    ("front: 'wins back' lost", "steps.py", "punish.wins_words(board, [move] + line, me)", "'wins ' + punish.trade_words(board, [move] + line, me)"),
+    ("a ✓ box with no reason not marked", "steps.py", "    if bare:\n", "    if False:\n"),
     ("front: rare wrong move replayed", "steps.py", "if games.get(board.san(move), 0) >= MIN_GAMES:", "if True:"),
     ("front: thin data trusted", "steps.py", "            if total >= MIN_GAMES and ms:\n                nxt = b.parse_san(ms[0][\"san\"])",
      "            if ms:\n                nxt = b.parse_san(ms[0][\"san\"])"),
     ("front: no stop at mate", "steps.py", "        if b.is_checkmate():\n            return out, \"mate\", first\n", ""),
-    ("front: loss counted at two pawns", "steps.py", "if out and punish.material(b, me) - start <= -1", "if out and punish.material(b, me) - start <= -2"),
+    ("front: loss counted at two pawns", "steps.py", "if out and loss >= 1 and", "if out and loss >= 2 and"),
     ("front: their level's move not named", "steps.py", "                first = i\n", "                pass\n"),
     ("front: arrows on the user's moves", "steps.py", "        if i % 2 == 0:                       # reply[0] is the opponent's",
      "        if i % 2 == 1:                       # reply[0] is the opponent's"),

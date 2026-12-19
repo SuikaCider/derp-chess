@@ -170,7 +170,7 @@ def _outcome(board: chess.Board, moves: list[chess.Move], me: bool, start: chess
     if end.is_checkmate():
         return "is checkmate."
     lead = board.move_stack[len(start.move_stack):]       # the moves from `start` to `board`
-    return f"{punish.traded(start, lead + moves)}wins {punish.trade_words(start, lead + moves, me)}."
+    return f"{punish.wins_words(start, lead + moves, me)}."
 
 
 def _why_safe(board: chess.Board, move: chess.Move) -> str:
@@ -332,12 +332,14 @@ def opportunity(card: Card, engine) -> list[dict]:
     arrow = [[chess.square_name(ans.from_square), chess.square_name(ans.to_square)]] if loose else []
     box = {"mark": "check", "text": text + ".", "setup": [], "play": _uci(line if won else [ans]), "arrows": arrow}
     boxes = [box]
+    bare = not (won or loose)                   # no reason given yet: the ✓ button then says what the move does
 
     retake = _losing_recapture(after, ans, engine) if start.is_capture(ans) else None
     if retake and _uci(line[1:2]) == [retake[0].uci()]:
         retake = None                          # the box's line already shows that recapture
     if retake:
         back, reply_line = retake
+        bare = False
         took, follow = move_label(after.ply(), after.san(back)), _seq(_play(after, back), reply_line)
         if len(box["play"]) == 1:              # the box plays only the answer: the recapture's line goes on from it
             box["text"] += f" Taking back with {took} loses: {follow}, and you are clearly winning."
@@ -349,11 +351,14 @@ def opportunity(card: Card, engine) -> list[dict]:
     elif not loose:
         words, arrows = attack_words(after, ans.to_square, "their")
         if words:
+            bare = False
             box["text"] += f" Why: {answer}{words}."
             if len(box["play"]) == 1:
                 box["arrows"] = arrows
             else:
                 box["at"] = {0: arrows}         # held right after the answer, before the line goes on
+    if bare:
+        box["bare"] = True                      # read and dropped by direction.with_direction
     return boxes
 
 
@@ -390,10 +395,11 @@ def _front_line(board: chess.Board, move: chess.Move, pv: list[str], engine, exp
     """After the user's wrong `move` on `board` (the card's position): the opponent plays Stockfish's
     moves, the user the move most played at their level (MIN_GAMES), else Stockfish's. Up to MAX_USUAL
     half-moves; ends at mate, or where the user is a pawn or more down from `board` and the next move
-    is no capture (punish.settle's rule). (moves, 'mate' | 'loss' | None, index of the user's move
-    where the line leaves Stockfish's `pv`, or None)."""
+    is no capture (punish.settle's rule, a fork with check running on as there). (moves, 'mate' | 'loss' |
+    None, index of the user's move where the line leaves Stockfish's `pv`, or None)."""
     me, start = board.turn, punish.material(board, board.turn)
     b, out, on_pv, first = _play(board, move), [], True, None
+    early = None                         # the point a check stopped at: (loss, half-moves, first)
     for i in range(MAX_USUAL):
         if b.is_game_over():
             break
@@ -405,8 +411,19 @@ def _front_line(board: chess.Board, move: chess.Move, pv: list[str], engine, exp
                 nxt = b.parse_san(ms[0]["san"])
         if nxt is None:
             nxt = sf or b.parse_san(engine.top(b)[0][0])
-        if out and punish.material(b, me) - start <= -1 and not b.is_capture(nxt):
-            return out, "loss", first
+        loss = start - punish.material(b, me)
+        if out and loss >= 1 and not b.is_capture(nxt):
+            if early is None and b.is_check() and i + 2 <= MAX_USUAL:
+                then = _play(b, nxt)
+                if not then.is_game_over():
+                    hit = (chess.Move.from_uci(pv[i + 1]) if on_pv and nxt == sf and i + 1 < len(pv)
+                           else then.parse_san(engine.top(then)[0][0]))
+                    if then.is_capture(hit):
+                        early = (loss, len(out), first)
+            elif early and loss <= early[0]:
+                return out[:early[1]], "loss", early[2]
+            if early is None or early[1] != len(out):
+                return out, "loss", first
         if on_pv and nxt != sf:              # only a move the line plays can be where it leaves Stockfish's
             on_pv = False
             if sf is not None and b.turn == me:
@@ -415,6 +432,8 @@ def _front_line(board: chess.Board, move: chess.Move, pv: list[str], engine, exp
         out.append(nxt)
         if b.is_checkmate():
             return out, "mate", first
+    if early:                            # the fork's line never came to rest: keep the point before it
+        return out[:early[1]], "loss", early[2]
     return out, ("loss" if punish.material(b, me) - start <= -1 else None), first
 
 
@@ -429,7 +448,7 @@ def _front_text(board: chess.Board, move: chess.Move, line: list[chess.Move], en
     if first is None:
         if end == "mate":
             return f"{mate} — checkmate."
-        return f"{_seq(after, line)} {punish.traded(board, [move] + line)}wins {punish.trade_words(board, [move] + line, me)}."
+        return f"{_seq(after, line)} {punish.wins_words(board, [move] + line, me)}."
     at = after.copy()
     for m in line[:first]:
         at.push(m)
@@ -476,6 +495,8 @@ def front_lines(card: Card, verdicts: list[dict], engine, explorer, band: list[i
             if games.get(board.san(move), 0) >= MIN_GAMES:
                 pv = punish.user_score(engine, board, move)["pv"]
                 line, end, first = _front_line(board, move, pv, engine, explorer, band)
+                if end == "loss":
+                    line = punish.taken_back(_play(board, move), line, board.turn, punish.material(board, board.turn), engine)
                 if end and line and _uci(line) != v["reply"]:
                     v.update(kind="blunder", reply=_uci(line), text=_front_text(board, move, line, end, first))
             if v["kind"] == "blunder":

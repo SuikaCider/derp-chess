@@ -242,6 +242,14 @@ def main() -> int:
     check("after a ✓ box that explains the move and plays strong players' first moves: numbers and note only, plays only the answer",
           st4[1]["text"].startswith("Bc4 is your chosen opening.") and st4[1]["text"].endswith(NOTE["text"])
           and st4[1]["play"] == ["f1c4"], st4[1])
+    bare = json.loads(tick[1])
+    bare["steps"][0]["bare"] = True
+    st5 = json.loads(D.with_direction(cd, ("opportunity", json.dumps(bare)), FakeEngine(), ex, [2000], 30, [NOTE])[0][1])["steps"]
+    check("after a ✓ box with no reason, the button says what the move does; the mark is dropped",
+          not st5[1]["text"].startswith("Bc4 is") and all("bare" not in s for s in st5), st5[1]["text"])
+    for square, shown in (("e8", True), ("g8", False)):
+        stk = json.loads(D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [dict(NOTE, king=square)])[0][1])["steps"]
+        check(f"a note tied to a king on {square}: {'shown' if shown else 'left out'}", (NOTE["text"] in stk[0]["text"]) is shown)
     wrong = dict(NOTE, arrows=[["c4", "g8", "mine"]])
     co3, bad3, _ = D.with_direction(cd, None, FakeEngine(), ex, [2000], 30, [wrong])
     check("a note failing its check is left off; the strong line stays",
@@ -289,10 +297,16 @@ def main() -> int:
     start, exd4 = board("e4 e5 d4"), chess.Move.from_uci("e5d4")
     got = D.gambit_text(start, exd4, line, danish, [2000], "Black")
     check("a named gambit with White two pawns down once the trades are over",
-          got == "This is the Danish Gambit: White gives up 3 pawns and wins back 1, hoping for fast development and an attack. You end up 2 pawns ahead.", got)
+          got == "After 3.c3 this is the Danish Gambit: White gives up 3 pawns and wins back 1, hoping for fast development and an attack. You end up 2 pawns ahead.", got)
     got = D.gambit_text(start, exd4, line, danish, [2000], "White")
     check("on the gambit side's own card it says 'you give up', and no 'ahead'",
-          got == "This is the Danish Gambit: you give up 3 pawns and win back 1 to get pieces out fast and attack.", got)
+          got == "After 3.c3 this is the Danish Gambit: you give up 3 pawns and win back 1 to get pieces out fast and attack.", got)
+    got = D.gambit_text(board("e4 e5 d4 exd4"), chess.Move.from_uci("c2c3"), line[1:], danish, [2000], "White")
+    check("the card's own move makes it the gambit: 'This is'", got.startswith("This is the Danish Gambit: "), got)
+    got = D.gambit_text(board("e4 e5 d4 exd4 c3"), chess.Move.from_uci("d4c3"), line[2:],
+                        Names({("e4 e5 d4 exd4", "c3"): "Danish Gambit", ("e4 e5 d4 exd4 c3 dxc3", "Bc4"): "Danish Gambit Accepted"}),
+                        [2000], "Black")
+    check("a gambit the card is already in is not announced as coming", got.startswith("This is the Danish Gambit: "), got)
     check("no gambit name: no sentence, whatever the material",
           D.gambit_text(start, exd4, line, Names({}), [2000], "Black") == "")
     check("a gambit name but even material (the Italian's 'Greco Gambit' main line): no sentence",
@@ -308,7 +322,7 @@ def main() -> int:
                         Names({("e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Nc3", "Nxe4"): "Italian Game: Greco Gambit, Main Line"}),
                         [2000], "Black")
     check("a single pawn given, none won back: no 'wins back'; settled before the unfinished Bxc3 trade",
-          one == "This is the Greco Gambit: White gives up a pawn, hoping for fast development and an attack. You end up a pawn ahead.", one)
+          one == "After 7…Nxe4 this is the Greco Gambit: White gives up a pawn, hoping for fast development and an attack. You end up a pawn ahead.", one)
     check("the gambit's own name is cut from the opening name",
           D.gambit_name(["Center Game", "Danish Gambit Accepted: Copenhagen Defense"]) == "Danish Gambit"
           and D.gambit_name(["Italian Game: Classical Variation, Greco Gambit, Main Line"]) == "Greco Gambit")
@@ -327,7 +341,7 @@ def main() -> int:
             return [("exd4", 0), ("d6", -60)]
     gst = D.steps(gcard, Eng(), strong, [2000], 30, [], "Center Game")[0]
     check("the ✓ button ends with the gambit's sentence",
-          gst[0]["text"].endswith(". This is the Danish Gambit: White gives up 3 pawns and wins back 1, hoping for fast development and an attack. You end up 2 pawns ahead."),
+          gst[0]["text"].endswith(". After 3.c3 this is the Danish Gambit: White gives up 3 pawns and wins back 1, hoping for fast development and an attack. You end up 2 pawns ahead."),
           gst[0]["text"])
     told = dict(NOTE, side="Black", name="Center Game", text="The Danish Gambit gives pawns for fast development.", arrows=[])
     gst2 = D.steps(gcard, Eng(), strong, [2000], 30, [told], "Center Game")[0]

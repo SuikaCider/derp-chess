@@ -225,6 +225,16 @@ def main() -> int:
     check("frequent: a position where it is the opponent's turn gets none", "e4 e5 Nf3 Nf6" not in by, str(list(by)))
     check("frequent: 2 added, the 5 rule cards unchanged", stats.get("frequent") == 2 and len(cards) == 7, str(list(by)))
 
+    sicilian = settings()
+    sicilian["repertoire"]["black_defence"] = "Sicilian"
+    ex.band[pos("e4", "c5")] = [("Nf3", 100)]
+    cards, _ = build("Black", sicilian, Cut(top_first=5, top_after=2, min_reach=1), ex, eng, frequent=freq)
+    paths = [" ".join(c.path) for c in cards]
+    check("another defence: 1.e4 is answered by it and its tree follows",
+          cards[0].answer == "c5" and cards[0].how == "pinned" and "e4 c5 Nf3" in paths, str(paths))
+    check("another defence: his often-met 1...e5 positions get no card, those against 1.d4 do",
+          not any(p.startswith("e4 e5") for p in paths) and "d4 d5 Nc3" in paths, str(paths))
+
     bad = [n for n, ok in results if not ok]
     print(f"\n{'─' * 24} what you need to know {'─' * 29}")
     if bad:

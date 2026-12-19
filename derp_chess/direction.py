@@ -104,14 +104,24 @@ def gambit_text(board: chess.Board, answer: chess.Move, line: list[str], explore
     once the line's trades are over (a name alone overcounts: lichess files plain lines under gambit names; a
     deficit in pieces means the line stopped mid-trade, not a gambit)."""
     b, names, moves = board.copy(), [], [answer]
+    before = board.root()
+    named = ""                         # the move that first gives the line its gambit name, when still to come
     try:
+        for m in board.move_stack:
+            _, listed = explorer.moves(before, strong)
+            names += [x["opening"] for x in listed if x["san"] == before.san(m) and x.get("opening")]
+            before.push(m)
+        known, names = gambit_name(names), []
         for k in range(len(line) + 1):
             m = answer if k == 0 else b.parse_san(line[k - 1])
             if k:
                 moves.append(m)
             _, listed = explorer.moves(b, strong)
             san = b.san(m)
-            names += [x["opening"] for x in listed if x["san"] == san and x.get("opening")]
+            new = [x["opening"] for x in listed if x["san"] == san and x.get("opening")]
+            if k and not gambit_name(names) and gambit_name(new) not in ("", known):
+                named = punish.move_label(b.ply(), san)
+            names += new
             b.push(m)
     except ExplorerDown:
         return ""
@@ -141,9 +151,10 @@ def gambit_text(board: chess.Board, answer: chess.Move, line: list[str], explore
         gives += f"{pawns_text(deepest)} and {'win' if mine else 'wins'} back {deepest - net}"
     else:
         gives += pawns_text(net)
+    this = f"After {named} this is" if named else "This is"
     if mine:
-        return f"This is the {name}: {gives} to get pieces out fast and attack."
-    return f"This is the {name}: {gives}, hoping for fast development and an attack. You end up {pawns_text(net)} ahead."
+        return f"{this} the {name}: {gives} to get pieces out fast and attack."
+    return f"{this} the {name}: {gives}, hoping for fast development and an attack. You end up {pawns_text(net)} ahead."
 
 
 def _listed(names: list[str]) -> str:
@@ -245,14 +256,14 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     strong line is still waiting for the explorer).
     `name` = the opening's name once the answer is played; `own` = the card's own steps (steps.callout).
     Each thing is said and played once per card: a ✓ box already says what the answer does,
-    so then the button leaves that out; and it plays only the answer when a box before it already plays
+    so then the button leaves that out (a box marked "bare" gives no reason, so the button does); and it plays only the answer when a box before it already plays
     strong players' first moves after it."""
     board = chess.Board()
     for san in card.path:
         board.push_san(san)
     total, moves = explorer.moves(board, strong)
     answer = board.parse_san(card.answer)
-    explained = any(s.get("mark") == "check" for s in own)
+    explained = any(s.get("mark") == "check" and not s.get("bare") for s in own)
     does, does_arrows, show = ("", [], {}) if explained else purpose.scene(board, answer)
     why = why_text(card.answer, card.how, engine.top(board), {m["san"]: m["games"] for m in moves},
                    total, tie_cp, does)
@@ -270,6 +281,8 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     shown = bool(head) and any(answer.uci() in seq and seq[seq.index(answer.uci()) + 1:][:len(head)] == head
                                for seq in played)
     note, bad = pick_note(notes, card.side, name), []
+    if note and note.get("king") and after.piece_type_at(chess.parse_square(note["king"])) != chess.KING:
+        note = None                              # it speaks of a king that has left home (castled)
     if note:
         bad = problems(note, after, card.side, list(card.path) + [card.answer] + line)
         if bad:
@@ -308,6 +321,8 @@ def with_direction(card, callout: tuple[str, str] | None, engine, explorer, stro
     co = json.loads(data)
     name = opening_after(card, explorer, strong)
     extra, bad, pending = steps(card, engine, explorer, strong, tie_cp, notes, name, co["steps"])
+    for s in co["steps"]:
+        s.pop("bare", None)
     if band is not None:
         skip = {s["play"][0] for s in co["steps"] if s.get("mark") == "x" and not s.get("setup") and s.get("play")}
         extra += alternates.for_card(card, engine, explorer, band, strong, tie_cp, list(front), skip, name)

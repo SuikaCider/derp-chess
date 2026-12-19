@@ -224,13 +224,14 @@ def test_opportunity() -> None:
     check("opportunity: already a pawn up and nothing more won → 'you stay a pawn up'",
           st[0]["text"] == "3…Nc6 hands you the advantage: you stay a pawn up. This card's move, 4.Nxc6, takes it.",
           st[0]["text"])
+    check("opportunity: a box with no reason is marked bare, so the ✓ button gives one", st[0].get("bare") is True, str(st[0]))
     fork = "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5"
     eng = Engine({"e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5": (30, ""), f"{fork} Nxf7": (-250, "")}, {fork: ("x", 400)})
     st = json.loads(steps.callout(card("White", fork, "Nxf7"), eng, Explorer({}), [1000], {})[1])["steps"]
     check("opportunity: a double attack is the 'why' inside the same ✓ box, with its arrows",
           [s["text"] for s in st] == ["5…Nxd5 hands you the advantage. This card's move, 6.Nxf7, takes it: it wins a pawn. "
                                       "Why: 6.Nxf7 attacks two things at once: their queen on d8 and their rook on h8."]
-          and st[0]["arrows"] == [["f7", "d8"], ["f7", "h8"]], str(st))
+          and st[0]["arrows"] == [["f7", "d8"], ["f7", "h8"]] and "bare" not in st[0], str(st))
     calm = Engine({"e4 e5 Nf3 Nf6 Nxe5": (-30, "")}, {stafford: ("x", 40)})
     check("no mistake → no callout", steps.callout(card("White", stafford, "Nxc6"), calm, Explorer({}), [1000], {}) is None)
 
@@ -335,6 +336,18 @@ def test_front_lines() -> None:
     sv = steps.front_lines(card("White", scandi, "Nc3"), [pun(scandi, "c4", "Qe4+ Ne2 Qxc4", "x")], se, sx, [1000])[0]
     check("front: a line that stops right where their level would leave Stockfish's names no level move",
           sv["reply"] == ucis(f"{scandi} c4", "Qe4+ Be2 Qxg2") and sv["text"] == "3…Qe4+ 4.Be2 Qxg2 wins a pawn.", str(sv))
+    qh5, staff = "e4 e5 Qh5", "e4 e5 Nf3 Nf6 Nxe5 Nc6 Nxc6 dxc6"
+    def front(side, path, answer, wrong, pv):
+        fe = Engine({f"{path} {wrong}": (300, pv)}, {})
+        fx = Explorer({path: [(answer, 60), (wrong, 40)]})
+        got = steps.front_lines(card(side, path, answer), [pun(path, wrong, " ".join(pv.split()[:2]), "x")], fe, fx, [1000])[0]
+        return got["text"], len(got["reply"])
+    got = front("Black", qh5, "Nc6", "g6", "Qxe5+ Qe7 Qxh8 Nf6 Nc3")
+    check("front: a fork with check runs on to the rook", got == ("3.Qxe5+ Qe7 4.Qxh8 wins your rook and a pawn.", 3), str(got))
+    got = front("Black", qh5, "Nc6", "g6", "Qxe5+ Qe7 Qxe7+ Nxe7 Nc3")
+    check("front: a trade after the check costs no more: stops at the check", got == ("3.Qxe5+ wins a pawn.", 1), str(got))
+    got = front("White", staff, "d3", "Bc4", "Nxe4 Qe2")
+    check("front: a pawn lost while a pawn up is won back", got == ("5…Nxe4 wins back a pawn.", 1), str(got))
     eng2, _, _ = front_world()
     eng2._top[board(f"{ND4} Nxe5 Qg5 O-O Qxe5").epd()] = ("d3", 0)
     thin = Explorer({ND4: [("Nxd4", 34), ("Nxe5", 33)], f"{ND4} Nxe5 Qg5": [("Nxf7", 10)]})

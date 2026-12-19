@@ -36,8 +36,8 @@ MUTANTS = [  # (label, file, old text, new text)
     ("gap off by one", "notes.py", "out[max(0, len(out) - gap + 1):]", "out[max(0, len(out) - gap + 2):]"),
     ("short look-back at the start", "notes.py", "out[max(0, len(out) - gap + 1):]", "out[len(out) - gap + 1:]"),
     ("a card dropped when none fits", "notes.py",
-     "if not any(frozenset((keys[id(c)], k)) in apart for k in near)), 0)",
-     "if not any(frozenset((keys[id(c)], k)) in apart for k in near)), None)\n        if pick is None:\n            merged.pop(0)\n            continue"),
+     "if not any(frozenset((key_of(c), k)) in apart for k in near)), 0)",
+     "if not any(frozenset((key_of(c), k)) in apart for k in near)), None)\n        if pick is None:\n            items.pop(0)\n            continue"),
 ]
 
 

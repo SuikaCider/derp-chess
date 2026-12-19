@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Mutation check for tests/test_tree.py: plant one defect at a time in derp_chess/tree.py and confirm
-the tests FAIL on each (and PASS on the untouched copy).
+"""Mutation check for tests/test_tree.py and tests/test_choices.py: plant one defect at a time in
+derp_chess/tree.py and confirm the tests FAIL on each (and PASS on the untouched copy).
 
     .venv/bin/python tests/mutate_tree.py
 
@@ -25,7 +25,10 @@ MUTANTS = [  # (label, old line, new line) in derp_chess/tree.py
      "n = cut.top_first"),
     ("reach floor ignored", "and r * 100 >= cut.min_reach", ""),
     ("reach not multiplied", 'r = reach * m["games"] / total', 'r = m["games"] / total'),
-    ("pins ignored", "return pins[len(path)]", "return None"),
+    ("pins ignored", "return next((line[len(path)] for line in pins", "return next((None for line in pins"),
+    ("only an opening's first line fixed", "for line in pins if len(path)", "for line in pins[:1] if len(path)"),
+    ("frequent: another opening's positions kept", "if off_choice(path, side, pins):", "if False:"),
+    ("an unknown opening passes", "    raise SystemExit(", "    return want, [['e4', 'e5']]\n    raise SystemExit("),
     ("near-tie ignored", "if len(tied) == 1:", "if True:"),
     ("transpositions duplicated", "if key(b) in seen or b.is_game_over():", "if b.is_game_over():"),
     ("frequent: reach not multiplied", 'reach *= m["games"] / total if m and total else 0.0',
@@ -45,8 +48,11 @@ def run(tree_text: str) -> tuple[int, str]:
         shutil.copytree(ROOT / "derp_chess", root / "derp_chess")
         shutil.copytree(ROOT / "tests", root / "tests")
         (root / "derp_chess" / "tree.py").write_text(tree_text)
-        p = subprocess.run([sys.executable, str(root / "tests" / "test_tree.py")], capture_output=True, text=True)
-        verdict = next((ln for ln in p.stdout.splitlines() if ln.startswith("➡️")), "")
+        for test in ("test_tree.py", "test_choices.py"):
+            p = subprocess.run([sys.executable, str(root / "tests" / test)], capture_output=True, text=True)
+            verdict = next((ln for ln in p.stdout.splitlines() if ln.startswith("➡️")), "")
+            if p.returncode:
+                break
         return p.returncode, verdict or (p.stderr.strip().splitlines() or ["(no output)"])[-1]
 
 

@@ -6,6 +6,8 @@
 #     continuation plays there; no piece move without a number
 #   - every square claim gets an arrow [from, to, "mine" | "theirs"]: that side's piece on `from`
 #     attacks `to` on the card's board after its answer
+#   - `king = "e8"` (optional): the note shows only while a king stands there, for advice that ends at castling
+#   - no note says again what the answer itself does: the sentence before it (purpose.py) says that
 # Words for a beginner: no names without what they mean, no engine numbers.
 
 # ---- White ----
@@ -13,12 +15,13 @@
 [[note]]
 side = "White"
 name = "King's Knight Opening"
-text = "2.Nf3 brings out a knight and attacks Black's e5 pawn."
+text = "Black's most common answer is 2…Nc6, which guards e5."
 arrows = [["f3", "e5", "mine"]]
 
 [[note]]
 side = "White"
 name = "Italian Game"
+king = "e8"
 text = "The Italian Game: your bishop on c4 aims at f7, Black's weak spot early on."
 arrows = [["c4", "f7", "mine"]]
 
@@ -75,18 +78,19 @@ arrows = []
 [[note]]
 side = "Black"
 name = "King's Pawn Game"
-text = "1…e5 takes your share of the centre and opens lines for your queen and bishop."
+text = "Both sides opened with the e-pawn, which frees the queen and a bishop early."
 arrows = []
 
 [[note]]
 side = "Black"
 name = "King's Knight Opening"
-text = "White's knight attacks e5; 2…Nc6 defends it and brings out a piece."
-arrows = [["f3", "e5", "theirs"], ["c6", "e5", "mine"]]
+text = "White's knight on f3 attacks e5. Most games with 1.e4 e5 start with these knight moves."
+arrows = [["f3", "e5", "theirs"]]
 
 [[note]]
 side = "Black"
 name = "Italian Game"
+king = "e8"
 text = "The Italian Game: White's bishop on c4 aims at f7, the weak spot beside your king, so castle early."
 arrows = [["c4", "f7", "theirs"]]
 
@@ -111,55 +115,55 @@ arrows = []
 [[note]]
 side = "Black"
 name = "Vienna Game"
-text = "The Vienna: White's queen-side knight comes out first, often to push the f-pawn later. 2…Nf6 eyes e4."
-arrows = [["f6", "e4", "mine"]]
+text = "The Vienna: White's queen-side knight comes out early, often to push the f-pawn later."
+arrows = []
 
 [[note]]
 side = "Black"
 name = "Bishop's Opening"
-text = "The Bishop's Opening: White's bishop aims at f7 at once. 2…Nf6 develops and hits e4."
-arrows = [["c4", "f7", "theirs"], ["f6", "e4", "mine"]]
+text = "The Bishop's Opening: White's bishop aims at f7 before either knight comes out."
+arrows = [["c4", "f7", "theirs"]]
 
 [[note]]
 side = "Black"
 name = "Petrov's Defense"
-text = "3…Nxe4 takes White's centre pawn, and your pieces come out quickly after."
+text = "The Petrov: each side's knight goes for the other side's e-pawn."
 arrows = []
 
 [[note]]
 side = "Black"
 name = "Ponziani Opening"
-text = "The Ponziani: 3.c3 prepares d4 but takes c3 from White's knight. 3…Nf6 hits e4 at once."
-arrows = [["f6", "e4", "mine"]]
+text = "The Ponziani: 3.c3 prepares d4 but takes c3 from White's knight."
+arrows = []
 
 [[note]]
 side = "Black"
 name = "Center Game Accepted"
-text = "Take with 2…exd4. If White's queen takes back, it is out early and a knight can chase it."
+text = "If White's queen takes back, it is out early and your knight can attack it."
 arrows = []
 
 [[note]]
 side = "Black"
 name = "Center Game"
-text = "The Center Game: White's queen came out early on d4, and 3…Nc6 developed with an attack on it."
+text = "The Center Game: White's queen came out early, so your pieces can attack it as they come out."
 arrows = []
 
 [[note]]
 side = "Black"
 name = "Danish Gambit Accepted"
-text = "The Danish Gambit gives pawns for fast development. Take with 3…dxc3, then develop quickly."
+text = "The Danish Gambit: White gives pawns to get pieces out fast, so get yours out quickly too."
 arrows = []
 
 [[note]]
 side = "Black"
 name = "King's Gambit Accepted"
-text = "The King's Gambit: White gave the f-pawn to open the f-file towards your king; 2…exf4 took it."
+text = "The King's Gambit: White gave the f-pawn to open the f-file towards your king."
 arrows = []
 
 [[note]]
 side = "Black"
 name = "English Opening"
-text = "1.c4 is the English, a start from the side. 1…e5 takes the centre."
+text = "1.c4 is the English, a start from the side, so the centre is yours to take first."
 arrows = []
 
 [[note]]
@@ -171,11 +175,11 @@ arrows = [["f6", "e4", "mine"]]
 [[note]]
 side = "Black"
 name = "Van't Kruijs Opening"
-text = "1.e3 is a quiet start; take the centre with 1…d5."
+text = "1.e3 is a quiet start, so the centre is yours to take first."
 arrows = []
 
 [[note]]
 side = "Black"
 name = "Zukertort Opening"
-text = "1.Nf3 controls the centre from a distance; 1…d5 puts a pawn right in it."
+text = "1.Nf3 controls the centre from a distance, with no White pawn in it yet."
 arrows = []

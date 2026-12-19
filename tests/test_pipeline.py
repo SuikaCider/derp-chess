@@ -177,9 +177,9 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(sorted(a.cards[cid]['due'] for cid in ids[:2]),[5001,5002])
 
     # PRD §9: an openings failure in a scope-all sync skips openings; the puzzles still apply.
-    def outage_run(self, argv, openings_error=None, endgames=None):
+    def outage_run(self, argv, openings_error=None, endgames=None, per_week=15):
         s={'_dir':self.folder,'lichess':{},'stockfish':{'path':'sf','version':'x','depth':1,'threads':1},
-           'anki':{'parent_deck':'Chess'},'cards':{}}
+           'anki':{'parent_deck':'Chess','new_puzzles_per_week':per_week},'cards':{}}
         a=fixtures.FakeAnki()
         def anki(action, **kw):
             return 6 if action=='version' else a(action, **kw)
@@ -212,20 +212,42 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(code,1)
                 self.assertEqual([n['fields']['Key'] for n in a.notes.values()],['one#0'])
                 self.assertIn(f'OPENINGS   skipped · {type(exc).__name__}: {exc}',text)
-                self.assertIn('➡️ PARTIAL · Anki apply · puzzles applied · openings skipped',text)
+                self.assertIn('➡️ PARTIAL · Anki apply · the rest applied · openings skipped',text)
                 self.assertIn('--analyze-only --only openings',text)
                 self.assertNotIn('STOP',text)
+
+    def test_puzzles_off_leaves_them_out_of_a_full_sync_only(self):
+        code,text,a=self.outage_run(['--only','all','--analyze-only'],per_week=0)
+        self.assertEqual((code,a.notes),(0,{}))
+        self.assertIn('PUZZLES    off (new_puzzles_per_week = 0)',text)
+        code,text,a=self.outage_run(['--only','puzzles','--analyze-only'],per_week=0)
+        self.assertEqual(code,0)
+        self.assertIn('selected 1',text)
+
+    def test_full_sync_saves_the_openings_plan_under_its_own_name(self):
+        self.outage_run(['--only','all','--analyze-only'])
+        saved=json.loads((self.folder/'analysis/plans/openings.json').read_text())
+        self.assertEqual((saved['payload']['scope'],saved['payload']['openings']),('openings',{'notes':[]}))
+
+    def test_the_game_report_runs_after_the_cards_and_never_on_apply_only(self):
+        order=[]
+        with patch.object(sync,'game_report',side_effect=lambda s: order.append('report')), \
+             patch.object(sync,'apply_analysis',side_effect=lambda *a: order.append('cards') or 0):
+            self.outage_run(['--only','all'])
+            self.outage_run(['--only','all','--apply-only'])
+            self.outage_run(['--only','openings'])
+        self.assertEqual(order,['cards','report','cards','cards'])
 
     def test_full_sync_split_stages_carry_the_skip(self):
         from derp_chess.explorer import ExplorerDown
         code,text,a=self.outage_run(['--only','all','--analyze-only'],ExplorerDown('down'))
         self.assertEqual((code,a.notes),(1,{}))
-        self.assertIn('➡️ PARTIAL · analysis saved · puzzles saved',text)
+        self.assertIn('➡️ PARTIAL · analysis saved · the rest saved',text)
         self.assertIn('Next: .venv/bin/python sync.py --apply-only --only all',text)
         code,text,a=self.outage_run(['--only','all','--apply-only'])
         self.assertEqual(code,1)
         self.assertEqual([n['fields']['Key'] for n in a.notes.values()],['one#0'])
-        self.assertIn('➡️ PARTIAL · Anki apply · puzzles applied · openings skipped (ExplorerDown: down)',text)
+        self.assertIn('➡️ PARTIAL · Anki apply · the rest applied · openings skipped (ExplorerDown: down)',text)
 
     def test_openings_failure_still_stops_ctrl_c_and_openings_scope(self):
         from derp_chess.explorer import ExplorerDown

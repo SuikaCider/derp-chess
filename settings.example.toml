@@ -1,5 +1,5 @@
 # Derp Chess settings.
-# Copy this file to ~/DerpChess/settings.toml, then fill in the two lichess lines.
+# ./setup.sh copies this file to ~/DerpChess/settings.toml and fills in the lichess, level and opening lines.
 # Every other value is a working default; change one only when you mean to.
 
 [lichess]
@@ -8,7 +8,7 @@ username = ""   # your lichess username
 # Give it any name and tick ONLY "Read puzzle activity" (if you don't do or care about puzzles,
 # you can also tick nothing). Enter it below:
 token = ""
-games_speeds = ["rapid"]   # your games that count for own-games moves (PRD §4)
+games_speeds = ["rapid"]   # your games that count for own-games moves
 games_since = ""           # only games from this day on, e.g. "2026-10-31" ("" = every game)
 
 [band]
@@ -18,8 +18,11 @@ ratings = [1000, 1200]    # lichess rating groups: 1000 = 1000-1199, 1200 = 1200
 strong_ratings = [2000, 2200, 2500]   # "strong players": break near-ties between engine moves
 
 [repertoire]
-white_opening = "Italian"     # White side, from 1.e4
-black_defence = "1.e4 e5"     # Black side, after Black's first-move cards
+# White: Italian, Ruy Lopez, Scotch, Vienna, Queen's Gambit or London.
+white_opening = "Italian"
+# Black against 1.e4: 1.e4 e5, Sicilian, French, Caro-Kann or Scandinavian.
+# After a change, the old opening's cards you never studied are suspended; nothing is deleted.
+black_defence = "1.e4 e5"
 
 [cards]
 # Which replies get a card (all cut-offs are tunable; raising one never deletes cards).
@@ -40,12 +43,12 @@ ankiconnect_url = "http://127.0.0.1:8765"
 new_per_day_parent = 5        # everything under the parent deck
 new_per_day_openings = 1      # 1 Openings (White and Black share it)
 new_per_day_terminology = 1   # 0 Terminology
-new_per_day_puzzles = 2       # 2 Puzzles: puzzles from your own games (Mode 2)
+new_per_day_puzzles = 0       # 2 Puzzles: puzzles from your own games (off; 2 turns them on, with the line below)
 new_per_day_endgames = 1      # 3 Endgames: classic endgame positions
 new_per_day_patterns = 1      # 4 Patterns: classic checkmate patterns
 new_per_day_principles = 1    # 5 Principles: ideas that decide a move (trapped piece, guards, ...)
 
-new_puzzles_per_week = 15    # total newly added puzzles per local ISO calendar week
+new_puzzles_per_week = 0      # puzzles added per calendar week; 0 = off, 15 is a good number when on
 
 [stockfish]
 path = "stockfish"   # the command name, or the full path to the program

@@ -15,11 +15,37 @@ import chess
 
 from .explorer import key
 
-# Opening-defining moves are pinned (PRD §5 rule 1): along this exact line, the user's move is fixed.
-OPENINGS = {
-    "Italian": "e4 e5 Nf3 Nc6 Bc4",
-    "1.e4 e5": "e4 e5",
+# The openings a user can choose (settings [repertoire]). Opening-defining moves are pinned (PRD §5 rule 1):
+# along each of these exact lines, the user's move is fixed; everywhere else Stockfish answers. Black's
+# choice is the answer to 1.e4; against other first moves Stockfish answers.
+WHITE_OPENINGS = {
+    "Italian": ["e4 e5 Nf3 Nc6 Bc4"],
+    "Ruy Lopez": ["e4 e5 Nf3 Nc6 Bb5"],
+    "Scotch": ["e4 e5 Nf3 Nc6 d4"],
+    "Vienna": ["e4 e5 Nc3"],
+    "Queen's Gambit": ["d4 d5 c4", "d4 Nf6 c4", "d4 e6 c4"],
+    "London": ["d4 d5 Bf4", "d4 Nf6 Bf4", "d4 e6 Bf4"],
 }
+BLACK_DEFENCES = {
+    "1.e4 e5": ["e4 e5"],
+    "Sicilian": ["e4 c5"],
+    "French": ["e4 e6"],
+    "Caro-Kann": ["e4 c6"],
+    "Scandinavian": ["e4 d5"],
+}
+CHOICES = {"White": ("white_opening", WHITE_OPENINGS), "Black": ("black_defence", BLACK_DEFENCES)}
+
+
+def chosen(repertoire: dict, side: str) -> tuple[str, list[list[str]]]:
+    """(name, pinned lines) of the opening the settings choose for `side`. A name not in the list stops
+    with the names that are; an empty one is the menu's first. Capitals do not matter."""
+    setting, known = CHOICES[side]
+    want = str(repertoire.get(setting, "")).strip() or next(iter(known))
+    for name, lines in known.items():
+        if name.lower() == want.lower():
+            return name, [ln.split() for ln in lines]
+    raise SystemExit(f"STOP: settings [repertoire] {setting} = {want!r} is not an opening Derp Chess knows. "
+                     f"Choose one of: {', '.join(known)}.")
 
 
 @dataclass(frozen=True)
@@ -50,13 +76,19 @@ class Card:
         return len(self.path) // 2 + 1
 
 
-def pinned(path: list[str], pins: list[str]) -> str | None:
-    if len(path) < len(pins) and path == pins[:len(path)]:
-        return pins[len(path)]
-    return None
+def pinned(path: list[str], pins: list[list[str]]) -> str | None:
+    """The chosen opening's move after `path`, or None where it fixes none."""
+    return next((line[len(path)] for line in pins if len(path) < len(line) and path == line[:len(path)]), None)
 
 
-def answer(board: chess.Board, path: list[str], pins: list[str], engine, explorer,
+def off_choice(path: list[str], side: str, pins: list[list[str]]) -> bool:
+    """`path` holds a move of the user's other than the one the chosen opening fixes there: it belongs to
+    another opening."""
+    first = 0 if side == "White" else 1
+    return any((p := pinned(path[:i], pins)) is not None and p != path[i] for i in range(first, len(path), 2))
+
+
+def answer(board: chess.Board, path: list[str], pins: list[list[str]], engine, explorer,
            strong_ratings: list[int], near_tie_cp: int) -> tuple[str, str, int | None]:
     """(san, how, eval in centipawns) — pinned move, else Stockfish's top, else on a near-tie the
     move strong players choose most (PRD §5)."""
@@ -83,13 +115,13 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None,
     gets a card when its share there reaches cut.own_share (card.extra["own_game"] = True).
     `frequent` = the move lists to positions the user often reaches on his turn (games.frequent): each
     gets a card when the rules above gave none, whatever its share or reach, and wherever his own moves
-    left the tree (card.extra["frequent"] = True; PRD §6). It teaches the best move, never his habit."""
+    left the tree (card.extra["frequent"] = True; PRD §6), except in an opening he did not choose. It
+    teaches the best move, never his habit."""
     own = own or {}
     band = s["band"]["ratings"]
     strong = s["band"]["strong_ratings"]
     tie_cp = round(s["cards"]["near_tie_pawns"] * 100)
-    rep = s["repertoire"]
-    pins = OPENINGS[rep["white_opening"] if side == "White" else rep["black_defence"]].split()
+    _, pins = chosen(s.get("repertoire", {}), side)
     cards: list[Card] = []
     stats = {"no band games": 0}
     seen: set[str] = set()
@@ -106,7 +138,7 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None,
     start = chess.Board()
     queue: deque = deque()
     if side == "White":
-        first, _, _ = answer(start, [], pins, engine, explorer, strong, tie_cp)   # 1.e4 (pinned): no card
+        first, _, _ = answer(start, [], pins, engine, explorer, strong, tie_cp)   # pinned: no card
         root = start.copy()
         root.push_san(first)
         queue.append((root, [first], 1.0, ""))
@@ -118,9 +150,10 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None,
             seen.add(key(b))
             add(b, [m["san"]], m["games"] / total, m["games"], m["opening"] or "", "first moves")
         root = start.copy()
-        for san in pins:
+        opening = pins[0][:2]                    # 1.e4 and the chosen answer
+        for san in opening:
             root.push_san(san)
-        queue.append((root, pins[:], 1.0, ""))
+        queue.append((root, opening, 1.0, ""))
 
     done_opp: set[str] = set()
     while queue:
@@ -151,6 +184,8 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None,
             queue.append((nxt, path + [m["san"], cards[-1].answer], r, cards[-1].line))
     stats["frequent"] = 0
     for path in frequent or []:
+        if off_choice(path, side, pins):
+            continue
         board, reach, games, line = chess.Board(), 1.0, 0, ""
         for san in path:
             if (board.turn == chess.WHITE) != (side == "White"):       # the opponent's move: its share

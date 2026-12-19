@@ -63,7 +63,7 @@ from derp_chess import patterns as patterns_mod  # noqa: E402
 from derp_chess import principles as principles_mod  # noqa: E402
 from derp_chess.engine import Engine  # noqa: E402
 from derp_chess.explorer import Explorer  # noqa: E402
-from derp_chess.tree import Card, Cut, build  # noqa: E402
+from derp_chess.tree import Card, Cut, build, chosen, off_choice  # noqa: E402
 
 RULE = "=" * 76
 MODEL = install_card.MODEL
@@ -396,6 +396,31 @@ def admit_puzzles(anki, notes: list[dict], limit: int, r: Report, today: dt.date
     return admitted, deferred
 
 
+def park_other_openings(anki, notes: list[dict], repertoire: dict, dry_run: bool, r: Report) -> int:
+    """After the user chooses another opening: suspend the never-studied opening cards of the old one (in
+    Anki, not in `notes`, and holding a move the new choice does not play). Studied cards and every other
+    card stay as they are; nothing is deleted, and choosing the old opening again opens them as usual."""
+    pins = {side: chosen(repertoire, side)[1] for side in ("White", "Black")}
+    planned = {n["fields"]["Key"] for n in notes}
+    ids = anki("findNotes", query=f'"note:{MODEL}"') if MODEL in anki("modelNames") else []
+    old = []
+    for info in anki("notesInfo", notes=ids) if ids else []:
+        key = info["fields"]["Key"]["value"]
+        moves = [m for m in info["fields"]["FullLine"]["value"].replace(".", " ").split() if not m.isdigit()]
+        side = "White" if key.split()[1:2] == ["w"] else "Black"
+        if key not in planned and off_choice(moves, side, pins[side]):
+            old.append(info)
+    park = [c["cardId"] for c in cards_by_id(anki, old).values() if c["type"] == 0 and c["queue"] != -1]
+    if park and not dry_run:
+        anki("suspend", cards=park)
+        if not all(anki("areSuspended", cards=park)):
+            r.fail("other openings: some cards did not read back as suspended")
+    if old:
+        r.out(f"  OTHER      {len(old)} card(s) of an opening you no longer play · new ones "
+              f"{'to suspend' if dry_run else 'suspended'} {len(park)} · studied ones stay")
+    return len(park)
+
+
 def retirement_game_ids(games: list[dict], username: str, since: str, source: str) -> set[str]:
     """Only a fresh export with fully valid moves can retire that game's old puzzles."""
     if source != "downloaded":
@@ -564,16 +589,44 @@ def plan_recipe(s, scope):
     return pipeline.digest({name: pipeline.recipe(s, name) for name in scopes})
 
 
+def puzzles_off(s) -> bool:
+    """The settings add no puzzles: a full sync then leaves the puzzle component out, so a new user's first
+    sync does not search every game for cards nobody asked for. `--only puzzles` still runs it."""
+    return int(s['anki'].get('new_puzzles_per_week', DEFAULT_PUZZLES_PER_WEEK)) == 0
+
+
+def game_report(s) -> None:
+    """The game anatomy report: its own result; a failure never stops the sync. It runs after the cards are
+    in, because a first run searches every game. Reads the games analyze() just downloaded (with clocks)."""
+    try:
+        from derp_chess import anatomy
+        li = s['lichess']
+        user = li.get('username', '').strip()
+        if not user:
+            return
+        games, _ = games_mod.fetch(user, li.get('games_since', '').strip(), li.get('games_speeds', ['rapid']),
+                                   li.get('token', '').strip(), s['_dir'] / 'games')
+        paths = anatomy.save(anatomy.build(games, s), s, dt.date.today())
+        print(f"  ANATOMY    summary {paths['summary']} · rows {paths['rows']}")
+    except Exception as exc:
+        print(f'  ANATOMY    skipped · {type(exc).__name__}: {exc}')
+
+
 def analyze(s, scope, rebuild_puzzles=False):
     li, sf, base = s['lichess'], s['stockfish'], s['_dir']
     user, since = li.get('username', '').strip(), li.get('games_since', '').strip()
     parent = s['anki']['parent_deck'].strip()
+    if scope in ('all', 'openings'):
+        for side in ('White', 'Black'):
+            chosen(s.get('repertoire', {}), side)             # an unknown opening stops here, before any download
     games, source = (games_mod.fetch(user, since, li.get('games_speeds', ['rapid']),
                                     li.get('token', '').strip(), base / 'games') if user else ([], 'no games'))
     print(f'  GAMES      {len(games)} downloaded/saved game records · {source}')
-    timed, games = games, games_mod.without_clocks(games)   # clocks feed the anatomy report only
+    games = games_mod.without_clocks(games)                 # clocks feed the game report only
     result = {'created': dt.datetime.now().astimezone().isoformat(), 'scope': scope}
-    if scope in ('all', 'puzzles'):
+    if scope == 'all' and puzzles_off(s) and not rebuild_puzzles:
+        print('  PUZZLES    off (new_puzzles_per_week = 0)')
+    elif scope in ('all', 'puzzles'):
         scan = Engine(sf['path'], sf['version'], int(s.get('puzzles', {}).get('depth', DEFAULT_PUZZLE_DEPTH)),
                       sf['threads'], base / 'cache' / 'stockfish')
         deep = Engine(sf['path'], sf['version'], sf['depth'], sf['threads'], base / 'cache' / 'stockfish')
@@ -593,13 +646,6 @@ def analyze(s, scope, rebuild_puzzles=False):
               f'no puzzle {report["none"]} · selected {len(notes)} · pending games {report["pending"]}')
         for row in report['details']:
             print('  SELECTION  ' + json.dumps(row, ensure_ascii=False))
-        try:     # the game anatomy report: its own result; a failure never stops the sync
-            from derp_chess import anatomy
-            today = dt.date.today()
-            paths = anatomy.save(anatomy.build(timed, s), s, today)
-            print(f"  ANATOMY    summary {paths['summary']} · rows {paths['rows']}")
-        except Exception as exc:
-            print(f'  ANATOMY    skipped · {type(exc).__name__}: {exc}')
     if scope in ('all', 'endgames'):
         try:
             tb = endgames_mod.Tablebase(base / 'cache' / 'tablebase')
@@ -624,12 +670,16 @@ def analyze(s, scope, rebuild_puzzles=False):
     if scope in ('all', 'openings'):
         try:
             result['openings'], result['reached'], result['routes'] = analyze_openings(s, games, user, since)
+            if scope == 'all':       # the game report and measure tools read the openings plan by its own name
+                pipeline.write_result(base / 'analysis' / 'plans' / 'openings.json', plan_recipe(s, 'openings'),
+                                      {k: result[k] for k in ('created', 'openings', 'reached', 'routes')} |
+                                      {'scope': 'openings'})
         except Exception as exc:
-            # PRD §9: in a full sync an openings failure skips openings; the puzzles still apply.
+            # PRD §9: in a full sync an openings failure skips openings; the rest still applies.
             if scope != 'all':
                 raise
             result['openings_skipped'] = f'{type(exc).__name__}: {exc}'
-            print(f"  OPENINGS   skipped · {result['openings_skipped']} · the puzzles still apply")
+            print(f"  OPENINGS   skipped · {result['openings_skipped']} · the rest still applies")
     return result
 
 
@@ -768,6 +818,7 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         if r.failures:
             return 1
         sync_suspension(anki, notes, open_cards, known, dry_run, r, model=MODEL, label='OPEN')
+        park_other_openings(anki, notes, s.get('repertoire', {}), dry_run, r)
         sync_order(anki, boost, dry_run, r)
         if r.failures:
             return 1
@@ -883,15 +934,17 @@ def main() -> int:
                 pipeline.write_result(plan, fingerprint, result)
             print(f'  PLAN       {plan} · generated {result["created"]}')
             code = 0 if args.analyze_only else apply_analysis(s, result, args.dry_run)
+            if not args.apply_only and args.only in ('all', 'puzzles'):
+                game_report(s)
         except (Exception, KeyboardInterrupt) as exc:
             print(f'  STOP       {type(exc).__name__}: {exc}')
         print(f'  REPORT     {report}')
         skipped = (locals().get('result') or {}).get('openings_skipped')
         if skipped and code == 0:
             stage = 'analysis saved' if args.analyze_only else 'Anki preview' if args.dry_run else 'Anki apply'
-            print(f'\n➡️ PARTIAL · {stage} · puzzles {"saved" if args.analyze_only else "applied"} · '
+            print(f'\n➡️ PARTIAL · {stage} · the rest {"saved" if args.analyze_only else "applied"} · '
                   f'openings skipped ({skipped})')
-            print('Next: .venv/bin/python sync.py --apply-only --only all   ← applies the puzzles; then '
+            print('Next: .venv/bin/python sync.py --apply-only --only all   ← applies the rest; then '
                   '--analyze-only --only openings once the lichess explorer answers' if args.analyze_only else
                   'Next: .venv/bin/python sync.py --analyze-only --only openings   ← once the lichess explorer '
                   'answers; then --apply-only --only openings   (README "sync")')

@@ -988,6 +988,33 @@ def test_batched_card_reads() -> None:
           len(a.card_reads) == 3 and all(len(ids) == 3 for ids in a.card_reads) and not a.writes)
 
 
+def test_other_openings() -> None:
+    italian = [card("White", "e4 e5 Nf3 Nc6", "Bc4", 30), card("White", "e4 e5 Nf3 Nc6 Bc4 Bc5", "c3", 20),
+               card("White", "e4 e5 Nf3 Nc6 Bc4 Nf6", "d3", 20), card("White", "e4 c5", "Nf3", 30),
+               card("Black", "e4", "e5", 70, group="first moves")]
+    a = FakeAnki()
+    r = sync.Report(out=lambda *_: None)
+    sync.sync_notes(a, [N.note(c, "Chess") for c in italian], False, r)
+    studied = next(i for i, n in a.notes.items() if n["fields"]["FullLine"] == "1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 4.d3")
+    a.cards[studied + 1].update(type=2, queue=2)
+    before = opening_state(a)
+    rep = {"white_opening": "Italian", "black_defence": "1.e4 e5"}
+    n = sync.park_other_openings(a, [], rep, False, r)
+    check("same opening: a card that left the plan stays as it is", n == 0 and opening_state(a) == before)
+    plan = [N.note(card("White", "e4 e5 Nf3 Nc6", "Bb5", 30), "Chess")]
+    rep["white_opening"] = "Ruy Lopez"
+    n = sync.park_other_openings(a, plan, rep, True, r)
+    check("new opening, dry run: counts, writes nothing", n == 1 and opening_state(a) == before)
+    sync.park_other_openings(a, plan, rep, False, r)
+    changed = {k for k, v in opening_state(a).items() if v != before[k]}
+    check("new opening: only the old one's unstudied card is suspended, none deleted",
+          changed == {"1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3"} and len(opening_state(a)) == 5 and not r.failures, str(changed))
+    b = FakeAnki(drop=("suspend",))
+    sync.sync_notes(b, [N.note(c, "Chess") for c in italian], False, r)
+    sync.park_other_openings(b, plan, rep, False, r)
+    check("new opening: a lost suspend is reported", any("other openings" in f for f in r.failures), str(r.failures))
+
+
 def test_retire_blunders() -> None:
     a = FakeAnki()
     r = sync.Report(out=lambda *_: None)
@@ -1085,7 +1112,7 @@ def test_weekly_admission() -> None:
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
     test_weekly_admission()
-    for t in (test_notes, test_order, test_boost, test_pile, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_model_fields,
+    for t in (test_notes, test_order, test_boost, test_pile, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_other_openings, test_model_fields,
               test_puzzle_sync, test_new_field_dry_run, test_batched_card_reads, test_retire_blunders):
         try:
             t()

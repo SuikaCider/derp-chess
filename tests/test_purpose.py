@@ -78,6 +78,16 @@ def main() -> int:
     w, _ = line("e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O", "Bg4")
     check("Bg4 pins the knight on f3 to their queen", w.startswith("pins their knight on f3 to their queen"), w)
 
+    w, _ = line("e4 e6 d4 d5", "e5")
+    check("French e5: the knight's square, not the bishop's", w.endswith("takes f6 from their knight."), w)
+    w, _ = line("e4 e5 Nf3 Nc6 Bc4 Bc5 c3 d6 d4 exd4 cxd4 Bb4+", "Nc3")
+    check("a blocked check lets you castle next", w == "blocks the check and lets you castle next.", w)
+    w, a = line("e4 e5 Nf3 d6 d4 Nc6 d5 Nce7", "c4")
+    check("c4 backs up the pawn on d5", w.startswith("backs up your pawn on d5") and a[0] == ["c4", "d5"], w)
+    w, a = line("e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6 Ng5", "O-O")
+    check("castling names the pawn the rook saves", w.endswith("your rook comes to f8, where it guards your pawn on f7.")
+          and a == [["f8", "f7"]], w)
+
     print("edge cases")
     w, _ = fen("4r1k1/8/2n5/8/8/8/2R1P3/4K3 w - - 0 1", "e2e3")
     check("a pawn pinned to its king does not 'take d4' from their knight", "d4" not in w, w)

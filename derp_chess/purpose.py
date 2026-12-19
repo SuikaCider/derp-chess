@@ -13,7 +13,8 @@ at most two facts, picked in this order:
       f6 to your queen"; the phrasing of "h3 takes g4 from their bishop")
   puts a pawn in the centre · aims at a pawn only their king guards · brings out a piece to press their
   centre pawn · backs up a centre square for a pawn push · guards a loose piece
-  clears the way to castle · opens a line (for a check first) · attacks a guarded piece · brings out a piece
+  clears the way to castle · opens a line (for a check first) · attacks a guarded piece · backs up a pawn
+  further up · brings out a piece
 
 A claim that the moved piece guards, takes or pins something holds only when that piece could legally make
 the capture (a piece pinned to its own king cannot). Never an LLM; no engine or explorer.
@@ -155,8 +156,13 @@ def facts(board: chess.Board, move: chess.Move, shows: dict | None = None) -> li
         front = chess.square_rank(king) + (1 if me == chess.WHITE else -1)
         shelter = sum(after.piece_at(chess.square(f, front)) == chess.Piece(chess.PAWN, me)
                       for f in range(max(0, chess.square_file(king) - 1), min(8, chess.square_file(king) + 2))) >= 2
-        out.append((1, f"castles: your king tucks in behind its pawns and your rook comes to {_sq(rook)}" if shelter
-                    else f"castles: your king goes to {_sq(king)} and your rook to {_sq(rook)}", [], []))
+        saved = next((t for t in sorted(after.attacks(rook)) if (q := after.piece_at(t)) and q.color == me
+                      and rook not in board.attackers(me, t) and len(board.attackers(them, t)) > len(board.attackers(me, t))
+                      and len(after.attackers(me, t)) >= len(after.attackers(them, t))), None)
+        guards = f", where it guards your {_nm(after.piece_at(saved))} on {_sq(saved)}" if saved is not None else ""
+        out.append((1, (f"castles: your king tucks in behind its pawns and your rook comes to {_sq(rook)}" if shelter
+                        else f"castles: your king goes to {_sq(king)} and your rook to {_sq(rook)}") + guards,
+                    [[_sq(rook), _sq(saved)]] if guards else [], []))
 
     for t, q in sorted(after.piece_map().items()):             # guards
         if q.color != me or t == to or q.piece_type == chess.KING or to not in after.attackers(me, t) \
@@ -226,9 +232,10 @@ def facts(board: chess.Board, move: chess.Move, shows: dict | None = None) -> li
                         show = {"post": [chess.Move(f, s).uci(), chess.Move(to, s).uci()], "post_at": held}
                     break
             unmoved = any(chess.square_rank(f) == _home_rank(them) for f, _ in ps)
-            if (why or unmoved) and (best is None or (why and not best[0])):
+            knight = any(p.piece_type == chess.KNIGHT for _, p in ps)      # its first square matters more
+            if (why or unmoved) and (best is None or (why and not best[0]) or (knight and not best[0] and not best[5])):
                 names = " and ".join(dict.fromkeys(_nm(p) for _, p in ps))
-                best = (why, f"takes {_sq(s)} from their {names}{why}", [[_sq(to), _sq(s)]], [s], show)
+                best = (why, f"takes {_sq(s)} from their {names}{why}", [[_sq(to), _sq(s)]], [s], show, knight)
         if best:
             out.append((5 if best[0] else 8.2, *best[1:4]))
             if best[4]:
@@ -275,7 +282,7 @@ def facts(board: chess.Board, move: chess.Move, shows: dict | None = None) -> li
         ready_before = board.copy()
         if any(ready.is_castling(m) for m in ready.legal_moves) and \
                 not any(ready_before.is_castling(m) for m in ready_before.legal_moves):
-            out.append((7, "clears the way to castle", [], []))
+            out.append((7, "lets you castle next" if board.is_check() else "clears the way to castle", [], []))
 
     line = _open_line(board, after, me, to) if not castling else None
     if line:
@@ -287,6 +294,12 @@ def facts(board: chess.Board, move: chess.Move, shows: dict | None = None) -> li
         if hit:
             out.append((8.5, "attacks " + " and ".join(f"their {_nm(after.piece_at(t))} on {_sq(t)}" for t in hit),
                         [[_sq(to), _sq(t)] for t in hit], hit))
+
+    if piece.piece_type == chess.PAWN:                          # a pawn chain: backs up a pawn further up
+        for t in sorted(after.attacks(to)):
+            if after.piece_at(t) == chess.Piece(chess.PAWN, me) and chess.square_rank(t) in ((4, 5) if me else (2, 3)) \
+                    and not any(t in f[3] for f in out):
+                out.append((8.8, f"backs up your pawn on {_sq(t)}", [[_sq(to), _sq(t)]], [t]))
 
     if developing and not pressed:
         out.append((9, f"brings out your {_nm(piece)}" + (" toward " + " and ".join(_sq(s) for s in eyed) if eyed else ""),

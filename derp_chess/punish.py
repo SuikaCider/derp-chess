@@ -6,8 +6,8 @@ from the user's side:
     where the material settles: the next move is not a capture) or mates within them -> "blunder":
     the card plays that line and names what it wins, from counting material ("3…dxe5 wins your knight
     for a pawn"; "4.Qxf7# — checkmate.");
-  - loses 1 pawn or more otherwise -> "worse": no line, a sentence (a mate further off is named,
-    "This leads to checkmate in 5 moves.");
+  - loses 1 pawn or more otherwise -> "worse": no line, a sentence, which calls a loss of 3 pawns or
+    more a blunder (a mate further off is named, "This leads to checkmate in 5 moves.");
   - within the near-tie margin of the card's move (settings near_tie_pawns) -> "close": still a miss,
     with a milder sentence and no orange — one for a move strong players often choose (GOOD_SHARE),
     another for one they rarely do (sound, but going nowhere: 3.a4, 3.h3);
@@ -25,6 +25,8 @@ from .notes import move_label
 MAX_PLIES = 6          # a punishing line plays at most this many half-moves
 BLUNDER_CP = 100       # 1 pawn worse than the card's move (PRD §7)
 WORSE_TEXT = "Not quite a blunder, but this move makes you worse off."
+MUCH_WORSE_CP = 300    # from here the loss is a blunder, shown in a short line or not (a knight not taken back)
+MUCH_WORSE_TEXT = "This is a blunder: it leaves you much worse off than the right move does."
 CLOSE_TEXT = "A good move too, but not the line we're studying here."
 QUIET_TEXT = "This doesn't hurt you, but it also doesn't really help you."
 GOOD_SHARE = 5.0       # percent of strong players' games: a near-equal move this common is "a good move too"
@@ -51,15 +53,60 @@ def material(board: chess.Board, colour: bool) -> int:
 
 def settle(board: chess.Board, pv: list[str], me: bool, start: int) -> int:
     """How many plies of `pv` (played on `board`, the position after the user's move) it takes until
-    the user is at least a pawn down and the next move is not a capture; 0 if not within MAX_PLIES."""
-    b = board.copy()
+    the user is at least a pawn down and the next move is not a capture; 0 if not within MAX_PLIES. A check
+    there whose next move captures too (a fork: 3.Qxe5+ Qe7 4.Qxh8) runs on to the next such point, kept
+    when it costs more."""
+    b, early, cost = board.copy(), 0, 0
     for k, u in enumerate(pv[:MAX_PLIES], 1):
         b.push(chess.Move.from_uci(u))
         nxt = chess.Move.from_uci(pv[k]) if k < len(pv) else None
         quiet = nxt is None or not b.is_capture(nxt)
-        if quiet and material(b, me) - start <= -1:
-            return k
-    return 0
+        loss = start - material(b, me)
+        if quiet and loss >= 1:
+            if not early and b.is_check() and takes_next(b, pv[k:MAX_PLIES]):
+                early, cost = k, loss
+                continue
+            return k if loss > cost else early
+    return early
+
+
+def takes_next(board: chess.Board, pv: list[str]) -> bool:
+    """After the reply pv[0] on `board`, the next move pv[1] is a capture."""
+    if len(pv) < 2:
+        return False
+    b = board.copy()
+    b.push_uci(pv[0])
+    return b.is_capture(chess.Move.from_uci(pv[1]))
+
+
+def taken_back(board: chess.Board, line: list[chess.Move], me: bool, start: int, engine) -> list[chess.Move]:
+    """`line` (played on `board`, the position after the user's wrong move) with what follows when it ends on
+    a piece the user can take back at once (8…Bxa1 9.Qxa1): Stockfish may put that off for a better move, but
+    words that leave it out claim too much. Only a take that costs the user less than a pawn against
+    Stockfish's move counts. A pawn is taken back only where that undoes the whole loss: "5…dxc4 wins your
+    bishop" is how players say it, 6.dxc4 or not. Empty when no loss is left to show after the take."""
+    b = board.copy()
+    for m in line:
+        last, b_took = m, b.is_capture(m)
+        b.push(m)
+    if not line or b.turn != me or not b_took or b.is_game_over():
+        return line
+    piece = VALUE.get(b.piece_at(last.to_square).piece_type, 0)
+    takers = [m for m in b.legal_moves if m.to_square == last.to_square]
+    if not takers or (piece < VALUE[chess.KNIGHT] and start - material(b, me) > piece):
+        return line
+    worth = lambda m: VALUE.get(b.piece_at(m.from_square).piece_type, 10)     # noqa: E731 (the king last)
+    scored = [(m, user_score(engine, b, m)) for m in takers if worth(m) == min(map(worth, takers))]
+    take, got = max(scored, key=lambda t: t[1]["cp"])
+    if (got["mate"] is not None and got["mate"] < 0) or engine.line(b)["cp"] - got["cp"] >= BLUNDER_CP:
+        return line
+    after = b.copy()
+    after.push(take)
+    pv = got["pv"]
+    if start - material(after, me) >= 1 and not (pv and after.is_capture(chess.Move.from_uci(pv[0]))):
+        return line + [take]
+    k = settle(after, pv, me, start)
+    return line + [take] + [chess.Move.from_uci(u) for u in pv[:k]] if k else []
 
 
 def pieces(counter: Counter, your: bool = False) -> str:
@@ -88,6 +135,18 @@ def trade_words(board: chess.Board, moves: list[chess.Move], me: bool) -> str:
     first = sorted(lost, key=lambda t: -VALUE[t])
     words = ("your " if first and first[0] != chess.PAWN else "") + pieces(lost, your=True) if lost else "material"
     return words + (f" for {pieces(got)}" if got else "")
+
+
+def wins_words(board: chess.Board, moves: list[chess.Move], me: bool) -> str:
+    """'wins your knight for a pawn', after what was traded; 'wins back a pawn' when the user loses only
+    pawns and was at least that far ahead on `board`."""
+    words = trade_words(board, moves, me)
+    end = board.copy()
+    for m in moves:
+        end.push(m)
+    lead, lost = material(board, me), material(board, me) - material(end, me)
+    back = "back " if words in ("a pawn", "two pawns", "three pawns") and lead >= lost else ""
+    return f"{traded(board, moves)}wins {back}{words}"
 
 
 def traded(board: chess.Board, moves: list[chess.Move]) -> str:
@@ -141,7 +200,8 @@ def for_card(board: chess.Board, answer: chess.Move, engine, tie_cp: int = 30,
         after = board.copy()
         after.push(move)
         mate = s["mate"]
-        entry = {"move": move.uci(), "san": san, "kind": "worse", "reply": [], "text": WORSE_TEXT, "loss": loss}
+        entry = {"move": move.uci(), "san": san, "kind": "worse", "reply": [],
+                 "text": MUCH_WORSE_TEXT if loss >= MUCH_WORSE_CP else WORSE_TEXT, "loss": loss}
         if mate is not None and mate < 0:                       # the opponent mates
             n = -mate
             if 2 * n - 1 <= MAX_PLIES and len(s["pv"]) >= 2 * n - 1:
@@ -156,9 +216,10 @@ def for_card(board: chess.Board, answer: chess.Move, engine, tie_cp: int = 30,
         else:
             k = settle(after, s["pv"], me, material(board, me))
             if k:
-                reply = [chess.Move.from_uci(u) for u in s["pv"][:k]]
-                entry.update(kind="blunder", reply=[m.uci() for m in reply],
-                             text=f"{sequence_text(after, reply, plies + 1)} {traded(board, [move] + reply)}wins {trade_words(board, [move] + reply, me)}.")
+                reply = taken_back(after, [chess.Move.from_uci(u) for u in s["pv"][:k]], me, material(board, me), engine)
+                if reply:
+                    entry.update(kind="blunder", reply=[m.uci() for m in reply],
+                                 text=f"{sequence_text(after, reply, plies + 1)} {wins_words(board, [move] + reply, me)}.")
         out.append(entry)
     out.sort(key=lambda e: -e["loss"])
     for e in out:
