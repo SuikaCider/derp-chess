@@ -108,7 +108,8 @@ class FileTests(unittest.TestCase):
         cards = P.load()
         self.assertEqual({c["kind"] for c in cards}, set(P.KINDS))
         for c in cards:
-            for word in ("trap", "guard", "defend", "trade", "ahead", "cut off", "principle"):
+            for word in ("trap", "guard", "defend", "trade", "ahead", "cut off", "principle",
+                         "take back", "stronger", "check"):
                 self.assertNotIn(word, c["intro"].lower(), f"{c['key']}: its intro names the idea ({word})")
 
     def test_header_names_no_principle(self):

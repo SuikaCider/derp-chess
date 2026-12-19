@@ -1,7 +1,7 @@
 # Principle cards (derp_chess/principles.py; PRD §12 "Principle cards"), in the order new cards come up.
 #
 # Each [[card]]: a position where one idea decides the move. `source` = a lichess puzzle id (the lichess puzzle
-# database, public domain), or "game" for a position from a lichess game. `kind` picks the grader: rook-ending
+# database, public domain), "game" for a position from a lichess game, "textbook" for a well-known one. `kind` picks the grader: rook-ending
 # cards are graded by the tablebase, the rest by Stockfish. Same fields as endgames/positions.toml: `answer` is
 # one right move (SAN); `intro` must not name the idea (the front only says who is to move, as in a game); each
 # [[card.box]] is one box on the back, checked by endgames.claims() before the card is built, and the first one
@@ -51,7 +51,7 @@ intro = "As in a game: look at the whole board before you move."
 
 [[card.box]]
 mark = "check"
-text = "Check their threats. You are winning, and they have two: Rxe1+ wins your queen for a rook, and your bishop on g3 has only the f-pawn to guard it (Bxg3, and after fxg3 Qxg3+ their queen reaches your king). Qc3! answers both: it leaves the e-file, and along the third rank it guards g3."
+text = "Check their threats. You are winning, and they have two: Rxe1+ wins your queen for a rook, and Bxg3 fxg3 Qxg3+ brings their queen to your king. Qc3! answers both: it leaves the e-file, and along the third rank it guards g3."
 play = ["Qc3"]
 arrows = [["e8", "e1"], ["d6", "g3"]]
 
@@ -74,3 +74,483 @@ mark = "check"
 text = "Cut the king off. Your rook on the f-file keeps their king from crossing toward your g-pawn. Every move that keeps the rook on that file and out of reach wins: Rf4, Rf6, Rf7, Rf8 (and Rg3, which cuts it off one file further). Kf4? lets Rxg5: if your king takes back, their king takes your rook on f3, and it is a draw."
 play = ["Rf6"]
 arrows = [["f3", "f1"]]
+
+[[card]]
+key = "principle:take-back-jK1TX"
+kind = "take-back"
+source = "jK1TX"
+fen = "r4k2/1p1n1pp1/p1pb1n1p/3p4/3P2b1/1PP2NB1/1PBNrPPP/4R1K1 w - - 0 18"
+answer = "Bxd6+"
+intro = "They just played Rxe2. As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Before you take back, look for something stronger. Their rook on e2 can't run while their king is in check. Bxd6+! takes a bishop first; after Kg8, Rxe2 takes the rook as well. You win a bishop."
+play = ["Bxd6+", "Kg8", "Rxe2"]
+arrows = [["g3", "d6"], ["e1", "e2"]]
+
+[[card.box]]
+mark = "x"
+text = "Rxe2? takes back at once, and the chance is gone: Bxg3 fxg3 only trades the bishops."
+play = ["Rxe2", "Bxg3", "fxg3"]
+arrows = []
+
+[[card]]
+key = "principle:checks-AO25C"
+kind = "checks"
+source = "AO25C"
+fen = "r1bqk2r/ppp2ppp/4pn2/3p2B1/1bnP4/2N1PN2/PP2BPPP/R2QK2R w KQkq - 0 8"
+answer = "Qa4+"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Look at every check. You have one: Qa4+! It attacks their king and, along the fourth rank, their bishop on b4, which nothing guards. They have to answer the check, and then Qxb4 wins the bishop."
+play = ["Qa4+", "c6", "Qxb4"]
+arrows = [["a4", "e8"], ["a4", "b4"]]
+
+[[card.box]]
+mark = "x"
+text = "Bxc4? wins nothing: they take a piece too, with check (Bxc3+), and after bxc3 dxc4 the trades are even."
+play = ["Bxc4", "Bxc3+", "bxc3", "dxc4"]
+arrows = []
+
+[[card]]
+key = "principle:their-checks-kcIX2"
+kind = "their-checks"
+source = "kcIX2"
+fen = "2kr1b1r/ppp2ppp/8/5q2/8/3P4/PP2BPPP/R2QK2R w KQ - 0 14"
+answer = "Bg4"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Look at their checks before you move. Bg4! pins their queen to their king. Can a check save it? Bb4+ and Re8+ are met by Kf1 (still pinned), Qe6+ by Bxe6+. Their best is Qxg4 Qxg4+: a queen for a bishop."
+play = ["Bg4", "Bb4+", "Kf1"]
+arrows = [["g4", "c8"]]
+
+[[card.box]]
+mark = "x"
+text = "O-O? is safe, but the chance is gone: their queen can step off the diagonal, or h5 guards g4."
+play = ["O-O", "h5"]
+arrows = []
+
+[[card]]
+key = "principle:trapped-NqZwS"
+kind = "trapped"
+source = "NqZwS"
+fen = "rnb2rk1/pp2ppbp/3p1np1/2pP4/5B2/P1N1PN2/1qP1BPPP/R2QK2R w KQ - 0 9"
+answer = "Na4"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Trapped piece. Na4! attacks the queen on b2, and every square it can reach is covered. The best they have is Qxa1 Qxa1: the queen for a rook. A queen that goes pawn-hunting on b2 often finds no way back."
+play = ["Na4", "Qxa1", "Qxa1"]
+arrows = [["a4", "b2"]]
+
+[[card.box]]
+mark = "x"
+text = "Rb1? attacks the queen too, but leaves her a way out that also wins a knight: Qxc3+."
+play = ["Rb1", "Qxc3+"]
+arrows = []
+
+[[card]]
+key = "principle:guards-h3fZo"
+kind = "guards"
+source = "h3fZo"
+fen = "rn3rk1/ppq1np1p/3b2p1/3p4/3P4/3B1P2/PPQ2P1P/RNB1R2K w - - 2 13"
+answer = "Qxc7"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Remove the guard. Their knight on e7 has two guards: the queen and the bishop on d6. Qxc7! takes one and pulls the other away: after Bxc7, nothing guards e7, and Rxe7 wins the knight."
+play = ["Qxc7", "Bxc7", "Rxe7"]
+arrows = [["e1", "e7"], ["c2", "c7"]]
+
+[[card.box]]
+mark = "x"
+text = "Rxe7? comes too early: Qxe7, and you have given a rook for a knight."
+play = ["Rxe7", "Qxe7"]
+arrows = []
+
+[[card]]
+key = "principle:ahead-queens"
+kind = "ahead"
+source = "game"
+fen = "5r1r/p1p1Nppk/8/1P5p/1Q4n1/2B1p1Pq/PP2P2P/3R1RK1 w - - 3 25"
+answer = "Qe4+"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "When ahead, check their threats, then trade. You are a bishop up, but they threaten Qxh2#. Qe4+! wins time with a check, and after f5, Qg2 guards h2 and offers to trade queens. After Qxg2+ Kxg2 their attack is gone and you still have the extra bishop."
+play = ["Qe4+", "f5", "Qg2", "Qxg2+", "Kxg2"]
+arrows = [["h3", "h2"], ["b4", "e4"]]
+
+[[card.box]]
+mark = "x"
+text = "Rf4? attacks the knight and misses the threat: Qxh2+, then Kf1 Qh1#."
+play = ["Rf4", "Qxh2+", "Kf1", "Qh1#"]
+arrows = []
+
+[[card]]
+key = "principle:rook-ending-trade"
+kind = "rook-ending"
+source = "game"
+fen = "8/4r3/3k4/4R3/8/5PK1/8/8 w - - 0 1"
+answer = "Rxe7"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Trade rooks when the pawn ending wins. Rxe7! Kxe7, and now Kg4!: your king goes in front of your pawn. After Kf6, Kf4 makes their king give way. (Kf4? at once lets them stand in your way with Kf6: a draw.)"
+play = ["Rxe7", "Kxe7", "Kg4", "Kf6", "Kf4"]
+arrows = [["g3", "g4"]]
+
+[[card.box]]
+mark = "x"
+text = "Ra5? keeps the rooks on, and with them they can hold: a draw."
+play = ["Ra5"]
+arrows = []
+
+[[card]]
+key = "principle:take-back-hJhqz"
+kind = "take-back"
+source = "hJhqz"
+fen = "r1b2rk1/p3bpp1/2p4p/n3pN2/8/2Nq4/PPPP1PPP/R1B1K2R w KQ - 0 15"
+answer = "Nxe7+"
+intro = "They just played Qxd3. As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Before you take back, look for something stronger. Their queen on d3 can't run while their king is in check. Nxe7+! takes a bishop first, and after Kh7, cxd3 takes the queen."
+play = ["Nxe7+", "Kh7", "cxd3"]
+arrows = [["f5", "e7"], ["c2", "d3"]]
+
+[[card.box]]
+mark = "x"
+text = "cxd3? takes back at once, but your knight on f5 was attacked too: Bxf5. You lose the knight instead of winning a bishop."
+play = ["cxd3", "Bxf5"]
+arrows = []
+
+[[card]]
+key = "principle:checks-9kjoP"
+kind = "checks"
+source = "9kjoP"
+fen = "2k2r1r/pbpnqpbp/1p4p1/1B1Pp3/4P3/2P2NQ1/PP1N2PP/R4RK1 b - - 7 15"
+answer = "Qc5+"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Look at every check. Qc5+! attacks their king and, along the fifth rank, their bishop on b5, which nothing guards. They have to answer the check, and then Qxb5 wins the bishop. (Nd4 guards it, but exd4 takes the knight.)"
+play = ["Qc5+", "Kh1", "Qxb5"]
+arrows = [["c5", "g1"], ["c5", "b5"]]
+
+[[card.box]]
+mark = "x"
+text = "Nc5? attacks the pawn on e4, but b4 chases the knight and their bishop is safe."
+play = ["Nc5", "b4"]
+arrows = []
+
+[[card]]
+key = "principle:their-checks-ysRDy"
+kind = "their-checks"
+source = "ysRDy"
+fen = "r4rk1/ppp1b1pp/2p4q/4Q3/3P4/2PB4/PP3PPP/R4RK1 b - - 0 18"
+answer = "Bd6"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Look at their checks before you move. Bd6! attacks their queen, the only piece that stops you mating on h2. Can a check save them? After Bc4+ Kh8 nothing has changed, and any check with their queen loses her."
+play = ["Bd6", "Bc4+", "Kh8"]
+arrows = [["d6", "e5"], ["h6", "h2"]]
+
+[[card.box]]
+mark = "x"
+text = "Rae8? guards the bishop, but Qe3 Qxe3 fxe3 trades queens, and you stay a pawn down."
+play = ["Rae8", "Qe3", "Qxe3", "fxe3"]
+arrows = []
+
+[[card]]
+key = "principle:trapped-ga4JU"
+kind = "trapped"
+source = "ga4JU"
+fen = "r1bq1rk1/1p3ppp/p2bpn2/3p4/3B3P/2PBP3/PP1N1PP1/R2QK2R b KQ - 2 12"
+answer = "e5"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Trapped piece. e5! attacks the bishop on d4, and it has no safe square: Bb6 meets Qxb6, Bc5 meets Bxc5. The best they get is Bxe5 Bxe5: a bishop for a pawn. A pawn is the best piece to trap with, because nobody trades a bishop for it."
+play = ["e5", "Bxe5", "Bxe5"]
+arrows = [["e5", "d4"]]
+
+[[card.box]]
+mark = "x"
+text = "Re8? prepares e5, but too slowly: Bxf6 Qxf6, and the bishop has traded itself off."
+play = ["Re8", "Bxf6", "Qxf6"]
+arrows = []
+
+[[card]]
+key = "principle:guards-8EWlR"
+kind = "guards"
+source = "8EWlR"
+fen = "rn1qkb1r/ppp1pppp/8/3p2B1/3Pn1b1/4PN2/PPP1BPPP/RN1QK2R b KQkq - 2 5"
+answer = "Bxf3"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Remove the guard. Your knight attacks their bishop on g5, and one piece guards it: the knight on f3. Bxf3! takes the guard, and after gxf3, Nxg5 wins the bishop."
+play = ["Bxf3", "gxf3", "Nxg5"]
+arrows = [["e4", "g5"], ["g4", "f3"]]
+
+[[card.box]]
+mark = "x"
+text = "Nxg5? Nxg5: the guard takes back, so it is only a trade."
+play = ["Nxg5", "Nxg5"]
+arrows = []
+
+[[card]]
+key = "principle:ahead-d4"
+kind = "ahead"
+source = "game"
+fen = "3rk1nr/ppp2ppp/2n5/8/1P1q2P1/4p1P1/PP1BP1BP/2RQK1NR w Kk - 2 14"
+answer = "Bc3"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "When ahead, check their threats, then trade. You are a bishop up, but they threaten exd2+ and Qxd2+. Bc3! saves the bishop and attacks their queen twice. Their best is to trade: Qxd1+ Rxd1 Rxd1+ Kxd1, and you still have the extra piece."
+play = ["Bc3", "Qxd1+", "Rxd1", "Rxd1+", "Kxd1"]
+arrows = [["d2", "c3"], ["c3", "d4"]]
+
+[[card.box]]
+mark = "x"
+text = "Bxe3? Qxe3: you get one pawn for the bishop, and your extra piece is gone."
+play = ["Bxe3", "Qxe3"]
+arrows = []
+
+[[card]]
+key = "principle:rook-ending-push"
+kind = "rook-ending"
+source = "game"
+fen = "8/8/8/R5p1/8/5rk1/4K3/8 b - - 11 63"
+answer = "g4"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Push the passed pawn when your pieces can escort it. Their rook attacks it on g5. g4! steps out of the attack to a square your king guards, and your rook on f3 keeps their king off the f-file. (Rf2+ first also wins.)"
+play = ["g4"]
+arrows = [["g5", "g4"], ["f3", "f1"]]
+
+[[card.box]]
+mark = "x"
+text = "Kg4? guards the pawn and the rook, but it can't do both: Rxg5+ Kxg5 Kxf3, and only kings are left."
+play = ["Kg4", "Rxg5+", "Kxg5", "Kxf3"]
+arrows = []
+
+[[card]]
+key = "principle:take-back-nUEQp"
+kind = "take-back"
+source = "nUEQp"
+fen = "r1bQ1rk1/p4pbp/2p1p1p1/8/4Nn2/2P2P2/PP2BBPP/R4RK1 b - - 0 14"
+answer = "Nxe2+"
+intro = "They just played Qxd8. As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Before you take back, look for something stronger. Their queen on d8 can't run while their king is in check. Nxe2+! takes a bishop first, and after Kh1, Rxd8 takes the queen."
+play = ["Nxe2+", "Kh1", "Rxd8"]
+arrows = [["f4", "e2"], ["f8", "d8"]]
+
+[[card.box]]
+mark = "x"
+text = "Rxd8? takes back at once, and the bishop gets away: Bc4. The game is even again."
+play = ["Rxd8", "Bc4"]
+arrows = []
+
+[[card]]
+key = "principle:checks-CyylJ"
+kind = "checks"
+source = "CyylJ"
+fen = "r5k1/pbp3pp/1p3p2/2p5/5P2/P1Q1N1Pq/1PP1r3/2KR2R1 w - - 0 23"
+answer = "Qc4+"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Look at every check. Qc4+! is the one that attacks something else as well: their rook on e2, which nothing guards. They have to answer the check, and then Qxe2 wins the rook."
+play = ["Qc4+", "Kf8", "Qxe2"]
+arrows = [["c4", "g8"], ["c4", "e2"]]
+
+[[card.box]]
+mark = "x"
+text = "Qb3+? is a check too, but it attacks nothing else: after Kf8 you have won nothing."
+play = ["Qb3+", "Kf8"]
+arrows = []
+
+[[card]]
+key = "principle:their-checks-pdNla"
+kind = "their-checks"
+source = "pdNla"
+fen = "r3kb1r/pb3ppp/1pq5/8/2PQ4/5PB1/PP4PP/RN3RK1 b kq - 0 16"
+answer = "Bc5"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Look at their checks before you move. Bc5! pins their queen to their king. Can a check save it? Re1+ is met by Kf8, and the queen is still pinned. The best they have is to take your bishop on c5 and lose the queen for it."
+play = ["Bc5", "Re1+", "Kf8"]
+arrows = [["c5", "g1"]]
+
+[[card.box]]
+mark = "x"
+text = "Rd8? attacks the queen too, but leaves their check with a sting: Re1+, and after Be7, Qxg7."
+play = ["Rd8", "Re1+", "Be7", "Qxg7"]
+arrows = []
+
+[[card]]
+key = "principle:trapped-eWnyh"
+kind = "trapped"
+source = "eWnyh"
+fen = "bq4k1/5pb1/4p2p/Qp1pP1p1/2r5/2P1PNBP/1P3PP1/5RK1 b - - 4 24"
+answer = "Ra4"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Trapped piece. Ra4! attacks their queen, and your pawn on b5 guards the rook. Every square she can reach is covered, and Qxa8 loses her to Qxa8. The best they have is Ra1 Rxa5 Rxa5: the queen for a rook."
+play = ["Ra4", "Ra1", "Rxa5", "Rxa5"]
+arrows = [["a4", "a5"], ["b5", "a4"]]
+
+[[card.box]]
+mark = "x"
+text = "Bc6? saves the bishop from a queen that is nearly caught. Then b3 chases your rook, and she is free."
+play = ["Bc6", "b3"]
+arrows = []
+
+[[card]]
+key = "principle:guards-YJucV"
+kind = "guards"
+source = "YJucV"
+fen = "r5k1/ppp1prb1/3q3n/2n1pbNQ/8/2N5/PPP2PPP/R1B2RK1 w - - 4 19"
+answer = "Nxf7"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Remove the guard. Their knight on h6 has two jobs: it guards the rook on f7 and the bishop on f5. Nxf7! makes it choose. After Nxf7, nothing guards f5, and Qxf5 wins the bishop. (Their king can't take on f7: your queen guards it.)"
+play = ["Nxf7", "Nxf7", "Qxf5"]
+arrows = [["h6", "f7"], ["h6", "f5"]]
+
+[[card.box]]
+mark = "x"
+text = "Be3? attacks their knight on c5, but Bg6 saves the bishop and attacks your queen."
+play = ["Be3", "Bg6"]
+arrows = []
+
+[[card]]
+key = "principle:ahead-qd5"
+kind = "ahead"
+source = "game"
+fen = "2r5/p1k5/1p1b2P1/2n1p3/2Q2r2/2BPK2P/PP6/R7 w - - 2 27"
+answer = "Qd5"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "When ahead, check their threats. Their rook on f4 attacks your queen. Qd5! is the one safe square: everywhere else she is taken, or chased until she is (Qb5 a6). There nothing can touch her, and you keep your lead."
+play = ["Qd5"]
+arrows = [["f4", "c4"], ["c4", "d5"]]
+
+[[card.box]]
+mark = "x"
+text = "Qxf4? exf4+: you give the queen for a rook, and your lead is gone."
+play = ["Qxf4", "exf4+"]
+arrows = []
+
+[[card]]
+key = "principle:rook-ending-trick"
+kind = "rook-ending"
+source = "textbook"
+fen = "R7/P4k2/8/8/8/6K1/r7/8 w - - 0 1"
+answer = "Rh8"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Get your rook out from in front of your pawn. Rh8! threatens a8=Q. If Rxa7, then Rh7+ attacks their king and, behind it, the rook: the king must move, and you take it."
+play = ["Rh8", "Rxa7", "Rh7+"]
+arrows = [["a8", "h8"], ["h7", "a7"]]
+
+[[card.box]]
+mark = "x"
+text = "Kf3? Kg7: now their king covers h8, the trick is gone, and it is a draw."
+play = ["Kf3", "Kg7"]
+arrows = []
+
+[[card]]
+key = "principle:take-back-BjZeT"
+kind = "take-back"
+source = "BjZeT"
+fen = "rn3rk1/pp3pbp/2pp1n2/3Pp1Bq/2P1P1b1/2N2NP1/PP3PBP/2RQ1RK1 b - - 0 12"
+answer = "Bxf3"
+intro = "They just played Bxg5. As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Before you take back, look for something stronger. Their knight on f3 guards the bishop on g5. Bxf3! takes the knight and attacks their queen. After Qxf3, nothing guards g5, and Qxg5 wins the bishop."
+play = ["Bxf3", "Qxf3", "Qxg5"]
+arrows = [["f3", "g5"], ["g4", "f3"]]
+
+[[card.box]]
+mark = "x"
+text = "Qxg5? Nxg5 Bxd1 Rfxd1: everything is traded, and you are a pawn down instead of a piece ahead."
+play = ["Qxg5", "Nxg5", "Bxd1", "Rfxd1"]
+arrows = []
+
+[[card]]
+key = "principle:checks-1TsQj"
+kind = "checks"
+source = "1TsQj"
+fen = "3r2r1/2p5/1p1p1k1p/p3n2R/2P1Bb2/1PB2p2/P4P1P/3R3K w - - 2 39"
+answer = "Rf5+"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Look at every check. Rf5+! attacks their king on one side and their bishop on f4 on the other. The king can't take the rook, because your bishop on e4 guards it. The king must move, and then Rxf4 wins the bishop."
+play = ["Rf5+", "Ke7", "Rxf4"]
+arrows = [["f5", "f6"], ["f5", "f4"]]
+
+[[card.box]]
+mark = "x"
+text = "Bxf3? takes a pawn when a bishop was there to win."
+play = ["Bxf3"]
+arrows = []
+
+[[card]]
+key = "principle:their-checks-XlFSb"
+kind = "their-checks"
+source = "XlFSb"
+fen = "2rr4/1pq2kbQ/p2p2p1/5p2/2P5/1P3B2/P4PPP/3R1RK1 b - - 0 24"
+answer = "Rh8"
+intro = "As in a game: look at the whole board before you move."
+
+[[card.box]]
+mark = "check"
+text = "Look at their checks before you move. Rh8! attacks their queen, and every square she can reach is covered. Can a check save her? Bd5+ is met by Kf6, and she is still trapped. Qxh8 Bxh8 is the best they have: a queen for a rook."
+play = ["Rh8", "Bd5+", "Kf6", "Qxh8", "Bxh8"]
+arrows = [["h8", "h7"]]
+
+[[card.box]]
+mark = "x"
+text = "Qd7? gives them time: Bd5+ Kf6 and Qh3, and she is out."
+play = ["Qd7", "Bd5+", "Kf6", "Qh3"]
+arrows = []

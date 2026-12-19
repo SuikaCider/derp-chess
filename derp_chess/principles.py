@@ -1,6 +1,7 @@
-"""Principle cards (PRD §12 "Principle cards"): an idea that comes up in many games (a trapped piece, the guard
-of a piece, trading when ahead, rook endings), taught on one position where it decides the move. One position
-per card from principles/positions.toml, shown on the endgame note type in their own deck.
+"""Principle cards (PRD §12 "Principle cards"): an idea that comes up in many games, taught on one position where
+it decides the move: a trapped piece, the guard of a piece, trading when ahead, rook endings, something stronger
+than taking back, your checks, their checks. One position per card from principles/positions.toml, shown on the
+endgame note type in their own deck.
 
 The front never names the principle: it says only who is to move, as in a game, so the card asks him to see
 the idea himself (a named principle on the front would cue it, the reason tactic cards were dropped). The back's
@@ -27,7 +28,8 @@ from derp_chess import endgames as E
 
 DECK = "5 Principles"
 POSITIONS = Path(__file__).parent / "principles" / "positions.toml"
-KINDS = {"trapped": "", "guards": "", "ahead": "", "rook-ending": ""}   # empty: the header names no principle
+KINDS = dict.fromkeys(("trapped", "guards", "ahead", "rook-ending", "take-back", "checks", "their-checks"), "")
+#                   the empty values: the header names no principle
 SAME = 30           # centipawns: a move this close to the best one is right too
 GAP = 150           # centipawns: every other move is at least this much worse than the best
 STILL_WINS = 300    # centipawns for the mover after a miss: at or above this a miss is "close"
