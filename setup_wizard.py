@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ask what Derp Chess needs to know and write ~/DerpChess/settings.toml. setup.sh starts it.
+"""Ask what Derp Chess needs to know and write ~/DerpChess/settings.toml.
 
     .venv/bin/python setup_wizard.py
 
@@ -171,7 +171,7 @@ def main() -> int:
     try:
         now = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        print(f"STOP: {path} has a typo: {e}. Correct it, or move the file away and run ./setup.sh again.")
+        print(f"STOP: {path} has a typo: {e}. Correct it, or move the file away and run .venv/bin/python setup_wizard.py again.")
         return 1
     print("Derp Chess setup: a lichess token, an opening for each side, then Anki.")
 
@@ -205,7 +205,7 @@ def main() -> int:
     print(f"   ✅ settings saved in {path}")
 
     if not wait_for_anki(tomllib.loads(path.read_text())):
-        print("\nSetup is not finished: when Anki is ready, run ./setup.sh again. It keeps your answers.")
+        print("\nSetup is not finished: when Anki is ready, run .venv/bin/python setup_wizard.py again. It keeps your answers.")
         return 1
     print()
     if check_setup.main():
@@ -222,5 +222,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (KeyboardInterrupt, EOFError):
-        print("\nStopped. Run ./setup.sh to go on; what you had saved is kept.")
+        print("\nStopped. Run .venv/bin/python setup_wizard.py to go on; what you had saved is kept.")
         sys.exit(1)

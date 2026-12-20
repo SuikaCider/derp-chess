@@ -32,49 +32,42 @@ handles the rest.
 
 Works on macOS. Windows and Linux are untested.
 
-## Setup (Mac)
+## Setup
 
-Allow about half an hour, plus the first sync. You need no paid accounts.
+You need no paid accounts for the app itself. It has been used on macOS only.
 
-1. **Open Terminal,** the Mac's window for typing commands: press ⌘ Space, type `Terminal`, press Return.
-2. **Copy this line, paste it into Terminal (⌘ V) and press Return:**
+### With Claude
+
+1. Get [Claude Code](https://claude.com/claude-code), which needs a Claude account.
+2. Clone this repo, and open its folder in Claude Code:
 
    ```
-   git clone https://github.com/SuikaCider/derp-chess.git ~/derp-chess && ~/derp-chess/setup.sh
+   git clone https://github.com/SuikaCider/derp-chess.git ~/derp-chess && cd ~/derp-chess && claude
    ```
 
-   If your Mac offers to install the command line developer tools, accept, wait for it to finish, then paste the
-   line again.
-3. **Follow what it says.** It lists what it will install before it starts, then walks you through these:
+3. Say: **"Read START-HERE.md and set this up for me."**
 
-| Setup | You |
-|---|---|
-| Installs what is missing: Homebrew, Python, Stockfish (the chess engine) and Anki | Press Return; type your Mac password if it asks (nothing shows as you type) |
-| Opens lichess, where a free *token* lets it read your games. The token cannot change your account | Sign in or make a free account, press **Create**, copy the token and paste it into Terminal |
-| Reads your level from your lichess account, and the openings you play from your last three months of games | Nothing |
-| Asks for an opening as White and one as Black, and marks the one you play most | Press Return for the marked one, or type a number |
-| Connects to Anki | In Anki: **Tools → Add-ons → Get Add-ons…**, paste `2055492159` ([AnkiConnect](https://ankiweb.net/shared/info/2055492159)), press OK, then quit Anki and open it again |
-| Checks everything | Nothing: it is done when it says `➡️ setup READY` |
+Claude installs what is missing and walks you through the rest: a free lichess token, the openings you want, and the
+Anki add-on.
 
-If it stops part of the way, run `~/derp-chess/setup.sh` again: it keeps what is already done.
+### By hand
+
+1. Install Python 3.11 or newer, Stockfish 19, [Anki](https://apps.ankiweb.net) and its add-on
+   [AnkiConnect](https://ankiweb.net/shared/info/2055492159).
+2. Clone this repo, and from its folder, with Anki open, run:
+
+   ```
+   python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+   .venv/bin/python setup_wizard.py
+   ```
 
 To study on your phone too, sign in to AnkiWeb in Anki (the **Sync** button) and use AnkiMobile or AnkiDroid with
 the same account. Derp Chess syncs AnkiWeb each time it runs.
 
-### By hand
-
-For another system, or to see each part (Windows and Linux are untested): install Python 3.11 or newer, Stockfish 19,
-Anki and AnkiConnect, clone this repo, and from its folder run:
-
-```
-python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python setup_wizard.py
-```
-
 ### Changing your settings
 
 Your settings are in `~/DerpChess/settings.toml`, outside the program's folder, so an update never touches them. To
-choose another opening or paste a new token, run `~/derp-chess/setup.sh` again. For the rest, open the file with
+choose another opening or paste a new token, run `.venv/bin/python setup_wizard.py` again from the program's folder. For the rest, open the file with
 `open -e ~/DerpChess/settings.toml`; a comment beside each line says what it does. The ones people change most:
 
 - `parent_deck = "Chess"`: the Anki deck your cards go under. It is created if it does not exist.
@@ -131,11 +124,11 @@ each 🛑 FAIL:
 
 | Line | What it says | Fix |
 |---|---|---|
-| PYTHON or CHESS | too old, or not found | Run `~/derp-chess/setup.sh` again |
-| SETTINGS | no settings file, or a line still empty | Run `~/derp-chess/setup.sh` again |
+| PYTHON or CHESS | too old, or not found | Do the steps under [By hand](#by-hand) again |
+| SETTINGS | no settings file, or a line still empty | Run `.venv/bin/python setup_wizard.py` again |
 | SETTINGS | has a typo | Usually a curly quote mark: in `~/DerpChess/settings.toml`, replace each `“` or `”` with a straight `"` |
-| STOCKFISH | not found, or another version | Run `~/derp-chess/setup.sh` again: it writes the version you have |
-| LICHESS | refused the token (401), or belongs to another account | Run `~/derp-chess/setup.sh` again and paste a new token |
+| STOCKFISH | not found, or another version | Run `.venv/bin/python setup_wizard.py` again: it writes the version you have |
+| LICHESS | refused the token (401), or belongs to another account | Run `.venv/bin/python setup_wizard.py` again and paste a new token |
 | LICHESS | could not reach lichess | Check your internet connection and run the check again |
 | ANKI | did not answer | Open Anki. If it is open, check that Tools → Add-ons lists AnkiConnect, then restart Anki |
 

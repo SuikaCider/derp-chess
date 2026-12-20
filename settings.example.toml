@@ -1,5 +1,5 @@
 # Derp Chess settings.
-# ./setup.sh copies this file to ~/DerpChess/settings.toml and fills in the lichess, level and opening lines.
+# setup_wizard.py copies this file to ~/DerpChess/settings.toml and fills in the lichess, level and opening lines.
 # Every other value is a working default; change one only when you mean to.
 
 [lichess]

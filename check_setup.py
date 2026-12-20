@@ -61,7 +61,7 @@ def check_chess() -> tuple[str, str]:
 
 def load_settings(path: Path = SETTINGS) -> tuple[str, str, dict]:
     if not path.is_file():
-        return FAIL, f"no settings file at {path}: run ./setup.sh", {}
+        return FAIL, f"no settings file at {path}: run .venv/bin/python setup_wizard.py", {}
     import tomllib
     try:
         s = tomllib.loads(path.read_text())

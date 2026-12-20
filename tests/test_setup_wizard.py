@@ -99,7 +99,7 @@ def main() -> int:
         check("no games: the menu's first is offered, a name and a wrong number are handled",
               s["repertoire"] == {"white_opening": "London", "black_defence": "1.e4 e5"} and "1 to 5" in out, out)
         check("no rating: a beginner's groups", s["band"]["ratings"] == [1000, 1200] and "beginner" in out)
-        check("skipping Anki keeps the settings and says what to do", code == 1 and "run ./setup.sh again" in out and s["lichess"]["token"])
+        check("skipping Anki keeps the settings and says what to do", code == 1 and "run .venv/bin/python setup_wizard.py again" in out and s["lichess"]["token"])
         check("the AnkiConnect code is shown", w.ANKICONNECT in out)
 
     with tempfile.TemporaryDirectory() as d:
