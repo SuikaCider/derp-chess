@@ -5,8 +5,7 @@
 [lichess]
 username = ""   # your lichess username
 # A free personal token: https://lichess.org/account/oauth/token/create
-# Give it any name and tick ONLY "Read puzzle activity" (if you don't do or care about puzzles,
-# you can also tick nothing). Enter it below:
+# Give it any name and leave every permission off: Derp Chess needs none. Enter it below:
 token = ""
 games_speeds = ["rapid"]   # your games that count for own-games moves
 games_since = ""           # only games from this day on, e.g. "2026-10-31" ("" = every game)

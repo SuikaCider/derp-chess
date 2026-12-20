@@ -37,7 +37,11 @@ it must not appear in this chat. Give them the line with this folder's full path
 cd <this folder> && .venv/bin/python setup_wizard.py
 ```
 
-It opens the lichess page that makes the token, reads their level from their account, suggests the openings they
+It opens lichess's form for a new token. Tell them what to do there before they run it: sign in or make a free account,
+leave every permission switched off (the app needs none, so the token cannot change anything in their account), press
+Create, copy the token, and paste it into the terminal, where nothing shows as they paste.
+
+The wizard then reads their level from their account, suggests the openings they
 already play, and writes `~/DerpChess/settings.toml`. Tell them to answer `n` when it offers to start the first sync,
 so that you can run it and deal with whatever comes up. If they have no favourite opening, help them pick one.
 

@@ -27,7 +27,7 @@ from derp_chess.settings import settings_path
 from derp_chess.tree import CHOICES
 
 APP = Path(__file__).resolve().parent
-TOKEN_PAGE = "https://lichess.org/account/oauth/token/create?scopes[]=puzzle:read&description=Derp+Chess"
+TOKEN_PAGE = "https://lichess.org/account/oauth/token/create?description=Derp+Chess"
 ANKICONNECT = "2055492159"
 DAYS_BACK = 90       # a first setup reads this many days of games: enough to see what is played, quick to scan
 
@@ -72,8 +72,10 @@ def ask_token(old: str) -> tuple[str, dict]:
     print("   A token lets Derp Chess read your games and ask lichess which moves players at your level play.")
     print("   It cannot change anything in your account.")
     if not old:
-        print("   Your browser opens on lichess with everything filled in: sign in (or make a free account),")
-        print("   press Create, then copy the token it shows. It starts with lip_.")
+        print("   Your browser opens lichess's form for a new token. Sign in (or make a free account), then:")
+        print("   - the name is filled in, and any name will do;")
+        print("   - leave every permission switched OFF: Derp Chess needs none of them;")
+        print("   - press Create at the bottom, then copy the token it shows. It starts with lip_.")
         print(f"   If no page opens: {TOKEN_PAGE}")
         webbrowser.open(TOKEN_PAGE)
     while True:

@@ -66,7 +66,7 @@ def main() -> int:
         games = [game("d4 d5 Bf4 Nf6")] * 4 + [game("e4 c5 Nf3", white=False)] * 3
         code, out, s, opened, synced = run(folder, ["", "lip_bad", "lip_good"], ["", "4", "n"], games)
         check("a first run finishes", code == 0, out)
-        check("the token page opens once, name and permission filled in", opened == [w.TOKEN_PAGE] and "puzzle:read" in w.TOKEN_PAGE)
+        check("the token page opens once, name filled in, no permission asked for", opened == [w.TOKEN_PAGE] and "scopes" not in w.TOKEN_PAGE and "every permission switched OFF" in out)
         check("a refused token is asked for again", "did not accept that token" in out)
         check("no token is ever printed", "lip_good" not in out and "lip_bad" not in out)
         check("name and token saved", s["lichess"]["username"] == "Someone" and s["lichess"]["token"] == "lip_good")
