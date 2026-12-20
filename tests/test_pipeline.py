@@ -176,8 +176,8 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(all(n<=500 for n in reads),reads)
         self.assertEqual(sorted(a.cards[cid]['due'] for cid in ids[:2]),[5001,5002])
 
-    # PRD §9: an openings failure in a scope-all sync skips openings; the puzzles still apply.
-    def outage_run(self, argv, openings_error=None, endgames=None, per_week=15):
+    # An openings failure in a scope-all sync skips openings; the puzzles still apply.
+    def outage_run(self, argv, openings_error=None, endgames=None, per_week=15, principles=None):
         s={'_dir':self.folder,'lichess':{},'stockfish':{'path':'sf','version':'x','depth':1,'threads':1},
            'anki':{'parent_deck':'Chess','new_puzzles_per_week':per_week},'cards':{}}
         a=fixtures.FakeAnki()
@@ -194,7 +194,7 @@ class PipelineTests(unittest.TestCase):
              patch.object(sync,'analyze_openings',side_effect=openings), \
              patch.object(sync.endgames_mod,'build',side_effect=endgames or (lambda *a: [])), \
              patch.object(sync.patterns_mod,'build',side_effect=lambda *a: []), \
-             patch.object(sync.principles_mod,'build',side_effect=lambda *a: []), \
+             patch.object(sync.principles_mod,'build',side_effect=principles or (lambda *a: [])), \
              patch.object(sync.install_card,'install_note_type',return_value='current'), \
              patch.object(sync.install_card,'Anki',return_value=anki):
             code=sync.main()
@@ -231,7 +231,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_the_game_report_runs_after_the_cards_and_never_on_apply_only(self):
         order=[]
-        with patch.object(sync,'game_report',side_effect=lambda s: order.append('report')), \
+        with patch.object(sync,'game_report',side_effect=lambda s, **_: order.append('report')), \
              patch.object(sync,'apply_analysis',side_effect=lambda *a: order.append('cards') or 0):
             self.outage_run(['--only','all'])
             self.outage_run(['--only','all','--apply-only'])
@@ -269,6 +269,12 @@ class PipelineTests(unittest.TestCase):
         plan=json.loads((self.folder/'analysis/plans/all.json').read_text())['payload']
         self.assertEqual((sorted(plan),[n['fields']['Key'] for n in plan['puzzles']['notes']]),
                          (['created','openings','patterns','principles','puzzles','reached','routes','scope'],['one#0']))
+        code,text,a=self.outage_run(['--only','all','--analyze-only'],principles=down)
+        self.assertEqual(code,0)
+        self.assertIn('PRINCIPLES skipped · lichess tablebase unreachable',text)
+        self.assertIn('endgames',json.loads((self.folder/'analysis/plans/all.json').read_text())['payload'])
+        code,text,a=self.outage_run(['--only','principles'],principles=down)
+        self.assertEqual((code,a.notes),(1,{}))
         code,text,a=self.outage_run(['--only','endgames'],endgames=down)
         self.assertEqual((code,a.notes),(1,{}))
         self.assertIn('STOP       TablebaseDown',text)

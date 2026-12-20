@@ -11,7 +11,7 @@ where people stop. `README.md` says what the app does and how it is used afterwa
 
 Find what is missing, tell them what you would install, and install it on their yes:
 
-- Python 3.11 or newer
+- Python 3.11 or newer. macOS's own `python3` is 3.9, too old, so check `python3 --version`
 - Stockfish
 - Anki, the desktop app
 - on a Mac, Homebrew is the easy way to get whichever are missing. Leave an Anki they already have as it is, and never
@@ -27,6 +27,10 @@ Then, in this folder:
 ```
 python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 ```
+
+If `python3 --version` is still below 3.11, use the new Python's full path in that line instead (Homebrew's:
+`"$(brew --prefix)/bin/python3"`). In a terminal that was open before Homebrew was installed, `brew` itself is at
+`/opt/homebrew/bin/brew` on Apple chips and `/usr/local/bin/brew` on Intel.
 
 Anki needs the AnkiConnect add-on, which only they can add: open Anki, then **Tools → Add-ons → Get Add-ons…**, paste
 `2055492159` (AnkiConnect's number in Anki's add-on list), press OK, quit Anki and open it again. It lets programs on
@@ -84,9 +88,9 @@ Never open or print the settings file whole, since it holds the token. To change
 ```
 
 Every FAIL line says what is wrong; "Troubleshooting" in `README.md` has the fixes. The first sync can take an hour or
-more, because lichess answers only a few questions a minute, so you run it for them, in the background; on a Mac,
-`caffeinate -i .venv/bin/python sync.py` keeps the computer from falling asleep while the lid is open. They can use the
-computer meanwhile, with Anki left open and no card open in Anki's editor. If they need to close the laptop, that is
+more, because lichess answers only a few questions a minute and Stockfish checks every position, so you run it for
+them, in the background; on a Mac, `caffeinate -i .venv/bin/python sync.py` keeps the computer from falling asleep
+while the lid is open. They can use the computer meanwhile, with Anki left open and no card open in Anki's editor. If they need to close the laptop, that is
 fine: they ask you to run it again later, and it carries on from what it saved. Only the first one is this slow.
 
 ## 4. Hand over

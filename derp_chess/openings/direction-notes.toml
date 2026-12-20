@@ -1,4 +1,4 @@
-# "Where it heads" notes for the opening card's back (derp_chess/direction.py; PRD §12 "Direction").
+# "Where it heads" notes for the opening card's back (derp_chess/direction.py).
 # One note per side (the user's colour) and opening name; a card uses the note whose name is the
 # longest prefix of its opening's name ("Italian Game" covers "Italian Game: Two Knights Defense").
 # Rules (checked on every card a note lands on; a failing note is left off that card):

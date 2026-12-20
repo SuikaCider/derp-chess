@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for Mode 2, puzzles from the user's own games (derp_chess/puzzles.py), with Stockfish stood in
+"""Tests for the puzzles from the user's own games (derp_chess/puzzles.py), with Stockfish stood in
 by tables below, so every size and sentence is known. No Stockfish, no network.
 
     .venv/bin/python tests/test_puzzles.py

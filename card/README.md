@@ -23,17 +23,17 @@ board; anything else → "Not this card's move"). sync stores the verdicts (`der
 
 ## Install
 
-With Anki open and the AnkiConnect add-on installed, from the `app/` folder:
+`sync.py` installs and updates the note types, the board script and the pieces, so a user runs nothing here.
+`install_card.py` does the same for someone changing the card, and adds the two sample cards as well. With Anki open,
+from the repo's folder:
 
 ```
-python3 card/install_card.py --parent "Chess" --dry-run
-python3 card/install_card.py --parent "Chess"
+.venv/bin/python card/install_card.py --parent "Chess" --dry-run    # shows what would change
+.venv/bin/python card/install_card.py --parent "Chess"              # writes, then reads every write back
 ```
 
-The first command only reads and shows what would change; the second writes, then reads every write
-back. `--parent` files the deck under one of yours (leave it out for a top-level deck); a re-run
-with a new parent moves the cards. Re-running updates in place: notes are matched by their `Key` field (the position and side to
-move), so nothing is duplicated. Close any open Anki editor first: it can undo a write.
+Re-running updates in place: notes are matched by their `Key` field (the position and side to move). Close any open
+Anki editor first: it can undo a write.
 
 To review on a phone, sync Anki afterwards; the script and pieces travel with the media.
 

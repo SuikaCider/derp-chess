@@ -1,5 +1,5 @@
 """Stockfish at a fixed depth, one thread, a fixed hash and a cleared hash per search, so the same
-position and game history give the same answer on every run and every computer with the same version (PRD §10).
+position and game history give the same answer on every run and every computer with the same version.
 Every result is saved to disk and reused.
 """
 from __future__ import annotations
@@ -68,7 +68,7 @@ class Engine:
     def line(self, board: chess.Board, plies: int = 12) -> dict:
         """Stockfish's view of one position: {"cp": centipawns for the side to move (mate = ±MATE),
         "mate": moves to mate for the side to move (negative = being mated) or None, "pv": the first
-        `plies` moves of its best line, UCI}. Punishments (PRD §7) score every legal move this way."""
+        `plies` moves of its best line, UCI}. Punishments score every legal move this way."""
         ident = f"line|{self._identity(board)}|p{plies}"
         f = self.cache / (hashlib.sha1(ident.encode()).hexdigest() + ".json")
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync: build the card tree and put its cards into Anki, the locked ones suspended (PRD §3).
+"""Sync: build the card tree and put its cards into Anki, the locked ones suspended.
 
     .venv/bin/python sync.py --dry-run    # preview Anki changes; local analysis/reports may be saved
     .venv/bin/python sync.py              # analyze, save, apply, and read writes back
@@ -10,7 +10,7 @@ Every card in the tree goes into Anki; the locked ones wait suspended until they
 notes.py unlocked()): each side's first wave, every card already open, and the follow-ups of a card
 whose interval has reached gate_days; the own-games boost opens the next card on a line the user's games
 keep reaching, a near-twin waits until its twin was first studied a week ago (twin hold), and the pile floor
-keeps new_per_day_openings × gate_days new cards open (PRD §6). Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
+keeps new_per_day_openings × gate_days new cards open. Before writing anything it syncs Anki with AnkiWeb, so reviews done on another device are in. What
 it writes, each read back afterwards (an open Anki editor can silently undo a write):
   - the "Derp Chess", "Derp Chess Term", "Derp Chess Puzzle" and "Derp Chess Endgame" note types and their media (card/install_card.py)
   - the decks <parent>::0 Terminology and <parent>::1 Openings::{White, Black}
@@ -23,12 +23,12 @@ it writes, each read back afterwards (an open Anki editor can silently undo a wr
   - the order new cards come up in: the cards never studied receive unique positions so they come
     in learning order (shallowest first, White and Black alternating); studied cards are never touched
   - a term card in 0 Terminology per opening name those cards meet (derp_chess/terms.py), suspended
-    until an opening card that meets the name has been reviewed, broader names first (PRD §7)
-  - puzzles from the user's own games in 2 Puzzles (derp_chess/puzzles.py, PRD §12 Mode 2): at most an
+    until an opening card that meets the name has been reviewed, broader names first
+  - puzzles from the user's own games in 2 Puzzles (derp_chess/puzzles.py): at most an
     Opportunity and a Blunder card per game, new ones in order of swing size, biggest first
-  - endgame cards in 3 Endgames (derp_chess/endgames.py, PRD §12 Endgames): classic positions graded by
+  - endgame cards in 3 Endgames (derp_chess/endgames.py): classic positions graded by
     the lichess tablebase, new ones in the order of endgames/positions.toml
-  - pattern cards in 4 Patterns (derp_chess/patterns.py, PRD §12 Pattern cards): checkmate patterns from the
+  - pattern cards in 4 Patterns (derp_chess/patterns.py): checkmate patterns from the
     lichess puzzle database on the endgame note type, misses graded by Stockfish, in patterns/positions.toml order
 
 Needs Anki open with AnkiConnect. Every lichess / Stockfish answer comes from the cache when saved.
@@ -80,7 +80,7 @@ OWN_TAG_PREFIXES = ("opening::", "side::", "move::", "derp_chess::")
 OWN_TAGS = {"danger", "opportunity", "mistake", "blunder", "term"}
 DEFAULT_PUZZLES_PER_WEEK = 15
 DEFAULT_BOOST_GAMES, DEFAULT_BOOST_DAYS = 4, 14   # own-games boost: met in ≥4 games within 14 days
-DEFAULT_PUZZLE_DEPTH = 14   # Mode 2 scans every move of every game: a shallower search, each card confirmed at sync's depth
+DEFAULT_PUZZLE_DEPTH = 14   # puzzles scan every move of every game: a shallower search, each card confirmed at sync's depth
 
 
 class Report:
@@ -253,7 +253,7 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
 
 
 def sync_order(anki, notes: list[dict], dry_run: bool, r: Report, model: str = MODEL, label: str = "ORDER") -> dict:
-    """Put the new (never studied) cards in learning order, the order of `notes` (PRD §6: shallowest
+    """Put the new (never studied) cards in learning order, the order of `notes` (shallowest
     first, White and Black alternating). Anki shows new cards by ascending position, so the cards swap
     the positions they already hold: no other card's place changes, and a studied card is never touched,
     nor one out in Custom Study.
@@ -321,7 +321,7 @@ def read_reviewed(anki) -> set[str]:
 
 
 def read_first_studied(anki) -> dict[str, dt.date]:
-    """{note Key: the local date of its card's first review} for every studied opening note (PRD §6 twin
+    """{note Key: the local date of its card's first review} for every studied opening note (for the twin
     hold). A studied card with no review history counts as studied long ago."""
     states = [(k, c) for k, c in _card_states(anki, MODEL) if c["type"] != 0]
     revs = anki("getReviewsOfCards", cards=[c["cardId"] for _, c in states]) if states else {}
@@ -344,7 +344,7 @@ def note_keys(anki, model: str) -> set[str]:
 
 def sync_suspension(anki, notes: list[dict], open_keys: set[str], known: set[str], dry_run: bool, r: Report,
                     model: str = terms_mod.MODEL, label: str = "TERM OPEN") -> dict:
-    """Every card is in Anki; a locked one waits suspended (PRD §6 opening cards, §7 term cards). A
+    """Every card is in Anki; a locked one waits suspended (opening and term cards). A
     never-studied card is suspended exactly when its Key is not in `open_keys`; a studied card is never
     touched. Every change is read back. `known` = the Keys in Anki before this sync (an open card not
     among them is reported as opening)."""
@@ -531,8 +531,8 @@ def push_ankiweb(anki, out=print) -> str | None:
 
 
 def frequent_paths(s, games):
-    """{side: move lists} to the positions the user reached on his turn in at least boost_games games
-    within some boost_days stretch (games.frequent; PRD §6): each gets a card if the tree gave none."""
+    """{side: move lists} to the positions the user reached on their turn in at least boost_games games
+    within some boost_days stretch (games.frequent): each gets a card if the tree gave none."""
     c, li = s['cards'], s['lichess']
     found = games_mod.frequent(games, li.get('username', ''), int(c.get('boost_days', DEFAULT_BOOST_DAYS)),
                                int(c.get('boost_games', DEFAULT_BOOST_GAMES)), li.get('games_since', ''))
@@ -617,7 +617,21 @@ def puzzles_off(s) -> bool:
     return int(s['anki'].get('new_puzzles_per_week', DEFAULT_PUZZLES_PER_WEEK)) == 0
 
 
-def game_report(s) -> None:
+def study_dates(s) -> dict[str, str] | None:
+    """When each opening card was first studied, for the game report; None when Anki does not answer."""
+    from derp_chess import anatomy
+    a = s.get('anki', {})
+    try:
+        dates = anatomy.first_studied(install_card.Anki(a.get('ankiconnect_url', install_card.DEFAULT_URL)),
+                                      a.get('parent_deck', ''))
+    except Exception as exc:
+        print(f'  STUDIED    not read · {type(exc).__name__}: {exc} (section 7 leaves study dates out)', flush=True)
+        return None
+    print(f'  STUDIED    {len(dates)} opening card(s) with a first review (Anki review log)', flush=True)
+    return dates
+
+
+def game_report(s, ask_anki: bool = True) -> None:
     """The game anatomy report: its own result; a failure never stops the sync. It runs after the cards are
     in, because a first run searches every game. Reads the games analyze() just downloaded (with clocks)."""
     try:
@@ -628,7 +642,9 @@ def game_report(s) -> None:
             return
         games, _ = games_mod.fetch(user, li.get('games_since', '').strip(), li.get('games_speeds', ['rapid']),
                                    li.get('token', '').strip(), s['_dir'] / 'games')
-        paths = anatomy.save(anatomy.build(games, s), s, dt.date.today())
+        report = anatomy.build(games, s)
+        report['studied'] = study_dates(s) if ask_anki else None
+        paths = anatomy.save(report, s, dt.date.today())
         print(f"  ANATOMY    summary {paths['summary']} · rows {paths['rows']}")
     except Exception as exc:
         print(f'  ANATOMY    skipped · {type(exc).__name__}: {exc}')
@@ -685,6 +701,11 @@ def analyze(s, scope, rebuild_puzzles=False):
         try:
             result[name] = {'notes': (mod.build(engine, endgames_mod.Tablebase(base / 'cache' / 'tablebase'), parent)
                                       if mod is principles_mod else mod.build(engine, parent))}
+        except endgames_mod.TablebaseDown as exc:
+            if scope != 'all':
+                raise
+            print(f'  {name.upper():<10} skipped · {exc} · the rest still applies')
+            continue
         finally:
             engine.close()
         print(f"  {name.upper():<10} {len(result[name]['notes'])} cards · Stockfish searched {engine.searched} "
@@ -697,7 +718,7 @@ def analyze(s, scope, rebuild_puzzles=False):
                                       {k: result[k] for k in ('created', 'openings', 'reached', 'routes')} |
                                       {'scope': 'openings'})
         except Exception as exc:
-            # PRD §9: in a full sync an openings failure skips openings; the rest still applies.
+            # In a full sync an openings failure skips openings; the rest still applies.
             if scope != 'all':
                 raise
             result['openings_skipped'] = f'{type(exc).__name__}: {exc}'
@@ -707,7 +728,7 @@ def analyze(s, scope, rebuild_puzzles=False):
 
 def analyze_openings(s, games, user, since):
     """Opening content (reused when its recipe and own games match), the cards' own-game dates and the
-    move orders his games took to them (games.routes)."""
+    move orders their games took to them (games.routes)."""
     own = {side: {k: sorted(v) for k, v in games_mod.met(games, user, side, since).items()}
            for side in ('White', 'Black')}
     fingerprint = pipeline.digest([pipeline.recipe(s, 'openings'), own, frequent_paths(s, games)])
@@ -727,9 +748,9 @@ def analyze_openings(s, games, user, since):
 
 
 def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset()):
-    """Own-games boost (PRD §6): for each position the user reached in at least `boost_games` games in
-    the last `boost_days` days, the next card on its line he has not studied (notes.boost_targets: his
-    i+1 there, never a studied card) opens now and goes first in the new-card order, the most often met
+    """Own-games boost: for each position the user reached in at least `boost_games` games in
+    the last `boost_days` days, the next card on its line they have not studied (notes.boost_targets: the next
+    one they need there, never a studied card) opens now and goes first in the new-card order, the most often met
     first. Adds the opened Keys to `open_cards`; returns
     `notes` in the boosted order."""
     c = s['cards']
@@ -764,7 +785,7 @@ def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset
 
 
 def pile_floor(result, order_notes, open_cards, studied, floor, r, first=None, today=None):
-    """Opening pile (PRD §6): when fewer than `floor` never-studied opening cards are open, open the
+    """Opening pile: when fewer than `floor` never-studied opening cards are open, open the
     next locked ones in learning order (notes.topped_up), those after a studied card first. With `first`
     ({Key: date first studied}, read_first_studied) the twin hold runs too (notes.twin_held): a card
     waiting for its near-twin is locked and the floor opens other cards in its place, until none waits.
@@ -957,7 +978,7 @@ def main() -> int:
             print(f'  PLAN       {plan} · generated {result["created"]}')
             code = 0 if args.analyze_only else apply_analysis(s, result, args.dry_run)
             if not args.apply_only and args.only in ('all', 'puzzles'):
-                game_report(s)
+                game_report(s, ask_anki=not args.analyze_only)
         except (Exception, KeyboardInterrupt) as exc:
             print(f'  STOP       {type(exc).__name__}: {exc}')
         print(f'  REPORT     {report}')

@@ -52,16 +52,16 @@ LINE = 12                 # half-moves of an engine line read
 WINNING_CP = 300          # "clearly winning" slow-down signal
 ENDGAME_POINTS = 13       # total non-pawn material on the board (both sides) at or below = endgame
 OPENING_MOVES = 10        # a decisive move up to this move number counts as an opening loss
-DEEP_DEADLINE = 300        # seconds one deeper search may run before its Stockfish is killed (code review A12)
-EARLY_MOVES = 15          # section 7: his mistakes up to this move number, sorted against his opening cards
+DEEP_DEADLINE = 300        # seconds one deeper search may run before its Stockfish is killed
+EARLY_MOVES = 15          # section 7: the user's mistakes up to this move number, sorted against their opening cards
 NEAR_EVEN = 50.0          # "even": the loser's win chance at or above this
 SLIDERS = (chess.BISHOP, chess.ROOK, chess.QUEEN)
 BANDS = ((5, "5+"), (3, "3-4"), (1, "1-2"))
-# Speed and slow-down tips (summary only; no row changes). Fast = his quickest third of timed moves, slow = his
-# slowest third, from his own spread at report time.
+# Speed and slow-down tips (summary only; no row changes). Fast = their quickest third of timed moves, slow = their
+# slowest third, from their own spread at report time.
 TARGET_MIN = 5            # one-move rows with a speed class needed before a weakness gets a training target
-TIP_MOVES, TIP_MISTAKES, TIP_GAMES = 30, 8, 5   # a tip's floor: the signal on this many of his moves, mistakes, games
-TIP_LIFT = 1.25           # a tip's signal must make a mistake at least this much likelier than on his other moves;
+TIP_MOVES, TIP_MISTAKES, TIP_GAMES = 30, 8, 5   # a tip's floor: the signal on this many of their moves, mistakes, games
+TIP_LIFT = 1.25           # a tip's signal must make a mistake at least this much likelier than on their other moves;
                           # without it a signal present on nearly every move (a loose piece) tops the list
 TIPS = 3
 SPEND_LEFT = 120          # seconds: losing with at least this much left (median) earns the "spend it" tip
@@ -134,7 +134,7 @@ def settle(board: chess.Board, moves: list[chess.Move], side: bool) -> tuple[int
         if not b.is_check() and (not b.is_capture(nxt) if nxt is not None else not captured):
             out = (punish.material(b, side) - base, k)
     if moves and out[1] == 0 and captured and not b.is_check():
-        # no quiet point at all and the line stops on an unanswered capture (code review A11: this read as a
+        # no quiet point at all and the line stops on an unanswered capture (this read as a
         # definite 0): settle that square's exchange. A line that settled earlier keeps that point.
         back = _retake(b, moves[-1].to_square)
         out = (punish.material(b, side) - base + (back if b.turn == side else -back), len(moves))
@@ -181,7 +181,7 @@ def _retake(b: chess.Board, square: int) -> int:
 
 def wins_on_capture(b: chess.Board, m: chess.Move) -> bool:
     """The capture wins material by itself: what it takes, less the best the exchange on that square then
-    costs (played out with legal recaptures, cheapest first), is more than nothing. Code review A9: counting
+    costs (played out with legal recaptures, cheapest first), is more than nothing. Counting
     attackers called Qxd4 exd4 Bxd4+ (5 points lost) a win."""
     victim = b.piece_at(m.to_square) or (chess.Piece(chess.PAWN, not b.turn) if b.is_en_passant(m) else None)
     mover = b.piece_at(m.from_square)
@@ -238,7 +238,7 @@ def _captured_later(after: chess.Board, rest: list[chess.Move], gainer: bool, sq
                     worth: int = 0, by: set[int] | None = None) -> bool:
     """A later gainer capture on one of `squares` taking a piece worth `worth` or more: the tactic
     must win what the event lost (a queen hitting a knight and a pawn, then taking the pawn, is not
-    why a queen went). `by`: the squares the capture must start from (the threatening piece, code review A10)."""
+    why a queen went). `by`: the squares the capture must start from (the threatening piece)."""
     c = after.copy()
     for m in rest:
         if c.turn == gainer and c.is_capture(m) and m.to_square in squares and _worth(c, m) >= worth \
@@ -401,11 +401,11 @@ def first_studied(anki, parent: str) -> dict[str, str]:
 
 
 def early_vs_cards(report: dict, studied: dict[str, str] | None) -> list[str]:
-    """Section 7: his early mistakes + blunders sorted by where they fell against his opening cards (Astra's three
+    """Section 7: the user's early mistakes + blunders sorted by where they fell against their opening cards (three
     kinds: studied and forgot · on a card not studied yet · outside the cards), and how studied cards hold up."""
     date = {g["game"]: g["date"] for g in report["games"]}
-    his = [r for r in report["moves"] if r["player"] == "him"]
-    bad = [r for r in his if r["move_no"] <= EARLY_MOVES and r["label"] in ("mistake", "blunder")]
+    user_moves = [r for r in report["moves"] if r["player"] == "you"]
+    bad = [r for r in user_moves if r["move_no"] <= EARLY_MOVES and r["label"] in ("mistake", "blunder")]
     def known(r):            # the card behind this move had been studied before the game's day
         return studied is not None and r.get("card") in studied and studied[r["card"]] < date[r["game"]]
     on_card = [r for r in bad if r.get("card")]
@@ -424,7 +424,7 @@ def early_vs_cards(report: dict, studied: dict[str, str] | None) -> list[str]:
              f"3-5 later {buckets['3-5']} · 6+ later {buckets['6+']}"
              + (f" · game never met a card {buckets['never']}" if buckets["never"] else ""))
     if studied is not None:
-        met = [r for r in his if r.get("card") and known(r)]
+        met = [r for r in user_moves if r.get("card") and known(r)]
         right = sum(bool(r.get("card_right")) for r in met)
         slips = sum(r["label"] in ("mistake", "blunder") for r in met if not r.get("card_right"))
         L.append(f"   Studied cards met in games: {len(met)} time(s) · card's move played {right} · another move "
@@ -550,7 +550,7 @@ def ahead(board: chess.Board, v: dict):
     return board.turn if w > DECIDED else (not board.turn) if w < 100 - DECIDED else None
 
 
-def his_colour(game: dict, user: str):
+def user_colour(game: dict, user: str):
     for name, colour in (("white", chess.WHITE), ("black", chess.BLACK)):
         if player_id(game, name) == user:
             return colour
@@ -581,7 +581,7 @@ def link(gid: str, colour: bool, ply: int) -> str:
 def analyse_game(game: dict, user: str, engine, cards: set[str], deep=None, deck: dict[str, str] | None = None) -> dict:
     """{'moves': every move with its fields, 'game': the per-game row}. `deep`: the deeper engine for
     flagged rows (its results are expected in the cache; None = depth 14 only)."""
-    me = his_colour(game, user)
+    me = user_colour(game, user)
     sans = game.get("moves", "").split()
     board, boards, moves = chess.Board(), [], []
     for san in sans:
@@ -609,9 +609,9 @@ def analyse_game(game: dict, user: str, engine, cards: set[str], deep=None, deck
         nb = b.copy()
         nb.push(mv)
         forced = b.legal_moves.count() == 1 or recapture(b, mv)
-        mover_is_him = b.turn == me
+        mover_is_user = b.turn == me
         row = {"game": game["id"], "ply": i, "move_no": i // 2 + 1, "san": b.san(mv),
-               "player": "him" if mover_is_him else "opponent",
+               "player": "you" if mover_is_user else "opponent",
                "colour": "white" if b.turn == chess.WHITE else "black",
                "link": link(game["id"], me, i), **{k: v for k, v in e.items() if k not in ("best", "played")},
                "in_cards": in_cards, "since_cards": since_cards, "endgame": endgame(b), "decided": decided,
@@ -621,8 +621,8 @@ def analyse_game(game: dict, user: str, engine, cards: set[str], deep=None, deck
                "clock_after": clocks[i][2] if clocks[i] else None,
                "signals": signals(b, mv, e["cp_before"], boards[i - 2] if i >= 2 else None, since_cards),
                "best_line": san_line(b, e["best"]), "played_line": san_line(b, e["played"])}
-        here = key(b) if mover_is_him and deck else ""
-        row["card"] = here if here in (deck or {}) else ""          # this position is one of his opening cards
+        here = key(b) if mover_is_user and deck else ""
+        row["card"] = here if here in (deck or {}) else ""          # this position is one of their opening cards
         row["card_right"] = (mv.uci() == deck[here]) if row["card"] else None
         row["row"] = is_row(e)
         row["ranked"] = bool(row["row"] and e["label"] and piece_sized(e) and not in_cards and not decided)
@@ -722,9 +722,9 @@ def game_date(ms: int) -> str:
 def game_row(game: dict, me: bool, rows: list[dict], boards, moves, exit_ply) -> dict:
     winner = game.get("winner")
     result = "draw" if winner is None else "win" if (winner == "white") == (me == chess.WHITE) else "loss"
-    his_wc = [50.0] + [r["wc_after"] if (r["colour"] == "white") == (me == chess.WHITE) else 100 - r["wc_after"]
-                       for r in rows]                        # his win chance after each half-move
-    exit_wc = his_wc[exit_ply + 1] if exit_ply is not None and exit_ply + 1 < len(his_wc) else None
+    user_wc = [50.0] + [r["wc_after"] if (r["colour"] == "white") == (me == chess.WHITE) else 100 - r["wc_after"]
+                       for r in rows]                        # the user's win chance after each half-move
+    exit_wc = user_wc[exit_ply + 1] if exit_ply is not None and exit_ply + 1 < len(user_wc) else None
     piece_up = False
     for k in range(1, len(boards)):
         b = boards[k]
@@ -735,7 +735,7 @@ def game_row(game: dict, me: bool, rows: list[dict], boards, moves, exit_ply) ->
     decisive = None
     if result != "draw":
         loser_white = (result == "loss") == (me == chess.WHITE)
-        lw = [w if loser_white == (me == chess.WHITE) else 100 - w for w in his_wc]
+        lw = [w if loser_white == (me == chess.WHITE) else 100 - w for w in user_wc]
         last_even = max((k for k, w in enumerate(lw) if w >= NEAR_EVEN), default=0)
         cand = [r for r in rows[last_even:] if (r["colour"] == "white") == loser_white]
         lost = [r for r in cand if r["drop"] > 0]          # the decisive move must itself lose something
@@ -748,13 +748,13 @@ def game_row(game: dict, me: bool, rows: list[dict], boards, moves, exit_ply) ->
         chances = [r for r in rows if r["player"] != player and (r["allowed"] >= PIECE or 0 < r["mate_allowed"] <= RANK_MATE)
                    and not r["chance_repeat"] and not r["decided"]]
         return len(chances), sum(r["response"] == "taken" for r in chances)
-    off_him, took_him = offers("him")
+    off_you, took_you = offers("you")
     off_opp, took_opp = offers("opponent")
     return {"game": game["id"], "date": game_date(game.get("createdAt", 0)),
             "colour": "white" if me == chess.WHITE else "black", "result": result, "ended": game.get("status", ""),
-            "moves_him": sum(r["player"] == "him" for r in rows),
+            "moves_you": sum(r["player"] == "you" for r in rows),
             "moves_opponent": sum(r["player"] == "opponent" for r in rows),
-            "chances_offered_him": off_him, "chances_taken_him": took_him,
+            "chances_offered_you": off_you, "chances_taken_you": took_you,
             "chances_offered_opponent": off_opp, "chances_taken_opponent": took_opp,
             "left_cards_move": rows[exit_ply]["move_no"] if exit_ply is not None else None,
             "left_cards_by": rows[exit_ply]["player"] if exit_ply is not None else "",
@@ -776,7 +776,7 @@ def _kill(engine: Engine) -> None:
 def _deep_one(job):
     """One deeper search in a worker; None when it ran past its deadline. Each job opens and closes its own
     Stockfish: a worker that keeps one open never exits, and the pool then waits for it forever (seen: a
-    finished pass hung 9 hours). A search that never returns is killed at the deadline (code review A12), so
+    finished pass hung 9 hours). A search that never returns is killed at the deadline, so
     the worker always comes back."""
     (path, version, depth, folder), sans, plies, *rest = job
     deadline = rest[0] if rest else DEEP_DEADLINE
@@ -852,7 +852,7 @@ def user_games(games: list[dict], user: str, since: str) -> list[dict]:
     start = since_ms(since)
     out = [g for g in games if g.get("variant", "standard") == "standard" and not g.get("initialFen")
            and (start is None or g.get("createdAt", 0) >= start) and g.get("status") not in ("created", "started")
-           and his_colour(g, user) is not None and g.get("moves")]
+           and user_colour(g, user) is not None and g.get("moves")]
     return sorted(out, key=lambda g: (g.get("createdAt", 0), g["id"]))
 
 
@@ -894,8 +894,8 @@ CSV_ROWS = ["game", "ply", "move_no", "player", "colour", "san", "link", "label"
             "pieces", "allowed_mechanism", "missed_mechanism", "timing", "available", "actual", "response",
             "chance_repeat", "clock_before", "spent", "clock_after", "in_cards", "since_cards", "endgame",
             "decided", "forced", "ranked", "depth", "uncertain", "signals", "best_line", "played_line"]
-CSV_GAMES = ["game", "date", "colour", "result", "ended", "moves_him", "moves_opponent", "chances_offered_him",
-             "chances_taken_him", "chances_offered_opponent", "chances_taken_opponent", "left_cards_move",
+CSV_GAMES = ["game", "date", "colour", "result", "ended", "moves_you", "moves_opponent", "chances_offered_you",
+             "chances_taken_you", "chances_offered_opponent", "chances_taken_opponent", "left_cards_move",
              "left_cards_by", "wc_leaving_cards", "piece_up", "decisive_move", "decisive_player", "decisive_phase",
              "decisive_clock", "decisive_link", "link"]
 
@@ -980,10 +980,10 @@ def _clock(s: float | None) -> str:
     return "-" if s is None else f"{int(s) // 60}:{int(s) % 60:02d}"
 
 
-def tips(his: list[dict]) -> tuple[list[tuple[str, int, int, int]], int, list[dict]]:
-    """Slow-down tips ranked by his ranked mistakes covered: [(signal, mistakes, moves, games)], the moves
+def tips(user_moves: list[dict]) -> tuple[list[tuple[str, int, int, int]], int, list[dict]]:
+    """Slow-down tips ranked by the user's ranked mistakes covered: [(signal, mistakes, moves, games)], the moves
     population size, and the mistakes. A signal shows above the floor and the lift (see the constants)."""
-    pop = [r for r in his if not r["in_cards"] and not r["decided"]
+    pop = [r for r in user_moves if not r["in_cards"] and not r["decided"]
            and not (r["forced"] and "recapture" not in r["signals"])]   # only one-legal-move moves leave
     bad = [r for r in pop if r["ranked"]]
     on, hit, games = Counter(), Counter(), defaultdict(set)
@@ -1010,9 +1010,9 @@ def tips(his: list[dict]) -> tuple[list[tuple[str, int, int, int]], int, list[di
 
 
 def pace(moves: list[dict], games: list[dict]) -> dict:
-    """Median clock left, his against his opponent's: after move 20; at his decisive move in lost games (the
+    """Median clock left, the user's against the opponent's: after move 20; at the user's decisive move in lost games (the
     opponent's clock after the half-move just before it; a game missing that reading is left out); after the
-    last moves of lost games (his clock 0 when he lost on time)."""
+    last moves of lost games (the user's clock 0 when they lost on time)."""
     by = defaultdict(list)
     for r in moves:
         by[r["game"]].append(r)
@@ -1022,18 +1022,18 @@ def pace(moves: list[dict], games: list[dict]) -> dict:
     m20, dec, end = [], [], []
     for g in games:
         rs = sorted(by[g["game"]], key=lambda r: r["ply"])
-        a, b = after(rs, "him", lambda r: r["move_no"] == 20), after(rs, "opponent", lambda r: r["move_no"] == 20)
+        a, b = after(rs, "you", lambda r: r["move_no"] == 20), after(rs, "opponent", lambda r: r["move_no"] == 20)
         if a is not None and b is not None:
             m20.append((a, b))
         if g["result"] != "loss":
             continue
         d = g["decisive"]
-        if d and d["player"] == "him" and d["clock_before"] is not None:
+        if d and d["player"] == "you" and d["clock_before"] is not None:
             prev = [r for r in rs if r["ply"] == d["ply"] - 1]
             o = d["clock_before"] if d["ply"] == 0 else prev[0]["clock_after"] if prev else None  # ply 0: both full
             if o is not None:
                 dec.append((d["clock_before"], o))
-        a, b = after(rs, "him", lambda r: True), after(rs, "opponent", lambda r: True)
+        a, b = after(rs, "you", lambda r: True), after(rs, "opponent", lambda r: True)
         if g["ended"] == "outoftime":
             a = 0.0
         if a is not None and b is not None:
@@ -1044,11 +1044,11 @@ def pace(moves: list[dict], games: list[dict]) -> dict:
 
 def summary(report: dict, today: dt.date) -> str:
     moves, games, meta = report["moves"], report["games"], report["meta"]
-    his = [r for r in moves if r["player"] == "him"]
+    user_moves = [r for r in moves if r["player"] == "you"]
     opp = [r for r in moves if r["player"] == "opponent"]
     L = []
     L.append("=" * 76)
-    L.append(f"Game anatomy · {today.isoformat()} · {len(games)} games · his moves {len(his)} · opponents' {len(opp)}")
+    L.append(f"Game anatomy · {today.isoformat()} · {len(games)} games · your moves {len(user_moves)} · opponents' {len(opp)}")
     L.append("=" * 76)
     # 1
     L.append("1. WHERE YOUR POINTS GO")
@@ -1059,7 +1059,7 @@ def summary(report: dict, today: dt.date) -> str:
         L.append(f"   Leaving your opening cards: median win chance {statistics.median(exits):.0f}% · "
                  f"ahead {ahead} · level {len(exits) - ahead - behind} · behind {behind} (of {len(exits)})")
         left = Counter(g["left_cards_by"] for g in games if g["left_cards_by"])
-        L.append(f"   Who left the cards first: you {left['him']} · opponent {left['opponent']} · "
+        L.append(f"   Who left the cards first: you {left['you']} · opponent {left['opponent']} · "
                  f"median move {statistics.median([g['left_cards_move'] for g in games if g['left_cards_move']]):.0f}")
     up = [g for g in games if g["piece_up"]]
     L.append(f"   Piece-up games won: {sum(g['result'] == 'win' for g in up)} of {len(up)} "
@@ -1071,7 +1071,7 @@ def summary(report: dict, today: dt.date) -> str:
     ended = Counter(g["ended"] for g in lost)
     L.append("   Losses ended by: " + " · ".join(f"{k} {v}" for k, v in sorted(ended.items(), key=lambda x: (-x[1], x[0]))))
     # 2
-    cuts = speed_cuts(his)
+    cuts = speed_cuts(user_moves)
     L.append("")
     L.append("2. TOP 3 RECURRING WEAKNESSES (piece-sized or mate in 3; ranked by games it happened in)")
     if cuts:
@@ -1079,7 +1079,7 @@ def summary(report: dict, today: dt.date) -> str:
                  f"({cuts[1]:.1f} s or more), counted on one-move cases")
         L.append("   (cashed in at once). Fast-heavy = you didn't look: a habit. Slow-heavy = a hard position: cards.")
     by = defaultdict(list)
-    for r in his:
+    for r in user_moves:
         if r["ranked"]:
             for w in weakness(r):
                 by[w].append(r)
@@ -1097,7 +1097,7 @@ def summary(report: dict, today: dt.date) -> str:
         size = (f"median {statistics.median(sizes):g} points" if sizes else "") + \
                (f"{' · ' if sizes else ''}mate in {statistics.median(mates):g}" if mates else "")
         L.append(f"   {n}. {w}")
-        L.append(f"      {len(rs)} times in {len({r['game'] for r in rs})} games · {100 * len(rs) / max(1, len(his)):.1f} "
+        L.append(f"      {len(rs)} times in {len({r['game'] for r in rs})} games · {100 * len(rs) / max(1, len(user_moves)):.1f} "
                  f"per 100 moves (opponents {100 * opp_by[w] / max(1, len(opp)):.1f}) · {size}")
         side = "allowed" if field in ("allowed", "mate_allowed") else "missed"
         sp = Counter(speed(r, cuts) for r in rs if f"{side}: immediate" in r["timing"])
@@ -1123,7 +1123,7 @@ def summary(report: dict, today: dt.date) -> str:
                     and not r["chance_repeat"] and not r["decided"]:
                 out[_primary(r["allowed_mechanism"])][r["response"]] += 1
         return out
-    mine, theirs = chances("opponent"), chances("him")
+    mine, theirs = chances("opponent"), chances("you")
     for mech in sorted(set(mine) | set(theirs), key=lambda m: (-sum(mine[m].values()), m)):
         a, b = mine[mech], theirs[mech]
         partly = f" (partly kept {a['partly kept']})" if a["partly kept"] else ""
@@ -1131,7 +1131,7 @@ def summary(report: dict, today: dt.date) -> str:
                  f"opponents took {b['taken']} of {sum(b.values())}")
     # 4
     L.append("")
-    top, pop_n, bad = tips(his)
+    top, pop_n, bad = tips(user_moves)
     L.append(f"4. WHEN TO SLOW DOWN ({len(bad)} piece-sized mistakes in {pop_n} moves past your cards, not forced, "
              f"game undecided; a pattern, not a cause)")
     for n, (s, hit, on, g) in enumerate(top, 1):
@@ -1157,7 +1157,7 @@ def summary(report: dict, today: dt.date) -> str:
     L.append("")
     dec = [r for r in moves if r["row"] and r["decided"]]
     L.append(f"5. DECIDED-GAME ROWS (the same side above {DECIDED:.0f}% before this move and the last; not ranked): "
-             f"yours {sum(r['player'] == 'him' for r in dec)} · opponents' {sum(r['player'] == 'opponent' for r in dec)}")
+             f"yours {sum(r['player'] == 'you' for r in dec)} · opponents' {sum(r['player'] == 'opponent' for r in dec)}")
     # 6
     cutoff = today - dt.timedelta(days=30)
     old = [g for g in games if g["date"] < cutoff.isoformat()]
@@ -1165,7 +1165,7 @@ def summary(report: dict, today: dt.date) -> str:
         L.append(f"6. TREND: not enough history yet (every game is from the last 30 days; first game {games[0]['date'] if games else '-'})")
     else:
         def rate(ids):
-            mv = [r for r in his if r["game"] in ids]
+            mv = [r for r in user_moves if r["game"] in ids]
             return 100 * sum(r["ranked"] for r in mv) / max(1, len(mv))
         recent = {g["game"] for g in games if g["date"] >= cutoff.isoformat()}
         L.append(f"6. TREND: ranked events per 100 moves · last 30 days {rate(recent):.1f} · before "
@@ -1175,7 +1175,7 @@ def summary(report: dict, today: dt.date) -> str:
     # spread
     L.append("")
     L.append("TIME PER MOVE (seconds; leaving out opening-card moves, forced moves, each side's first move)")
-    for who, rs in (("you", his), ("opponents", opp)):
+    for who, rs in (("you", user_moves), ("opponents", opp)):
         t = [r["spent"] for r in rs if timed(r)]
         if t:
             L.append(f"   {who:<10} n {len(t)} · 10% {_pct(t, .1):.1f} · 25% {_pct(t, .25):.1f} · 33% {_pct(t, 1 / 3):.1f} · "

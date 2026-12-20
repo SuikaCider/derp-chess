@@ -1,4 +1,4 @@
-"""Near-twins and trap tags (PRD §7).
+"""Near-twins and trap tags.
 
 Near-twins: two cards for the same side, reached by the same moves except the opponent's last one,
 with different answers, where the other card's answer played here is a mistake — the card's

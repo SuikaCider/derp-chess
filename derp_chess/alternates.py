@@ -1,7 +1,7 @@
-"""The back's alternate moves (PRD §12 "Alternates"): one small button per move players at the user's level
+"""The back's alternate moves: one small button per move players at the user's level
 often choose at the card's position instead of the card's move. The button shows only the move; a tap plays
 what it leads to and then says how it compares, so the back can be explored without changing the front's
-one right answer (PRD §2).
+one right answer.
 
 What a tap plays and says, by how Stockfish rates the move against the card's move:
   - within the near-tie margin, or better -> "fine": strong players' continuation after it (else

@@ -1,4 +1,4 @@
-"""Punishments (PRD §7): what the card says about every move that is not the card's move.
+"""Punishments: what the card says about every move that is not the card's move.
 
 Each legal move is scored by Stockfish (the position after it, Engine.line) against the card's move,
 from the user's side:
@@ -23,7 +23,7 @@ import chess
 from .notes import move_label
 
 MAX_PLIES = 6          # a punishing line plays at most this many half-moves
-BLUNDER_CP = 100       # 1 pawn worse than the card's move (PRD §7)
+BLUNDER_CP = 100       # 1 pawn worse than the card's move
 WORSE_TEXT = "Not quite a blunder, but this move makes you worse off."
 MUCH_WORSE_CP = 300    # from here the loss is a blunder, shown in a short line or not (a knight not taken back)
 MUCH_WORSE_TEXT = "This is a blunder: it leaves you much worse off than the right move does."

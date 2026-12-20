@@ -1,4 +1,4 @@
-# Endgame cards (derp_chess/endgames.py; PRD §12 "Endgames"), in the order new cards come up.
+# Endgame cards (derp_chess/endgames.py), in the order new cards come up.
 #
 # Each [[card]]: a classic position where the side to move wins. The tablebase grades every legal move;
 # what is written here is the card's words. `answer` is one of the fastest wins (SAN); every equally fast

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the card tree: how many cards the PRD §4 rule gives at five cut-off settings.
+"""Measure the card tree: how many cards the card rule gives at five cut-off settings.
 
     .venv/bin/python measure_tree.py              # full run (first run: lichess + Stockfish, ~30-60 min)
     .venv/bin/python measure_tree.py --limit 6    # trial: stop each side after 6 cards
@@ -145,7 +145,7 @@ def main() -> int:
         a = results["A"]
         print(f"➡️ settings A give {len(a['White']) + len(a['Black'])} cards "
               f"({len(a['White'])} White · {len(a['Black'])} Black); B-E above for comparison")
-        print("\nNext: pick the cut-offs (PRD §4); a re-run with new settings takes seconds")
+        print("\nNext: pick the cut-offs; a re-run with new settings takes seconds")
     return 0
 
 

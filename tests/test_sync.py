@@ -137,7 +137,7 @@ def test_order() -> None:
 
 
 def test_boost() -> None:
-    """PRD §6 own-games boost: positions met in >= boost_games games within boost_days open and go first."""
+    """Own-games boost: positions met in >= boost_games games within boost_days open and go first."""
     import datetime as dt
     from derp_chess import games as G
     day = lambda iso: int(dt.datetime.fromisoformat(iso + "T12:00").timestamp() * 1000)   # noqa: E731
@@ -204,7 +204,7 @@ def test_boost() -> None:
 
 
 def test_pile() -> None:
-    """PRD §6 opening pile: the boost opens the user's i+1 on a line he keeps reaching; the floor keeps
+    """Opening pile: the boost opens the next card on a line the user keeps reaching; the floor keeps
     at least `floor` never-studied cards open, in learning order, never past a locked card."""
     import datetime as dt
     from dataclasses import asdict
@@ -227,7 +227,7 @@ def test_pile() -> None:
     got = N.boost_targets(cs, {"zz": 4, "yy": 4}, {"yy"}, {})
     check("boost_targets: a Key with no card targets itself unless studied", got == {"zz": ["zz"], "yy": []}, got)
     got = N.boost_targets(cs, {k["D"]: 3}, {k["A"]}, {}, {k["D"]: {k["A"]}})
-    check("boost_targets: reached by another move order, a met card skips the line's cards his games did not pass",
+    check("boost_targets: reached by another move order, a met card skips the line's cards their games did not pass",
           names(got[k["D"]]) == "D", names(got[k["D"]]))
     got = N.boost_targets(cs, {k["D"]: 3}, {k["A"]}, {}, {k["D"]: {k["A"], k["B"], k["C"]}})
     check("boost_targets: reached along its own line, the i+1 rule holds",
@@ -259,7 +259,7 @@ def test_pile() -> None:
     add = sync.pile_floor(result, notes, open_cards, {k["A"]}, 4, sync.Report())
     check("pile_floor: opens the shortfall and adds it to the open cards",
           names(add) == "BEF" and open_cards == first | set(add), names(add))
-    # twin hold (PRD §6): B, E, F are near-twins (White's 3rd move after Black's different 2nd moves)
+    # twin hold: B, E, F are near-twins (White's 3rd move after Black's different 2nd moves)
     apart = {frozenset((k[x], k[y])) for x, y in ("BE", "BF", "EF")}
     long_ago = {k["A"]: today - dt.timedelta(20)}
     held = lambda open_keys, first: {name[x]: name[y] for x, y in N.twin_held(order, apart, open_keys, first, today).items()}  # noqa: E731
@@ -313,7 +313,7 @@ def test_pile() -> None:
 
 
 def test_gate() -> None:
-    """PRD §6: follow-ups unlock once their parent card's interval reaches the gate."""
+    """Follow-ups unlock once their parent card's interval reaches the gate."""
     w = [card("White", "e4 e5", "Nf3", 60), card("White", "e4 c5", "Nf3", 30),
          card("White", "e4 e5 Nf3 Nc6", "Bc4", 30), card("White", "e4 e5 Nf3 d6", "d4", 20),
          card("White", "e4 e5 Nf3 Nc6 Bc4 Bc5", "c3", 20), card("White", "e4 c5 Nf3 d6", "d4", 10)]
@@ -555,7 +555,7 @@ def test_anki() -> None:
     r = run(b, wave_notes())
     check("a lost re-position is reported as a FAIL", any("order" in f for f in r.failures), str(r.failures))
 
-    # row 6: Black's wave arrives after White's is in Anki and one White card is studied
+    # Black's wave arrives after White's is in Anki and one White card is studied
     c = FakeAnki()
     run(c, wave_notes())
     first = min(c.notes)
@@ -605,7 +605,7 @@ def test_anki() -> None:
     check("any other AnkiWeb failure at the end is reported", bool(sync.push_ankiweb(e, out=lambda *_: None)))
 
 
-# ---------------------------------------------------------------------------- terminology (PRD §7)
+# ---------------------------------------------------------------------------- terminology
 NAMES = T.load()
 
 

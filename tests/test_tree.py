@@ -149,7 +149,7 @@ def main() -> int:
     check("White: no reply limit (0) keeps every reply above the floor (2...d6 at 24% joins)",
           "e4 e5 Nf3 d6" in p0 and "e4 e5 Nf3 Nf6" not in p0, str(sorted(p0)))
 
-    # own games (PRD §4): a reply met in the user's games gets a card at >= own_share, whatever rank or reach
+    # own games: a reply met in the user's games gets a card at >= own_share, whatever rank or reach
     own = {pos("e4"): {"e6"}, pos("e4", "c5", "Nf3"): {"d6", "d5"}}
     cards1, _ = build("White", settings(), Cut(top_first=2, top_after=1, min_reach=10, own_share=9), *white_case(),
                       own=own)
@@ -198,7 +198,7 @@ def main() -> int:
     check("Black: two move orders to one position give ONE card", len(x) == 1, str(paths))
     check("Black: exactly 5 cards", len(cards) == 5, str(paths))
 
-    # Frequent positions (PRD §6): a position he often reaches on his turn gets a card if the rules gave none
+    # Frequent positions: a position they often reach on their turn gets a card if the rules gave none
     ex, eng = black_case()
     ex.band[pos("e4", "e5", "Nf3", "Nf6")] = [("Nxe5", 50), ("Nc3", 50)]
     ex.band[pos("d4", "d5")] = [("c4", 80), ("Nc3", 20)]
@@ -213,7 +213,7 @@ def main() -> int:
         results.append(("frequent: build ran", False))
     by = {" ".join(c.path): c for c in cards}
     petrov = by.get("e4 e5 Nf3 Nf6 Nxe5")
-    check("frequent: a position off the tree (his own 2...Nf6) gets a card, flagged",
+    check("frequent: a position off the tree (their own 2...Nf6) gets a card, flagged",
           petrov is not None and petrov.extra.get("frequent") is True, str(list(by)))
     check("frequent: it teaches the best move, not a habit (3...d6)", lambda: petrov.answer == "d6")
     check("frequent: reach multiplies the opponent's shares (70% x 60% x 50% = 21%)",
@@ -232,7 +232,7 @@ def main() -> int:
     paths = [" ".join(c.path) for c in cards]
     check("another defence: 1.e4 is answered by it and its tree follows",
           cards[0].answer == "c5" and cards[0].how == "pinned" and "e4 c5 Nf3" in paths, str(paths))
-    check("another defence: his often-met 1...e5 positions get no card, those against 1.d4 do",
+    check("another defence: their often-met 1...e5 positions get no card, those against 1.d4 do",
           not any(p.startswith("e4 e5") for p in paths) and "d4 d5 Nc3" in paths, str(paths))
 
     bad = [n for n, ok in results if not ok]

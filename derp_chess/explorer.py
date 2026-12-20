@@ -1,4 +1,4 @@
-"""The lichess opening explorer, with every answer saved to disk and reused (PRD §4 "Stability").
+"""The lichess opening explorer, with every answer saved to disk and reused.
 
 A saved answer is reused until the user asks for a refresh (delete the cache folder), so two syncs
 on the same day, or a month apart, see the same numbers.

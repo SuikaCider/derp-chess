@@ -1,4 +1,4 @@
-# Principle cards (derp_chess/principles.py; PRD §12 "Principle cards"), in the order new cards come up.
+# Principle cards (derp_chess/principles.py), in the order new cards come up.
 #
 # Each [[card]]: a position where one idea decides the move. `source` = a lichess puzzle id (the lichess puzzle
 # database, public domain), "game" for a position from a lichess game, "textbook" for a well-known one. `kind` picks the grader: rook-ending

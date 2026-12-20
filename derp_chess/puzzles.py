@@ -1,4 +1,4 @@
-"""Mode 2 (PRD §12): puzzles from the user's own games, two cards per game at most.
+"""Puzzles from the user's own games, two cards per game at most.
 
 Every move the user made is scored with lichess's win-chance formula on Stockfish (the scan engine,
 settings [puzzles] depth), from the user's side:

@@ -1,4 +1,4 @@
-"""The back's Danger / Opportunity / common-mistake boxes (PRD §7): ✓ / ✗ boxes under the result line, each
+"""The back's Danger / Opportunity / common-mistake boxes: ✓ / ✗ boxes under the result line, each
 a button that plays its line on the board (◀ Pause ▶ steps it; the arrows of a double attack hold mid-line,
 `at`). A new box only for a different line.
 
@@ -478,7 +478,7 @@ def _front_arrows(board: chess.Board, move: chess.Move, reply: list[str]) -> dic
 
 
 def front_lines(card: Card, verdicts: list[dict], engine, explorer, band: list[int]) -> list[dict]:
-    """The Punishments field (PRD §7) for the front: `verdicts` (punish.for_path, whose lines are
+    """The Punishments field for the front: `verdicts` (punish.for_path, whose lines are
     Stockfish's for both sides) with each blunder / worse line replayed as players at the user's level
     play it (_front_line) when the wrong move itself has MIN_GAMES games there — a rarer one keeps
     Stockfish's line, since nothing after it can reach MIN_GAMES. A worse move whose line now settles

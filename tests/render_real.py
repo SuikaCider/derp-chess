@@ -5,7 +5,7 @@ card, to look at or screenshot without Anki — card_harness.py does the same fo
     .venv/bin/python tests/render_real.py OUT_DIR [FILTER]
 
 FILTER picks the cards: `danger`, `opportunity`, `callout` (both), `twin`, or moves the card's path
-starts with (`"e4 e5 Nf3 Nc6 Bc4 Nd4"`); none = every card with a callout. `puzzle` renders every Mode 2
+starts with (`"e4 e5 Nf3 Nc6 Bc4 Nd4"`); none = every card with a callout. `puzzle` renders every
 puzzle card instead (derp_chess/puzzles.py, as sync builds them; puzzle_*.html), one folder each. Writes OUT_DIR/cardN/pages/
 <w|b>-back.html (and -front), and prints per card its folder, side, a hash step that plays its first
 step with arrows (`btn:stepK`) and the moves that step plays (to size --virtual-time-budget: about
@@ -78,6 +78,7 @@ def main() -> int:
         return 1
     out, flt = Path(sys.argv[1]), (sys.argv[2] if len(sys.argv) == 3 else "callout")
     s = settings_mod.load()
+    parent = s["anki"]["parent_deck"].strip()
     if flt == "puzzle":
         return render_puzzles(out, s)
     base, sf, c, li = s["_dir"], s["stockfish"], s["cards"], s["lichess"]
@@ -109,10 +110,10 @@ def main() -> int:
             co, _, _ = direction.with_direction(cd, co, en, ex, s["band"]["strong_ratings"],
                                              round(c["near_tie_pawns"] * 100), direction.load_notes(),
                                              s["band"]["ratings"], front)
-            note = N.note(cd, "08 Chess", twins.text(tw[k]) if k in tw else "", co)
+            note = N.note(cd, parent, twins.text(tw[k]) if k in tw else "", co)
             note["fields"]["Punishments"] = json.dumps(front, ensure_ascii=False)
             d = out / f"card{n}"
-            render(d, "08 Chess::1 Openings", note["fields"], note["tags"])
+            render(d, f"{parent}::1 Openings", note["fields"], note["tags"])
             st = json.loads(co[1])["steps"]
             pick = next((j for j, x in enumerate(st) if x["arrows"]), max(len(st) - 1, 0))
             moves = len(st[pick]["setup"]) + len(st[pick]["play"]) if st else 0

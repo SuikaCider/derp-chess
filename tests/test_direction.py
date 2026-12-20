@@ -179,6 +179,8 @@ def main() -> int:
     rare = D.why_text("d5", "pinned", [("e5", 22), ("d5", 20)], {"e5": 290, "d5": 1}, 1000, 30)
     check("a rare chosen move at a common position: the position is not called rare",
           rare.endswith("strong players (2000+) play e5 more often: 29% of games (d5 0%)."), rare)
+    other = D.why_text("Bc4", "near-tie", [("Bb5", 22), ("Bc4", 11)], {"Bc4": 41, "Bb5": 31}, 100, 30, strong_from=2200)
+    check("the strong players' rating is the one in the settings", "strong players (2200+) pick Bc4" in other, other)
     outside = D.why_text("f4", "pinned", [("Nf3", 40), ("f4", -50)], {}, 0, 30)
     does = D.why_text("exd4", "stockfish", [("exd4", 0), ("d6", -60)], {}, 0, 30, "takes their pawn on d4.")
     check("with what the move does: the move opens the sentence, then 'It's'",

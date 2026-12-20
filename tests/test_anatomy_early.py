@@ -23,7 +23,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
         FAILS.append(name)
 
 
-def move(game, no, label="", card="", right=None, since=None, player="him"):
+def move(game, no, label="", card="", right=None, since=None, player="you"):
     return {"game": game, "move_no": no, "label": label, "card": card, "card_right": right,
             "since_cards": since, "player": player, "in_cards": False}
 
@@ -46,7 +46,7 @@ def section(studied):
 
 
 text = section({"K1": "2026-11-15", "K2": "2026-11-01"})
-check("counts his mistakes + blunders up to move 15 only", "moves 1-15): 6" in text, text)
+check("counts their mistakes + blunders up to move 15 only", "moves 1-15): 6" in text, text)
 check("forgot = on a card studied before that game's day", "(forgot): 1" in text, text)
 check("a card first studied after the game counts as not studied yet", "not studied yet: 1" in text, text)
 check("outside the cards, by moves since leaving them",

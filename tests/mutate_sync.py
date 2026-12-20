@@ -100,7 +100,7 @@ MUTANTS = [  # (label, file, old text, new text)
     ("AnkiWeb failure ignored", "sync.py", 'return f"AnkiWeb sync failed: {e}"', "return None"),
     ("dry run adds notes", "sync.py", 'if not dry_run:\n                nid = anki("addNote"', 'if True:\n                nid = anki("addNote"'),
     ("deck not read back", "sync.py", "if d not in now:", "if False:"),
-    # terminology (row 8)
+    # terminology
     ("a name keeps its last listing, not its shortest", "derp_chess/terms.py",
      "if name not in shortest or len(sans) < len(shortest[name]):", "if True:"),
     ("the card's own answer not counted", "derp_chess/terms.py", "full = list(card.path) + [card.answer]",

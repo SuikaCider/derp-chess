@@ -1,4 +1,4 @@
-"""The user's own lichess games (PRD §4): which opponent moves they have met, position by position.
+"""The user's own lichess games: which opponent moves they have met, position by position.
 
 Games are downloaded on every sync (new games keep arriving) and saved to ~/DerpChess/games/, so a
 sync without internet reuses the last download for the same speeds and start date. Clock times are
@@ -141,7 +141,7 @@ def _walks(games: list[dict], username: str, since: str = ""):
 
 def reached(games: list[dict], username: str, since: str = "") -> dict[str, list[str]]:
     """{position key: the local ISO date of each game where the user reached it, to move after the
-    opponent's move}, both colours, each game counted once per position (PRD §6 own-games boost)."""
+    opponent's move}, both colours, each game counted once per position (for the own-games boost)."""
     out: dict[str, list[str]] = {}
     for day, order in _walks(games, username, since):
         for k in order:
@@ -151,7 +151,7 @@ def reached(games: list[dict], username: str, since: str = "") -> dict[str, list
 
 def routes(games: list[dict], username: str, keys: set[str], since: str = "") -> dict[str, list[list]]:
     """{position key in `keys`: [[date, [the `keys` positions that game reached before it]], one per game]}:
-    the move orders his games took to each card position (PRD §6 own-games boost, by his own route)."""
+    the move orders the user's games took to each card position (for the own-games boost)."""
     out: dict[str, list[list]] = {}
     for day, order in _walks(games, username, since):
         mine = [k for k in order if k in keys]
@@ -163,8 +163,8 @@ def routes(games: list[dict], username: str, keys: set[str], since: str = "") ->
 def frequent(games: list[dict], username: str, days: int, min_games: int,
              since: str = "") -> dict[str, tuple[str, list[str]]]:
     """{position key: (side, moves to it)} for the positions the user reached, to move after the
-    opponent's move, in at least `min_games` of their games within some `days`-day stretch (PRD §6:
-    frequent positions get a card). Any stretch since `since` counts, so a position once found stays
+    opponent's move, in at least `min_games` of their games within some `days`-day stretch:
+    frequent positions get a card. Any stretch since `since` counts, so a position once found stays
     found as games are added. The moves are the order most often played to it (ties: the earliest
     game's); side is "White" or "Black"."""
     user, start = username.lower(), since_ms(since)

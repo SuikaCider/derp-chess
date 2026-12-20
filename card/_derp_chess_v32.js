@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 24.
+ * Derp Chess card script, note type version 32.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -543,7 +543,7 @@
       st.busy = true;
       var pun = also;
       if (pun && pun.kind === 'close') {
-        // about as good as the card's move (PRD §7): still a miss, but no orange
+        // about as good as the card's move: still a miss, but no orange
         var title = pun.san + ' is not this card’s move';
         st.result = 'close';
         paint(true);
@@ -556,7 +556,7 @@
         st.result = 'punished';
         paint(true);
         setBanner(el, 'x', pun.san + ' is incorrect', 'Watch the reply…');
-        var arr = pun.arrows || {};    // a double attack inside the line (PRD §7): arrows + its words, held
+        var arr = pun.arrows || {};    // a double attack inside the line: arrows + its words, held
         var reply = pun.reply || [], from = st.pos, title = pun.san + ' is incorrect';
         cur = stepper({
           total: reply.length, endMs: LAST_MS, slideIn: true, label: ctlLabel(el),
@@ -708,7 +708,7 @@
     shown: ['', 'wrong', 'Line watched: grade Again', '']
   };
 
-  // The tags the back shows as chips (PRD §7): only the ones the app gives a meaning; side::, move::,
+  // The tags the back shows as chips: only the ones the app gives a meaning; side::, move::,
   // opening:: and the user's own tags stay in Anki's browser. The Callout sentence sits under the chip.
   var CHIPS = { danger: 'Danger', opportunity: 'Opportunity', blunder: 'Blunder' };
   function chipTags(tags) {

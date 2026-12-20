@@ -1,4 +1,4 @@
-"""Pattern cards (PRD §12 "Pattern cards", ledger 53): classic checkmate patterns (back-rank, smothered, ...),
+"""Pattern cards: classic checkmate patterns (back-rank, smothered, ...),
 one position per card from patterns/positions.toml, shown on the endgame note type in their own deck.
 
 Positions come from the lichess puzzle database (public domain): easy (rated 1400 or less), mate in 1 or 2.

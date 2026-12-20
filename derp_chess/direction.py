@@ -1,7 +1,7 @@
-"""Direction: the ✓ button on an opening card's back (PRD §12 "Direction"; one button since card v30, which
+"""Direction: the ✓ button on an opening card's back (one button since card v30, which
 replaced "1. next move" and "2. fuller continuation" as redundant). Its words: what the move does (purpose.py),
 then why it, from the data the card was built from (Stockfish's clear best, or, on a near-tie, which of the
-tied moves strong players, the 2000+ band, choose most), then the opening family's note
+tied moves strong players, the settings' strong_ratings, choose most), then the opening family's note
 (openings/direction-notes.toml, one per side and name) and a gambit's sentence. A tap plays the move and
 strong players' continuation (the strong band's most-played moves). The buttons under it, one per move
 players at the user's level also choose, are alternates.py's.
@@ -162,10 +162,10 @@ def _listed(names: list[str]) -> str:
 
 
 def why_text(answer: str, how: str, top: list[tuple[str, int]], strong_games: dict[str, int],
-             strong_total: int, tie_cp: int, does: str = "") -> str:
+             strong_total: int, tie_cp: int, does: str = "", strong_from: int = 2000) -> str:
     """The ✓ button's first words: "exd4 takes their pawn on d4. It's Stockfish's clear best: its next
     choice, d6, is 0.6 pawns worse." `top` = Engine.top at the card's position; `strong_games` = {san:
-    games}; `does` = what the move does (purpose.scene, a sentence without its subject), or ""."""
+    games}; `strong_from` = the lowest rating counted in them; `does` = what the move does (purpose.scene, a sentence without its subject), or ""."""
     best = top[0][1]
     tied = [san for san, cp in top if best - cp <= tie_cp]
     pct = lambda san: round(100 * strong_games.get(san, 0) / strong_total) if strong_total else 0
@@ -186,13 +186,13 @@ def why_text(answer: str, how: str, top: list[tuple[str, int]], strong_games: di
         alt = max(others, key=lambda s: strong_games.get(s, 0))
         rate = f"Stockfish rates {_listed([answer] + others)} about equal; "
         if strong_total >= SHARE_MIN_GAMES and pct(alt) > pct(answer) and pct(alt) >= SHARE_MIN_PERCENT:
-            said.append(rate + f"strong players (2000+) play {alt} more often: {pct(alt)}% of games ({answer} {pct(answer)}%).")
+            said.append(rate + f"strong players ({strong_from}+) play {alt} more often: {pct(alt)}% of games ({answer} {pct(answer)}%).")
         elif strong_total < SHARE_MIN_GAMES or pct(answer) < SHARE_MIN_PERCENT:
-            said.append(rate + "strong players (2000+) rarely reach this position, so their choice says little here.")
+            said.append(rate + f"strong players ({strong_from}+) rarely reach this position, so their choice says little here.")
         elif pct(answer) == pct(alt):
-            said.append(rate + f"strong players (2000+) play {answer} and {alt} about equally: {pct(answer)}% of games each.")
+            said.append(rate + f"strong players ({strong_from}+) play {answer} and {alt} about equally: {pct(answer)}% of games each.")
         else:
-            said.append(rate + f"of those, strong players (2000+) pick {answer} most: {pct(answer)}% of games ({alt} {pct(alt)}%).")
+            said.append(rate + f"of those, strong players ({strong_from}+) pick {answer} most: {pct(answer)}% of games ({alt} {pct(alt)}%).")
     return " ".join(said)
 
 
@@ -268,7 +268,7 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     explained = any(s.get("mark") == "check" and not s.get("bare") for s in own)
     does, does_arrows, show = ("", [], {}) if explained else purpose.scene(board, answer)
     why = why_text(card.answer, card.how, engine.top(board), {m["san"]: m["games"] for m in moves},
-                   total, tie_cp, does)
+                   total, tie_cp, does, min(strong, default=2000))
     after = board.copy()
     after.push(answer)
     line = strong_line(after, explorer, strong)

@@ -57,6 +57,6 @@ threads = 1          # one thread: same answer every run
 depth = 20           # placeholder; tuned when the engine step is built
 
 [puzzles]
-# Puzzles from your own games (Mode 2): every move of every game is scored at this depth (a quick pass),
+# Puzzles from your own games: every move of every game is scored at this depth (a quick pass),
 # then each card's answer is confirmed at [stockfish] depth above.
 depth = 14

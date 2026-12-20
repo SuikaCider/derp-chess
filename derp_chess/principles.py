@@ -1,10 +1,10 @@
-"""Principle cards (PRD §12 "Principle cards"): an idea that comes up in many games, taught on one position where
+"""Principle cards: an idea that comes up in many games, taught on one position where
 it decides the move: a trapped piece, the guard of a piece, trading when ahead, rook endings, something stronger
 than taking back, your checks, their checks. One position per card from principles/positions.toml, shown on the
 endgame note type in their own deck.
 
-The front never names the principle: it says only who is to move, as in a game, so the card asks him to see
-the idea himself (a named principle on the front would cue it, the reason tactic cards were dropped). The back's
+The front never names the principle: it says only who is to move, as in a game, so the card asks them to see
+the idea themselves (a named principle on the front would cue it, the reason tactic cards were dropped). The back's
 boxes name it.
 
 Grading, one card = one position. A rook-ending card (at most 7 pieces) is graded by the lichess tablebase

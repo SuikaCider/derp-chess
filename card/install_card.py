@@ -10,7 +10,7 @@ What it writes (all read back afterwards, since an open Anki editor can silently
   - the note types "Derp Chess", "Derp Chess Term" (terminology cards), "Derp Chess Puzzle" and
     "Derp Chess Endgame": created, or their
     templates and styling updated in place
-  - the notes in --notes (default: card/prototype_notes.json), matched by their Key field:
+  - the notes in --notes (default: the two samples in card/prototype_notes.json), matched by their Key field:
     a re-run updates a note, never duplicates it
 
 Needs Anki open with the AnkiConnect add-on. Standard library only.
@@ -35,7 +35,7 @@ FIELDS = ["Key", "Side", "Line", "Answer", "AnswerSAN", "Strip", "Next",
 SCRIPT = f"_derp_chess_v{MODEL_VERSION}.js"
 TERM_MODEL = "Derp Chess Term"     # terminology cards (sync.py); same media and styling
 TERM_FIELDS = ["Key", "Name", "Family", "Variation", "Side", "Line", "Strip"]
-PUZZLE_MODEL = "Derp Chess Puzzle"  # Mode 2: puzzles from the user's own games (derp_chess/puzzles.py)
+PUZZLE_MODEL = "Derp Chess Puzzle"  # puzzles from the user's own games (derp_chess/puzzles.py)
 PUZZLE_FIELDS = ["Key", "Side", "Bottom", "Line", "Answer", "AnswerSAN", "Strip", "Next", "Header", "Prompt",
                  "Miss", "Intro", "ShowFrom", "Punishments", "Callout", "Link"]
 ENDGAME_MODEL = "Derp Chess Endgame"  # endgame positions (derp_chess/endgames.py)

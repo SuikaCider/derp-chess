@@ -1,5 +1,5 @@
-"""A card from the tree → an Anki note: its fields (PRD §7), deck and tags (PRD §8), and the order
-new cards are added in (PRD §6). Pure: no Anki, no network.
+"""A card from the tree → an Anki note: its fields, deck and tags, and the order
+new cards are added in. Pure: no Anki, no network.
 
 Decks are few on purpose (Anki's manual: many small decks make related cards show up together, so
 answers get guessed from context): `1 Openings::White` and `1 Openings::Black`. Everything finer is a
@@ -54,7 +54,7 @@ def deck_for(side: str, parent: str) -> str:
 def note(card: Card, parent: str, twin: str = "", callout: tuple[str, str] | None = None) -> dict:
     """{fields, tags, deck} for one card. The card's moves are replayed, so an illegal path raises.
     `twin` = the back's "Don't confuse with" text (twins.text); `callout` = (tag, Callout JSON) from
-    steps.callout: the tag `danger` / `opportunity` / `mistake` and the back's steps (PRD §7)."""
+    steps.callout: the tag `danger` / `opportunity` / `mistake` and the back's steps."""
     board = chess.Board()
     line = []
     for san in card.path:
@@ -90,7 +90,7 @@ def note(card: Card, parent: str, twin: str = "", callout: tuple[str, str] | Non
 
 
 def first_wave(cards: list[Card]) -> list[Card]:
-    """The cards unlocked before anything is reviewed: Black's first-move cards (PRD §4) and the tree
+    """The cards unlocked before anything is reviewed: Black's first-move cards and the tree
     cards at the shallowest depth."""
     first = [c for c in cards if c.group == "first moves"]
     tree = [c for c in cards if c.group == "tree"]
@@ -115,7 +115,7 @@ def parent(card: Card, by_path: dict[tuple, Card]) -> Card | None:
 
 
 def unlocked(cards: list[Card], intervals: dict[str, int], gate_days: int, opened: set[str]) -> list[Card]:
-    """The cards open for study (PRD §6); sync puts every card in Anki and suspends the rest. Open:
+    """The cards open for study; sync puts every card in Anki and suspends the rest. Open:
     the first wave, every card already open in Anki (an open card is never locked again), and each card
     whose parent card has an interval of at least `gate_days`, and a card made for a frequent position
     (tree.build `frequent`) that no card leads to, which no gate would ever open. `intervals` = {note Key: interval in
@@ -133,7 +133,7 @@ def unlocked(cards: list[Card], intervals: dict[str, int], gate_days: int, opene
 
 
 def lines_done(cards: list[Card], intervals: dict[str, int], gate_days: int) -> list[Card]:
-    """Tree cards past the gate whose line has no card after them (PRD §6 "line done")."""
+    """Tree cards past the gate whose line has no card after them."""
     by_path = {tuple(c.path): c for c in cards}
     has_child = {id(p) for c in cards if (p := parent(c, by_path)) is not None}
     return [c for c in cards if c.group == "tree" and id(c) not in has_child
@@ -146,7 +146,7 @@ TWIN_DAYS = 7   # a near-twin stays locked until its twin was first studied at l
 
 def twin_held(order: list[str], apart: set[frozenset[str]], open_keys: set[str],
               first_studied: dict[str, dt.date], today: dt.date, days: int = TWIN_DAYS) -> dict[str, str]:
-    """{never-studied open card Key: the near-twin it waits for} (PRD §6 twin hold), so twins come at
+    """{never-studied open card Key: the near-twin it waits for} (the twin hold), so twins come at
     least `days` apart in study. Going through the new-card `order`, an open card waits when a twin
     (`apart`) was first studied fewer than `days` days ago (`first_studied` = {Key: date of its first
     review}, every studied card), or when a never-studied open twin ahead of it in `order` goes first."""
@@ -174,7 +174,7 @@ def ordered(white: list[Card], black: list[Card], apart: set[frozenset[str]] = f
     """The order new cards are added in (Anki shows them in that order): shallowest first, most
     often faced first, White and Black alternating, and near-twins (`apart`: pairs of card Keys,
     twins.apart) at least `gap` places apart — a card that would land closer to its twin waits for the
-    next place that is far enough, and the cards behind it move up (PRD §6)."""
+    next place that is far enough, and the cards behind it move up."""
     def rank(cs: list[Card]) -> list[Card]:
         return sorted(cs, key=lambda c: (c.move_no, -c.reach))
     w, b = rank(white), rank(black)
@@ -201,7 +201,7 @@ def spaced(items: list, key_of, apart: set[frozenset[str]], gap: int = TWIN_GAP)
 
 def recent_counts(reached: dict[str, list[str]], today: dt.date, days: int, min_games: int) -> dict[str, int]:
     """{position Key: games} for the positions the user reached in at least `min_games` of their games
-    dated within the last `days` days, today included (PRD §6 own-games boost). `reached` = {Key: the
+    dated within the last `days` days, today included (for the own-games boost). `reached` = {Key: the
     ISO date of each game that reached it} (games.reached)."""
     out = {}
     for k, dates in reached.items():
@@ -212,7 +212,7 @@ def recent_counts(reached: dict[str, list[str]], today: dt.date, days: int, min_
 
 
 def recent_routes(routes: dict[str, list[list]], today: dt.date, days: int) -> dict[str, set[str]]:
-    """{position Key: every Key his games within the last `days` days (today included) reached before it}
+    """{position Key: every Key the user's games within the last `days` days (today included) reached before it}
     (`routes` = games.routes)."""
     out: dict[str, set[str]] = {}
     for k, games in routes.items():
@@ -224,12 +224,12 @@ def recent_routes(routes: dict[str, list[list]], today: dt.date, days: int) -> d
 
 def boost_targets(cards: list[Card], counts: dict[str, int], studied: set[str],
                   recent: dict[str, int], before: dict[str, set[str]] | None = None) -> dict[str, list[str]]:
-    """{met Key: the card Keys the own-games boost opens for it} (PRD §6, the user's i+1 on that line).
+    """{met Key: the card Keys the own-games boost opens for it} (the next card they need on that line).
     For each position met often (`counts`, recent_counts): the first card on its line (its chain of
     parent cards, from the first move) not yet `studied`; when every card on the line is studied, its
     not-studied follow-up cards that the user's games reached in the window (`recent` = {Key: games}, at least 1).
-    A card on the line that his games did not pass on the way to the met position (`before`, recent_routes:
-    he got there by another move order) is skipped, so that position's own card can come first.
+    A card on the line that the user's games did not pass on the way to the met position (`before`, recent_routes:
+    they got there by another move order) is skipped, so that position's own card can come first.
     A met Key with no card in `cards` targets itself unless studied."""
     by_path = {tuple(c.path): c for c in cards}
     by_key = {card_key(c): c for c in cards}
@@ -259,7 +259,7 @@ def boost_targets(cards: list[Card], counts: dict[str, int], studied: set[str],
 
 def topped_up(cards: list[Card], order: list[str], open_keys: set[str], studied: set[str], floor: int,
               skip: set[str] = frozenset()) -> list[str]:
-    """The locked card Keys to open so at least `floor` never-studied cards are open (PRD §6 opening
+    """The locked card Keys to open so at least `floor` never-studied cards are open (the opening
     pile), taken in learning order (`order`, the new-card order of Keys): first the cards whose parent
     card is studied, then those whose parent card is open. A card whose parent card is locked, or that
     has no parent card, never opens here, so no card is shown before the one that leads to it. Keys in

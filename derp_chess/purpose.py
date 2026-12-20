@@ -1,4 +1,4 @@
-"""What an opening card's answer does, from the board alone (PRD §12 "Move purposes"): the first words of the
+"""What an opening card's answer does, from the board alone: the first words of the
 back's "Why <move>" step, with an arrow per fact.
 
 A move that takes, checks or attacks something gets the puzzle cards' words (puzzles.first_move_words; "for

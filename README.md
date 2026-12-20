@@ -52,7 +52,7 @@ Anki add-on.
 
 ### By hand
 
-1. Install Python 3.11 or newer, Stockfish 19, [Anki](https://apps.ankiweb.net) and its add-on
+1. Install Python 3.11 or newer (macOS's own `python3` is 3.9, too old), Stockfish, [Anki](https://apps.ankiweb.net) and its add-on
    [AnkiConnect](https://ankiweb.net/shared/info/2055492159).
 2. Clone this repo, and from its folder, with Anki open, run:
 

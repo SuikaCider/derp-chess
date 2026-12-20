@@ -1,4 +1,4 @@
-"""Endgame cards (PRD §12 "Endgames"): classic positions from endgames/positions.toml, every legal move
+"""Endgame cards: classic positions from endgames/positions.toml, every legal move
 graded by the lichess tablebase, which knows the exact result of any position with 7 pieces or fewer and,
 up to 5 pieces, how many moves the mate takes.
 

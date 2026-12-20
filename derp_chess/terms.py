@@ -1,4 +1,4 @@
-"""Terminology cards (PRD §7): one card per opening name the user's opening cards meet. A name is a
+"""Terminology cards: one card per opening name the user's opening cards meet. A name is a
 mental drawer to file positions in.
 
 Names come from lichess's opening-name list (`openings/*.tsv`, CC0). A card meets a name when the
@@ -108,7 +108,7 @@ def split_name(name: str) -> tuple[str, str]:
 
 
 def unlocked(term: Term, reviewed: set[str]) -> bool:
-    """A term opens once any opening card that meets it has been reviewed (PRD §7)."""
+    """A term opens once any opening card that meets it has been reviewed."""
     return bool(term.keys & reviewed)
 
 

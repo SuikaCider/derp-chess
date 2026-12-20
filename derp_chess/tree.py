@@ -1,4 +1,4 @@
-"""Which positions get cards (PRD §4) and each card's one answer (PRD §5).
+"""Which positions get cards and each card's one answer.
 
 `build()` is the ONE function that decides which cards exist; `answer()` is the ONE that decides a
 card's answer. Both read only the explorer and the engine, so the same settings give the same deck.
@@ -15,7 +15,7 @@ import chess
 
 from .explorer import key
 
-# The openings a user can choose (settings [repertoire]). Opening-defining moves are pinned (PRD §5 rule 1):
+# The openings a user can choose (settings [repertoire]). Opening-defining moves are pinned:
 # along each of these exact lines, the user's move is fixed; everywhere else Stockfish answers. Black's
 # choice is the answer to 1.e4; against other first moves Stockfish answers.
 WHITE_OPENINGS = {
@@ -55,7 +55,7 @@ class Cut:
                        #   the explorer lists at most 12 replies)
     min_reach: float   # percent: positions the user faces less often than this get no card
     own_share: float = 3.0   # percent: a reply met in the user's own games gets a card at this share,
-                             #   whatever its rank or reach (PRD §4)
+                             #   whatever its rank or reach
 
 
 @dataclass
@@ -91,7 +91,7 @@ def off_choice(path: list[str], side: str, pins: list[list[str]]) -> bool:
 def answer(board: chess.Board, path: list[str], pins: list[list[str]], engine, explorer,
            strong_ratings: list[int], near_tie_cp: int) -> tuple[str, str, int | None]:
     """(san, how, eval in centipawns) — pinned move, else Stockfish's top, else on a near-tie the
-    move strong players choose most (PRD §5)."""
+    move strong players choose most."""
     p = pinned(path, pins)
     if p is not None:
         return p, "pinned", None
@@ -113,10 +113,10 @@ def build(side: str, s: dict, cut: Cut, explorer, engine, progress=None,
     """Every card for one side under one set of cut-offs, shallowest first. Returns (cards, stats).
     `own` = {position key: opponent moves met in the user's own games} (games.met); such a reply also
     gets a card when its share there reaches cut.own_share (card.extra["own_game"] = True).
-    `frequent` = the move lists to positions the user often reaches on his turn (games.frequent): each
-    gets a card when the rules above gave none, whatever its share or reach, and wherever his own moves
-    left the tree (card.extra["frequent"] = True; PRD §6), except in an opening he did not choose. It
-    teaches the best move, never his habit."""
+    `frequent` = the move lists to positions the user often reaches on their turn (games.frequent): each
+    gets a card when the rules above gave none, whatever its share or reach, and wherever their own moves
+    left the tree (card.extra["frequent"] = True), except in an opening they did not choose. It
+    teaches the best move, never their habit."""
     own = own or {}
     band = s["band"]["ratings"]
     strong = s["band"]["strong_ratings"]
