@@ -5,7 +5,8 @@
 [lichess]
 username = ""   # your lichess username
 # A free personal token: https://lichess.org/account/oauth/token/create
-# Give it any name and leave every permission off: Derp Chess needs none. Enter it below:
+# Give it any name and tick ONLY "Read puzzle activity": the lichess puzzles you solve and miss can show which
+# principles to study. Enter it below:
 token = ""
 games_speeds = ["rapid"]   # your games that count for own-games moves
 games_since = ""           # only games from this day on, e.g. "2026-10-31" ("" = every game)
@@ -36,10 +37,10 @@ boost_games = 4               # a card whose position you reached in this many o
 boost_days = 14               # ...within this many days opens now and comes first among new cards
 
 [anki]
-parent_deck = "Chess"                     # your existing deck to file the cards under ("" = top level)
+parent_deck = "Chess"                     # the deck your cards go under, made if missing ("" = top level)
 ankiconnect_url = "http://127.0.0.1:8765"
 # New cards a day, each on a preset of its own (your other decks never change):
-new_per_day_parent = 5        # everything under the parent deck
+new_per_day_parent = 5        # everything under the parent deck; sync sets it on that deck
 new_per_day_openings = 1      # 1 Openings (White and Black share it)
 new_per_day_terminology = 1   # 0 Terminology
 new_per_day_puzzles = 0       # 2 Puzzles: puzzles from your own games (off; 2 turns them on, with the line below)

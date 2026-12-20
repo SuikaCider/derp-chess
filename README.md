@@ -70,7 +70,8 @@ Your settings are in `~/DerpChess/settings.toml`, outside the program's folder, 
 choose another opening or paste a new token, run `.venv/bin/python setup_wizard.py` again from the program's folder. For the rest, open the file with
 `open -e ~/DerpChess/settings.toml`; a comment beside each line says what it does. The ones people change most:
 
-- `parent_deck = "Chess"`: the Anki deck your cards go under. It is created if it does not exist.
+- `parent_deck = "Chess"`: the Anki deck your cards go under. It is created if it does not exist. Don't name a deck
+  you already study from: sync sets that deck's new cards a day to `new_per_day_parent` (5).
 - `new_per_day_…`: how many new cards a day each deck gives.
 - `ratings = [1000, 1200]`: whose games decide which replies you learn (1000 = players rated 1000–1199). Move it up as
   your rating grows.
