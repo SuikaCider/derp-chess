@@ -2,7 +2,7 @@
 """Mutation check for tests/test_tree.py and tests/test_choices.py: plant one defect at a time in
 derp_chess/tree.py and confirm the tests FAIL on each (and PASS on the untouched copy).
 
-    .venv/bin/python tests/mutate_tree.py
+    .venv/bin/python tests/mutations/mutate_tree.py
 
 Works on copies in a temporary folder; the real files are never touched.
 """
@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 MUTANTS = [  # (label, old line, new line) in derp_chess/tree.py
     ("top-N ignored", "by_rule = (not n or i < n) and", "by_rule ="),
@@ -77,7 +77,7 @@ def main() -> int:
         print("\nNext: add a test that catches each missed defect")
         return 1
     print(f"➡️ ALL PASS: control clean, {len(MUTANTS)} of {len(MUTANTS)} planted defects caught")
-    print("\nNext: .venv/bin/python measure_tree.py --limit 6")
+    print("\nNext: .venv/bin/python sync.py --analyze-only --only openings")
     return 0
 
 

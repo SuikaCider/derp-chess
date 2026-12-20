@@ -10,7 +10,7 @@ What it writes (all read back afterwards, since an open Anki editor can silently
   - the note types "Derp Chess", "Derp Chess Term" (terminology cards), "Derp Chess Puzzle" and
     "Derp Chess Endgame": created, or their
     templates and styling updated in place
-  - the notes in --notes (default: the two samples in card/prototype_notes.json), matched by their Key field:
+  - the notes in --notes (default: the two samples in tests/fixtures/prototype_notes.json), matched by their Key field:
     a re-run updates a note, never duplicates it
 
 Needs Anki open with the AnkiConnect add-on. Standard library only.
@@ -95,7 +95,7 @@ def load_notes(path: Path) -> tuple[str, list[dict]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="read only; print what would change")
-    ap.add_argument("--notes", type=Path, default=CARD_DIR / "prototype_notes.json")
+    ap.add_argument("--notes", type=Path, default=CARD_DIR.parent / "tests" / "fixtures" / "prototype_notes.json")
     ap.add_argument("--url", default=DEFAULT_URL, help="AnkiConnect address (env DERP_CHESS_ANKICONNECT)")
     ap.add_argument("--parent", default="", help='parent deck to file the notes under, e.g. "Chess"')
     args = ap.parse_args()

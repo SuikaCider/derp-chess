@@ -4,7 +4,7 @@ by tables below, so every size and sentence is known. No Stockfish, no network.
 
     .venv/bin/python tests/test_puzzles.py
 
-Mutation check: tests/mutate_puzzles.py.
+Mutation check: tests/mutations/mutate_puzzles.py.
 """
 from __future__ import annotations
 

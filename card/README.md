@@ -18,13 +18,12 @@ board; anything else → "Not this card's move"). sync stores the verdicts (`der
 | `term_front.html`, `term_back.html` | The "Derp Chess Term" templates (fields: `derp_chess/terms.py` FIELDS) |
 | `_derp_chess_vN.js` | The board script, stored in Anki's media folder (the `_` keeps it safe from Check Media) |
 | `pieces/cburnett/` | Piece images by Colin M.L. Burnett, GPL-2.0-or-later (via lichess) |
-| `prototype_notes.json` | Two hand-made cards for trying the note type (`sync.py` writes the real cards) |
 | `install_card.py` | Installs or updates all of the above in Anki through AnkiConnect |
 
 ## Install
 
 `sync.py` installs and updates the note types, the board script and the pieces, so a user runs nothing here.
-`install_card.py` does the same for someone changing the card, and adds the two sample cards as well. With Anki open,
+`install_card.py` does the same for someone changing the card, and adds the two sample cards in `tests/fixtures/prototype_notes.json` as well. With Anki open,
 from the repo's folder:
 
 ```

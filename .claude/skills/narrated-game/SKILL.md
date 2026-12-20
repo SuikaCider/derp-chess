@@ -7,7 +7,7 @@ description: Review a lichess game the player narrated aloud while playing - wha
 
 An engine shows which moves were wrong. It cannot show why the player chose them. A player who thinks aloud during a
 game leaves that behind, so this review sets their words beside the moves, the clock and Stockfish, and finds the
-habit to work on. `narrated.py` does the mechanical part; reading the words is yours.
+habit to work on. `tools/narrated.py` does the mechanical part; reading the words is yours.
 
 ## Before the game: give them the narration script
 
@@ -36,11 +36,10 @@ chat.
 
 ## 1. Prepare
 
-Get the recording as a file: Voice Memos lets the player drag a memo out to a folder. Then, from the folder that holds
-`narrated.py`:
+Get the recording as a file: Voice Memos lets the player drag a memo out to a folder. Then, from the repo's folder:
 
 ```
-.venv/bin/python narrated.py RECORDING
+.venv/bin/python tools/narrated.py RECORDING
 ```
 
 It finds the game played during the recording and takes up to about 15 minutes, mostly Stockfish, so run it in the
@@ -78,7 +77,7 @@ they fall on. Give each one:
 - **what it led to**: the best answer to their move, and what the opponent really played, which may have let them off;
 - Stockfish's move, with the reason in words;
 - their calm answer, and which row of the table above it falls in. A calm move that is not Stockfish's may still be
-  good, so check it before you call it right or wrong: `.venv/bin/python narrated.py --check "FEN" MOVE`;
+  good, so check it before you call it right or wrong: `.venv/bin/python tools/narrated.py --check "FEN" MOVE`;
 - **the cause**, by this rule:
 
 | What they said before the move | Cause |

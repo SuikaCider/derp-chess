@@ -1,5 +1,5 @@
-// Logic tests for the card script (no browser needed):  node --test tests/
-// DERP_CHESS_NOTES=<path> checks another notes file instead of card/prototype_notes.json.
+// Logic tests for the card script (no browser needed):  node --test tests/test_card_logic.mjs
+// DERP_CHESS_NOTES=<path> checks another notes file instead of tests/fixtures/prototype_notes.json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const { core } = require(path.join(here, '..', 'card', '_derp_chess_v32.js'));
 const { startPosition, fromPlacement, applyMove, playMoves, placement, parseMoves, findPunishment, sanOf, gradeMoves } = core;
-const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, '..', 'card', 'prototype_notes.json');
+const notesPath = process.env.DERP_CHESS_NOTES || path.join(here, 'fixtures', 'prototype_notes.json');
 const notes = JSON.parse(readFileSync(notesPath, 'utf8')).notes;
 
 test('start position', () => {

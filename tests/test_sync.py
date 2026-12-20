@@ -6,7 +6,7 @@ sync's Anki writes (sync.py).
 
 The Anki tests use a stand-in for AnkiConnect that keeps decks, presets and notes in memory, and can
 silently drop a write (what an open Anki editor does), so the read-back is shown to catch it.
-No Anki, no network. Mutation check: tests/mutate_sync.py.
+No Anki, no network. Mutation check: tests/mutations/mutate_sync.py.
 """
 from __future__ import annotations
 
@@ -1177,7 +1177,7 @@ def main() -> int:
         print("\nNext: fix derp_chess/notes.py or sync.py before running sync on Anki")
         return 1
     print(f"➡️ ALL PASS ({len(results)} checks)")
-    print("\nNext: .venv/bin/python tests/mutate_sync.py")
+    print("\nNext: .venv/bin/python tests/mutations/mutate_sync.py")
     return 0
 
 

@@ -2,7 +2,7 @@
 """Mutation check for tests/test_twins.py: plant one defect at a time in derp_chess/twins.py or the twin
 spacing in derp_chess/notes.py, and confirm the tests FAIL on each (and PASS on the untouched copy).
 
-    .venv/bin/python tests/mutate_twins.py
+    .venv/bin/python tests/mutations/mutate_twins.py
 
 Works on copies in a temporary folder; the real files are never touched.
 """
@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 MUTANTS = [  # (label, file, old text, new text)
     ("empty path allowed", "twins.py", "bool(a.path) and bool(b.path)", "True"),

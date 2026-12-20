@@ -254,7 +254,7 @@ at every check before taking back, …), four to an idea; the front does not nam
 ### The report on your games
 
 Each full sync also writes a report to `~/DerpChess/reports/`: where you lost or missed material, how often, and how
-long you thought. On its own: `.venv/bin/python anatomy.py`. The first one searches every game and is slow; it runs
+long you thought. On its own: `.venv/bin/python tools/anatomy.py`. The first one searches every game and is slow; it runs
 after your cards are in Anki.
 
 ### Review a game you talked through
@@ -301,6 +301,92 @@ Tags you add yourself stay, as do Anki's "marked" and "leech"; sync only manages
 
 To drill one opening, use Custom Study → "Study by card state or tag", or a filtered deck from a tag
 search; its cards return to their home deck afterwards. A sync during a session leaves those cards where they are.
+
+## What's in the folder
+
+```
+derp-chess/
+├── README.md                     this page
+├── START-HERE.md                 Claude reads this to walk you through setup
+├── LICENSE                       GPL-3.0
+├── requirements.txt              the one Python package it needs
+├── settings.example.toml         example settings
+│
+├── setup_wizard.py               1. run once: writes your settings
+├── check_setup.py                2. checks that everything is ready
+├── sync.py                       3. builds and updates the Anki cards
+│
+├── tools/                        optional extras
+│   ├── anatomy.py                report on your games
+│   └── narrated.py               review a game you talked through
+│
+├── derp_chess/                   the code behind the commands
+│   ├── __init__.py
+│   │   ── opening cards ──
+│   ├── tree.py                   which positions get a card, and its answer
+│   ├── explorer.py               lichess opening statistics
+│   ├── punish.py                 what the card says about wrong moves
+│   ├── steps.py                  danger / opportunity / common-mistake boxes
+│   ├── alternates.py             buttons for other moves people play
+│   ├── purpose.py                what the answer move does
+│   ├── direction.py              "where it heads"
+│   ├── twins.py                  near-identical positions
+│   ├── terms.py                  opening-name cards
+│   ├── openings/                 opening names, and the notes on where each one heads
+│   │   ── other cards ──
+│   ├── puzzles.py                puzzles from your own games
+│   ├── endgames.py               + endgames/positions.toml
+│   ├── patterns.py               + patterns/positions.toml (checkmates)
+│   ├── principles.py             + principles/positions.toml
+│   │   ── your games ──
+│   ├── games.py                  your lichess games
+│   ├── anatomy.py                the game report's workings
+│   ├── narrated.py               the narrated review's workings
+│   │   ── shared ──
+│   ├── engine.py                 runs Stockfish
+│   ├── notes.py                  turns a card into an Anki note
+│   ├── pipeline.py               saves results between steps
+│   ├── cache.py                  saved downloads and searches
+│   ├── choices.py                what setup works out from lichess
+│   └── settings.py               reads your settings
+│
+├── card/                         how the cards look and behave in Anki
+│   ├── README.md
+│   ├── front.html                back.html
+│   ├── puzzle_front.html         puzzle_back.html
+│   ├── endgame_front.html        endgame_back.html
+│   ├── term_front.html           term_back.html
+│   ├── style.css
+│   ├── _derp_chess_v32.js        the interactive board
+│   ├── pieces/cburnett/          piece images
+│   └── install_card.py           only for people changing the card
+│
+├── docs/images/                  this page's pictures
+│
+├── tests/
+│   ├── test_*.py                 the tests
+│   ├── test_card_logic.mjs       tests for the board
+│   ├── card_harness.py           shows the cards as web pages
+│   ├── render_real.py            the same, with your real cards
+│   ├── mutations/                checks that the tests catch planted bugs
+│   └── fixtures/                 saved sample data
+│
+├── .claude/skills/narrated-game/ Claude's guide to reviewing a narrated game
+└── .gitignore
+```
+
+Your own data stays out of this folder, so an update never touches it. Setup makes `~/DerpChess/` when it saves your
+settings, and the rest appears as you use the app:
+
+```
+~/DerpChess/
+├── settings.toml                 your settings and lichess token
+├── games/                        your downloaded games
+├── cache/                        saved lichess and Stockfish answers
+├── analysis/                     reviewed games and planned cards
+├── reports/                      sync logs and game reports
+└── models/                       speech model, only for narrated games
+```
 
 ## License
 

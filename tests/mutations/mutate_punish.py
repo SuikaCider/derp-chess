@@ -2,7 +2,7 @@
 """Mutation check for tests/test_punish.py: plant one defect at a time in derp_chess/punish.py and confirm
 the tests FAIL on each (and PASS on the untouched copy).
 
-    .venv/bin/python tests/mutate_punish.py
+    .venv/bin/python tests/mutations/mutate_punish.py
 
 Works on copies in a temporary folder; the real files are never touched.
 """
@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 MUTANTS = [  # (label, old line, new line) in derp_chess/punish.py
     ("strong players ignored", "CLOSE_TEXT if board.san(move) in (popular or set()) else QUIET_TEXT", "CLOSE_TEXT"),

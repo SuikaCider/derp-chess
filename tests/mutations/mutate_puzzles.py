@@ -2,7 +2,7 @@
 """Mutation check for tests/test_puzzles.py: plant one defect at a time in derp_chess/puzzles.py and
 confirm the tests FAIL on each (and PASS on the untouched copy).
 
-    .venv/bin/python tests/mutate_puzzles.py
+    .venv/bin/python tests/mutations/mutate_puzzles.py
 
 Works on copies in a temporary folder (compiled files left out); the real files are never touched.
 """
@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 F = "puzzles.py"
 
 MUTANTS = [  # (label, file, old text, new text) in derp_chess/puzzles.py

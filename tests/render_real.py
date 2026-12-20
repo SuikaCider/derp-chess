@@ -43,9 +43,9 @@ def render(d: Path, deck: str, fields: dict, tags: list[str], puzzle: bool = Fal
     if puzzle:
         for face in ("front", "back"):
             shutil.copy(d / "card" / f"puzzle_{face}.html", d / "card" / f"{face}.html")
-    (d / "card" / "prototype_notes.json").write_text(json.dumps(
+    (d / "notes.json").write_text(json.dumps(
         {"deck": deck, "notes": [{"fields": fields, "tags": tags}]}, ensure_ascii=False), encoding="utf-8")
-    card_harness.CARD = d / "card"
+    card_harness.CARD, card_harness.NOTES = d / "card", d / "notes.json"
     sys.argv = ["card_harness", str(d / "pages")]
     with contextlib.redirect_stdout(io.StringIO()):
         card_harness.main()

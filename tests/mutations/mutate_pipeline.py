@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 MUTANTS = [
     ('repeat reviewed games', 'derp_chess/pipeline.py', 'if saved is None:', 'if True:'),
     ('forget checkpoints', 'derp_chess/pipeline.py', 'write_result(path, fingerprint, saved)', 'pass'),

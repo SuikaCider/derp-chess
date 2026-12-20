@@ -1,20 +1,22 @@
 """Game anatomy report on its own (sync's analyse stage also refreshes it): downloads the games, scores
 every move, re-checks flagged moves at the deeper depth, writes the summary and the CSVs.
 
-    .venv/bin/python anatomy.py                 # full report (depth 14 + deeper re-check of flagged moves)
-    .venv/bin/python anatomy.py --no-deep       # depth 14 only (rows say so)
-    .venv/bin/python anatomy.py --workers 4     # deeper searches side by side (default: cores - 2)
+    .venv/bin/python tools/anatomy.py                 # full report (depth 14 + deeper re-check of flagged moves)
+    .venv/bin/python tools/anatomy.py --no-deep       # depth 14 only (rows say so)
+    .venv/bin/python tools/anatomy.py --workers 4     # deeper searches side by side (default: cores - 2)
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import sys
+from pathlib import Path
 
-import sync
-from derp_chess import anatomy
-from derp_chess import games as games_mod
-from derp_chess import settings as settings_mod
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # the repo's folder
+import sync  # noqa: E402
+from derp_chess import anatomy  # noqa: E402
+from derp_chess import games as games_mod  # noqa: E402
+from derp_chess import settings as settings_mod  # noqa: E402
 
 
 def main() -> int:

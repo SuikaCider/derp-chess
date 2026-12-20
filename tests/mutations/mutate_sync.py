@@ -2,8 +2,8 @@
 """Mutation check for tests/test_sync.py: plant one defect at a time in derp_chess/notes.py, terms.py or sync.py
 and confirm the tests FAIL on each (and PASS on the untouched copy).
 
-    .venv/bin/python tests/mutate_sync.py
-    .venv/bin/python tests/mutate_sync.py --only "twin hold" "pile floor"
+    .venv/bin/python tests/mutations/mutate_sync.py
+    .venv/bin/python tests/mutations/mutate_sync.py --only "twin hold" "pile floor"
 
 --only runs just the defects whose label contains one of the words: the ones for the code a change touched
 (the untouched-copy control always runs). Run the full list before a release.
@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 MUTANTS = [  # (label, file, old text, new text)
     ("boost window includes day 14", "derp_chess/notes.py", "0 <= (today - dt.date.fromisoformat(d)).days < days",

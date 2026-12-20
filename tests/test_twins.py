@@ -4,7 +4,7 @@
 
     .venv/bin/python tests/test_twins.py
 
-Mutation check: tests/mutate_twins.py.
+Mutation check: tests/mutations/mutate_twins.py.
 """
 from __future__ import annotations
 
@@ -211,7 +211,7 @@ def main() -> int:
         print("\nNext: fix derp_chess/twins.py or notes.ordered before running sync")
         return 1
     print(f"➡️ ALL PASS ({len(results)} checks)")
-    print("\nNext: .venv/bin/python tests/mutate_twins.py")
+    print("\nNext: .venv/bin/python tests/mutations/mutate_twins.py")
     return 0
 
 

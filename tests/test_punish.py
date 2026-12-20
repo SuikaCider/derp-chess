@@ -222,7 +222,7 @@ def main() -> int:
         print("\nNext: fix derp_chess/punish.py before trusting a punishment")
         return 1
     print(f"➡️ ALL PASS ({len(results)} checks)")
-    print("\nNext: .venv/bin/python tests/mutate_punish.py")
+    print("\nNext: .venv/bin/python tests/mutations/mutate_punish.py")
     return 0
 
 

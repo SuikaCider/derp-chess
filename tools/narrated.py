@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Prepare the review of a game the player narrated aloud while playing it.
 
-    .venv/bin/python narrated.py RECORDING                 # the game is found from the recording's time
-    .venv/bin/python narrated.py RECORDING --game ID       # or named
-    .venv/bin/python narrated.py RECORDING --start "2026-11-28 00:11:01"   # local time, if the file holds none
-    .venv/bin/python narrated.py --check "FEN" MOVE        # is a move they name afterwards good enough?
+    .venv/bin/python tools/narrated.py RECORDING                 # the game is found from the recording's time
+    .venv/bin/python tools/narrated.py RECORDING --game ID       # or named
+    .venv/bin/python tools/narrated.py RECORDING --start "2026-11-28 00:11:01"   # local time, if the file holds none
+    .venv/bin/python tools/narrated.py --check "FEN" MOVE        # is a move they name afterwards good enough?
 
 Transcribes the recording on this computer, lines the words up with the moves and the clock, and has Stockfish
 check every own move. Writes to ~/DerpChess/reports/narrated-<game id>/:
@@ -30,10 +30,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from derp_chess import cache, narrated, settings
-from derp_chess.engine import Engine
-from derp_chess.explorer import AGENT
-from derp_chess.games import parse_games, player_id
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # the repo's folder
+from derp_chess import cache, narrated, settings  # noqa: E402
+from derp_chess.engine import Engine  # noqa: E402
+from derp_chess.explorer import AGENT  # noqa: E402
+from derp_chess.games import parse_games, player_id  # noqa: E402
 
 MODEL = "ggml-large-v3-turbo.bin"
 

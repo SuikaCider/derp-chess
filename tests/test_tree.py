@@ -5,7 +5,7 @@
 
 The explorer test reads a real saved lichess answer (tests/fixtures/); the tree tests use stand-ins
 for lichess and Stockfish so every number is known. No network, no Stockfish. Mutation check:
-tests/mutate_tree.py.
+tests/mutations/mutate_tree.py.
 """
 from __future__ import annotations
 
@@ -242,7 +242,7 @@ def main() -> int:
         print("\nNext: fix derp_chess/tree.py or explorer.py before trusting a measurement")
         return 1
     print(f"➡️ ALL PASS ({len(results)} checks)")
-    print("\nNext: .venv/bin/python tests/mutate_tree.py")
+    print("\nNext: .venv/bin/python tests/mutations/mutate_tree.py")
     return 0
 
 

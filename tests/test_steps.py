@@ -4,7 +4,7 @@ explorer stood in by tables below, so every sentence is known. No Stockfish, no 
 
     .venv/bin/python tests/test_steps.py
 
-Mutation check: tests/mutate_steps.py.
+Mutation check: tests/mutations/mutate_steps.py.
 """
 from __future__ import annotations
 
@@ -375,7 +375,7 @@ def main() -> int:
         print("\nNext: fix derp_chess/steps.py before running sync")
         return 1
     print(f"➡️ ALL PASS ({len(results)} checks)")
-    print("\nNext: .venv/bin/python tests/mutate_steps.py")
+    print("\nNext: .venv/bin/python tests/mutations/mutate_steps.py")
     return 0
 
 

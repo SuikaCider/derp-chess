@@ -415,7 +415,7 @@ def early_vs_cards(report: dict, studied: dict[str, str] | None) -> list[str]:
     buckets = Counter(bucket(r["since_cards"]) for r in off)
     L = [f"7. EARLY MISTAKES AND YOUR OPENING CARDS (your mistakes + blunders, moves 1-{EARLY_MOVES}): {len(bad)}"]
     if studied is None:
-        L.append(f"   On one of your cards: {len(on_card)} (study dates not read: run anatomy.py with Anki open)")
+        L.append(f"   On one of your cards: {len(on_card)} (study dates not read: run tools/anatomy.py with Anki open)")
     else:
         forgot = sum(known(r) for r in on_card)
         L.append(f"   On a card you had studied before that game (forgot): {forgot} · on a card not studied yet: "

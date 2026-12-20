@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 CARD = Path(__file__).resolve().parents[1] / "card"
+NOTES = Path(__file__).resolve().parent / "fixtures" / "prototype_notes.json"
 
 HOSTILE = ("button{border-radius:9px;margin:3px;padding:6px 12px;background:#555;min-width:60px}"
            "body.nightMode{background:#2c2c2c}")
@@ -68,7 +69,7 @@ def main() -> int:
     for svg in (CARD / "pieces" / "cburnett").glob("*.svg"):
         shutil.copy(svg, out / f"_dc_cburnett_{svg.name}")
     css = (CARD / "style.css").read_text(encoding="utf-8")
-    data = json.loads((CARD / "prototype_notes.json").read_text(encoding="utf-8"))
+    data = json.loads(NOTES.read_text(encoding="utf-8"))
     for note in data["notes"]:
         side = note["fields"]["Side"]
         for face in ("front", "back"):

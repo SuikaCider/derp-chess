@@ -2,7 +2,7 @@
 """Mutation check for tests/test_steps.py: plant one defect at a time in derp_chess/steps.py and confirm
 the tests FAIL on each (and PASS on the untouched copy).
 
-    .venv/bin/python tests/mutate_steps.py
+    .venv/bin/python tests/mutations/mutate_steps.py
 
 Works on copies in a temporary folder; the real files are never touched.
 """
@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 MUTANTS = [  # (label, file, old text, new text) in derp_chess/steps.py
     ("guarded targets count", "steps.py", "and (not board.is_attacked_by(side, sq) or", "and (True or"),
