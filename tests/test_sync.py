@@ -345,6 +345,9 @@ def test_gate() -> None:
 
 
 # ---------------------------------------------------------------------------- a stand-in Anki
+CUSTOM_STUDY = "Custom Study Session"
+
+
 class FakeAnki:
     """Just enough AnkiConnect, in memory. `drop` names actions whose writes are silently lost."""
 
@@ -408,6 +411,8 @@ class FakeAnki:
                  "tags": list(self.notes[i]["tags"]), "cards": [i + 1]} for i in notes]
 
     def a_findCards(self, query):
+        if query == "deck:filtered":
+            return [cid for cid, c in self.cards.items() if c.get("deckName") == CUSTOM_STUDY]
         assert query == "is:new"
         return [cid for cid, c in self.cards.items() if c["type"] == 0]
 
@@ -945,6 +950,52 @@ def test_new_field_dry_run() -> None:
           (counts["current"], counts["updated"]) == (2, 1) and a.writes == [], str(counts))
 
 
+def test_user_tags_stay() -> None:
+    a = FakeAnki()
+    notes = wave_notes()
+    run(a, notes)
+    ids = {n["fields"]["Key"]: i for i, n in a.notes.items()}
+    first, second = (ids[n["fields"]["Key"]] for n in notes[:2])
+    mine = ["marked", "leech", "my_tag", "club::tuesday"]
+    a.notes[first]["tags"] += mine
+    a.notes[second]["tags"] += ["move::99", "danger"]     # sync's own, from an earlier version of the card
+    a.writes.clear()
+    r = run(a, notes)
+    check("the user's tags and Anki's stay when nothing else changed, with no write to that note",
+          a.notes[first]["tags"][-4:] == mine and a.writes.count("updateNote") == 1 and not r.failures,
+          str((a.notes[first]["tags"], a.writes, r.failures)))
+    check("sync's own outdated tags go", sorted(a.notes[second]["tags"]) == sorted(notes[1]["tags"]),
+          str(a.notes[second]["tags"]))
+    changed = copy.deepcopy(notes)
+    changed[0]["fields"]["Reached"] = "new text"
+    changed[0]["tags"] = sorted([t for t in changed[0]["tags"] if not t.startswith("opening::")] + ["opening::New"])
+    r = run(a, changed)
+    check("the user's tags stay when the card's content and sync's tags change",
+          sorted(a.notes[first]["tags"]) == sorted(changed[0]["tags"] + mine)
+          and a.notes[first]["fields"]["Reached"] == "new text" and not r.failures,
+          str((a.notes[first]["tags"], r.failures)))
+
+
+def test_custom_study_left_alone() -> None:
+    a = FakeAnki(reverse_due=True)                      # the order is wrong, so sync wants to re-position
+    notes = wave_notes()
+    sync.sync_notes(a, notes, False, sync.Report(out=lambda *_: None))
+    *rest, out = sorted(a.cards)                        # last in learning order, first in the session
+    a.cards[out].update(deckName=CUSTOM_STUDY, due=-100000)
+    a.cards[rest[0]]["deckName"] = "Wrong deck"
+    lines: list[str] = []
+    r = sync.Report(out=lines.append)
+    sync.sync_notes(a, notes, False, r)
+    sync.sync_order(a, notes, False, r)
+    check("a card in Custom Study keeps its deck and its place, and is no failure",
+          a.cards[out]["deckName"] == CUSTOM_STUDY and a.cards[out]["due"] == -100000 and not r.failures,
+          str((a.cards[out], r.failures)))
+    check("the other cards are still filed and ordered, never at the session's positions",
+          all(a.cards[c]["deckName"] == notes[0]["deck"] for c in rest)
+          and sorted(a.cards[c]["due"] for c in rest) == [-2, -1], str(a.cards))
+    check("sync says how many it left", any("left in Custom Study 1" in ln for ln in lines), str(lines))
+
+
 def test_batched_card_reads() -> None:
     class CountingAnki(FakeAnki):
         def __init__(self):
@@ -1113,7 +1164,8 @@ def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
     test_weekly_admission()
     for t in (test_notes, test_order, test_boost, test_pile, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_other_openings, test_model_fields,
-              test_puzzle_sync, test_new_field_dry_run, test_batched_card_reads, test_retire_blunders):
+              test_puzzle_sync, test_new_field_dry_run, test_user_tags_stay,
+              test_custom_study_left_alone, test_batched_card_reads, test_retire_blunders):
         try:
             t()
         except Exception as e:  # noqa: BLE001 - a crash is a FAIL, never a silent stop

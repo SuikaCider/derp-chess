@@ -39,9 +39,10 @@ Anyone with cards of their own already should hear this before the first sync:
   a "Chess" deck, put another name in `parent_deck` in the settings before the first sync.
 - It syncs with AnkiWeb just before it changes anything in Anki and again after, so reviews done on a phone meanwhile
   are kept. It makes no backup of its own: for a copy to go back to, they can use Anki's **File → Export…** first.
-- Its own cards are kept up to date by each sync, so an edit to one, or moving it to another deck, is undone. Notes of
-  their own go in the card's `Notes for Claude` field, which sync never changes. The exception is suspending: sync
-  reopens a card they suspended only if they have never studied it.
+- Each sync brings its own cards up to date, so corrections reach them. An edit to a card's content is undone, and so is
+  moving it to another deck. What they keep: their review history, the tags they add (and Anki's "marked" and "leech"),
+  cards out in Custom Study, and the `Notes for Claude` field, for comments on a card; it shows in Anki's editor, not
+  while they study. A card they suspend stays suspended once they have studied it; a new one is reopened.
 - New cards a day for its decks are set in the settings (`new_per_day_…`), since sync resets that number in Anki. It
   keeps their other deck options, except the order new cards are picked in.
 

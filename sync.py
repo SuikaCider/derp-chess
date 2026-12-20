@@ -75,6 +75,9 @@ DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 2, "e
                   "principles": 1}
 RETIRED_TAG = "derp_chess::retired"
 INTRODUCED_PREFIX = "derp_chess::introduced::"
+# The tags sync manages on a note; any other tag is the user's (or Anki's: marked, leech) and stays.
+OWN_TAG_PREFIXES = ("opening::", "side::", "move::", "derp_chess::")
+OWN_TAGS = {"danger", "opportunity", "mistake", "blunder", "term"}
 DEFAULT_PUZZLES_PER_WEEK = 15
 DEFAULT_BOOST_GAMES, DEFAULT_BOOST_DAYS = 4, 14   # own-games boost: met in ≥4 games within 14 days
 DEFAULT_PUZZLE_DEPTH = 14   # Mode 2 scans every move of every game: a shallower search, each card confirmed at sync's depth
@@ -179,6 +182,17 @@ def cards_by_id(anki, infos) -> dict[int, dict]:
     return {c["cardId"]: c for c in anki("cardsInfo", cards=ids)} if ids else {}
 
 
+def user_tags(tags, generated: set[str]) -> set[str]:
+    """The tags sync did not make: neither one it manages nor one it gives any note of this sync."""
+    return {t for t in tags if t not in OWN_TAGS and t not in generated and not t.startswith(OWN_TAG_PREFIXES)}
+
+
+def in_custom_study(anki) -> set[int]:
+    """The cards now out in a filtered deck (Custom Study). Anki holds their home deck and place in the order,
+    and gives both back when they return: moving or re-ordering one would end the user's session for it."""
+    return set(anki("findCards", query="deck:filtered"))
+
+
 def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = MODEL, label: str = "NOTES") -> dict:
     existing = {}
     ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
@@ -192,7 +206,11 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
             metadata = {tag for tag in old_tags if tag == RETIRED_TAG or tag.startswith(INTRODUCED_PREFIX)}
             preserved.append(dict(n, tags=sorted(set(n["tags"]) | metadata)))
         notes = preserved
+    generated = {t for n in notes for t in n["tags"]}
+    notes = [dict(n, tags=sorted(set(n["tags"]) | user_tags(existing.get(n["fields"]["Key"], {}).get("tags", []),
+                                                            generated))) for n in notes]
     before_cards = cards_by_id(anki, existing.values())
+    away = in_custom_study(anki)
     counts = {"added": 0, "updated": 0, "current": 0, "moved": 0}
     for n in notes:
         old = existing.get(n["fields"]["Key"])
@@ -213,7 +231,7 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
             if not dry_run:
                 anki("updateNote", note={"id": old["noteId"], "fields": n["fields"], "tags": n["tags"]})
         cards = [before_cards[cid] for cid in old["cards"]]
-        stray = [c["cardId"] for c in cards if c["deckName"] != n["deck"]]
+        stray = [c["cardId"] for c in cards if c["deckName"] != n["deck"] and c["cardId"] not in away]
         counts["moved"] += len(stray)
         if stray and not dry_run:
             anki("changeDeck", cards=stray, deck=n["deck"])
@@ -225,7 +243,7 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
             if bad or sorted(info["tags"]) != n["tags"]:
                 r.fail(f"note {label_of(n)}: read back differs in {bad or 'tags'}")
             for c in (after_cards[cid] for cid in info["cards"]):
-                if c["deckName"] != n["deck"]:
+                if c["deckName"] != n["deck"] and c["cardId"] not in away:
                     r.fail(f"note {label_of(n)}: card in {c['deckName']}, not {n['deck']}")
     verb = (lambda a, b: a) if dry_run else (lambda a, b: b)
     r.out(f"  {label:<10} {len(notes)} · {verb('to add', 'added')} {counts['added']} · "
@@ -237,7 +255,8 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
 def sync_order(anki, notes: list[dict], dry_run: bool, r: Report, model: str = MODEL, label: str = "ORDER") -> dict:
     """Put the new (never studied) cards in learning order, the order of `notes` (PRD §6: shallowest
     first, White and Black alternating). Anki shows new cards by ascending position, so the cards swap
-    the positions they already hold: no other card's place changes, and a studied card is never touched.
+    the positions they already hold: no other card's place changes, and a studied card is never touched,
+    nor one out in Custom Study.
     A dry run counts a note not yet in Anki as added last, as Anki would add it."""
     ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     by_key = {i["fields"]["Key"]["value"]: i for i in anki("notesInfo", notes=ids)} if ids else {}
@@ -250,7 +269,9 @@ def sync_order(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
             cards.append({"cardId": None, "type": 0, "due": 10**12 + missing})   # dry run: not added yet
         else:
             cards.append(before_cards[info["cards"][0]])
-    new = [c for c in cards if c["type"] == 0]
+    away = in_custom_study(anki)
+    new = [c for c in cards if c["type"] == 0 and c["cardId"] not in away]
+    out = sum(c["cardId"] in away for c in cards)
     want = sorted(c["due"] for c in new)
     if len(set(want)) != len(want):
         # Repair only this model's unseen cards, beyond all existing new positions.
@@ -272,8 +293,9 @@ def sync_order(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
         if got != want or len(set(got)) != len(got):
             r.fail(f"{label.lower()}: positions read back {got}, wanted {want} (strictly ascending)")
     r.out(f"  {label:<10} new cards {len(new)} · {'to re-position' if dry_run else 're-positioned'} {len(moves)}"
-          f" · studied cards untouched {len(cards) - len(new)}")
-    return {"new": len(new), "moved": len(moves), "studied": len(cards) - len(new)}
+          f" · studied cards untouched {len(cards) - len(new) - out}"
+          + (f" · left in Custom Study {out}" if out else ""))
+    return {"new": len(new), "moved": len(moves), "studied": len(cards) - len(new) - out}
 
 
 def read_intervals(anki) -> dict[str, int]:

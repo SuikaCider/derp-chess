@@ -296,8 +296,11 @@ decks: related cards bunch up and give each other away):
 | `side::…` | `side::White` | |
 | `move::…` | `move::03` | |
 
+Tags you add yourself stay, as do Anki's "marked" and "leech"; sync only manages its own (`opening::`, `side::`,
+`move::`, `derp_chess::` and the one-word kinds such as `danger`).
+
 To drill one opening, use Custom Study → "Study by card state or tag", or a filtered deck from a tag
-search; its cards return to their home deck afterwards.
+search; its cards return to their home deck afterwards. A sync during a session leaves those cards where they are.
 
 ## License
 
