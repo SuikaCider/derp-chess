@@ -68,8 +68,11 @@ The wizard then reads their level and their last 90 days of games from their acc
 already play, and writes `~/DerpChess/settings.toml`. Tell them to answer `n` when it offers to start the first sync,
 so that you can run it and deal with whatever comes up.
 
-The openings are the ones on the wizard's list; others can't be chosen yet. If theirs is missing or they have no
-favourite, help them pick one. Changing later is safe: run the wizard again, and the cards they have studied stay.
+Tell them beforehand that they need not know which opening they want: for each side the wizard marks one with `→`, and
+Return takes it. That is the one they played most in those games, or, with fewer than 3 games of any on the list, the
+Italian as White and 1…e5 as Black, good first openings. If they would rather choose, talk it through with them. Only
+the openings on the list can be chosen. Changing later is safe: run the wizard again, and the cards they have studied
+stay.
 
 Never open or print the settings file whole, since it holds the token. To change another setting, edit only its line.
 
