@@ -196,7 +196,7 @@ arrows = [["g1", "g8"], ["e4", "f5"]]
 
 [[card.box]]
 mark = "x"
-text = "Rh1+? opens the g-file: their king steps out of the box, and your king got no closer. Keep the rook on g1; walk your king in."
+text = "Rh1+? opens the g-file: their king steps out of the box, and yours got no closer."
 play = ["Rh1+"]
 arrows = [["h7", "g6"]]
 
@@ -228,13 +228,13 @@ intro = "King and pawn against a lone king. Your king is far away. Can the pawn 
 
 [[card.box]]
 mark = "check"
-text = "b6! The pawn needs two more moves to queen. Picture a square from b6 up to d8: their king on f5 is outside it and cannot get in in time, so the pawn queens."
+text = "b6! Picture a square from b6 up to d8: their king on f5 is outside it and can't get in in time, so the pawn queens."
 play = ["b6"]
 arrows = [["b6", "b8"], ["b6", "d6"], ["d6", "d8"]]
 
 [[card.box]]
 mark = "x"
-text = "Kg2? Your king is too far away to help, and now their king steps into the pawn's square (b5 up to e8): Ke5, and it catches the pawn."
+text = "Kg2? Too far to help. Ke5 steps into the pawn's square (b5 up to e8) and catches it."
 play = ["Kg2", "Ke5"]
 arrows = [["b5", "b8"], ["b5", "e5"], ["e5", "e8"]]
 
@@ -247,13 +247,13 @@ intro = "King and pawn against a lone king. Bring your king first: where does it
 
 [[card.box]]
 mark = "check"
-text = "Ke4! Kings face to face, one square apart, and it is their move: that is the opposition. Their king has to back off or step aside, and yours walks forward."
+text = "Ke4! Kings face to face, one square between them, their move: the opposition. Their king must give way, and yours walks forward."
 play = ["Ke4"]
 arrows = []
 
 [[card.box]]
 mark = "x"
-text = "Kd4? Now THEY take the opposition: Kd6. Their king blocks yours, and pushing the pawn does not help either. A draw."
+text = "Kd4? Now THEY take the opposition: Kd6, and their king blocks yours. A draw."
 play = ["Kd4", "Kd6"]
 arrows = []
 
@@ -266,13 +266,13 @@ intro = "Your pawn is still at home. King first, or pawn first?"
 
 [[card.box]]
 mark = "check"
-text = "Kd4! King first. The squares two in front of the pawn (d4, e4, f4) are the winning squares: once your king stands on one of them, the pawn queens, whatever they do."
+text = "Kd4! King first. Once your king stands two rows in front of the pawn (d4, e4 or f4), the pawn queens, whatever they do."
 play = ["Kd4"]
 arrows = []
 
 [[card.box]]
 mark = "x"
-text = "e4? The pawn runs ahead of your king, and their king gets in front of it: Ke5. Your king can't get in front any more. A draw."
+text = "e4? The pawn runs ahead of your king, and Ke5 stops it for good. A draw."
 play = ["e4", "Ke5"]
 arrows = []
 
@@ -285,12 +285,12 @@ intro = "Your king is on the 6th, next to its pawn. One careful move wins."
 
 [[card.box]]
 mark = "check"
-text = "Ke6! In front of your pawn, face to face with their king. It has to step aside; step up on the other side (after Kd8, Kf7; after Kf8, Kd7), and the pawn queens."
+text = "Ke6! In front of your pawn, facing their king. It must step aside: after Kd8, Kf7; after Kf8, Kd7, and the pawn queens."
 play = ["Ke6"]
 arrows = []
 
 [[card.box]]
 mark = "x"
-text = "e6? Too early: Kf8! Then e7+ Ke8, and the only move that keeps the pawn, Ke6, is stalemate. A draw."
+text = "e6? Too early: Kf8, e7+ Ke8, and Ke6, the only way to keep the pawn, is stalemate."
 play = ["e6", "Kf8", "e7+", "Ke8", "Ke6"]
 arrows = []
