@@ -786,8 +786,9 @@ def _deep_one(job):
     engine = Engine(path, version, depth, 1, Path(folder))
     timer = threading.Timer(deadline, _kill, (engine,))
     timer.daemon = True
-    timer.start()
     try:
+        engine._open()      # before the clock starts: a timer that fires with no Stockfish yet kills nothing
+        timer.start()
         view(engine, b)
         return engine.searched
     except chess.engine.EngineError:

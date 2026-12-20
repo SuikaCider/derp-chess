@@ -11,6 +11,7 @@ import os
 import stat
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -108,6 +109,18 @@ with tempfile.TemporaryDirectory() as tmp:
     leftover = [ln for ln in os.popen("ps -Ao pid,stat,command | grep '[s]tall_engine.py'").read().splitlines()
                 if ln.split()[1][0] != "Z"]     # a killed child may linger as a zombie until reaped
     check("the stalled engine process is gone", not leftover, str(leftover))
+
+    # the same when Stockfish takes longer to start than the deadline: the search must still be stopped
+    script.write_text(STALL.replace("import sys\n", "import sys, time\ntime.sleep(3)\n", 1))
+    box: list = []
+    job = ((str(script), "19", 20, tmp), ["e4"], 1, 1)
+    worker = threading.Thread(target=lambda: box.append(anatomy._deep_one(job)), daemon=True)
+    worker.start()
+    worker.join(20)
+    check("a Stockfish that starts slower than the deadline is still stopped", box == [None],
+          "still running after 20 s" if worker.is_alive() else f"returned {box!r}")
+    if worker.is_alive():
+        os.system("pkill -f " + str(script))
 
 print(f"\n➡️ {'ALL PASS' if not FAILS else 'FAILED'} ({N - len(FAILS)} of {N} checks)")
 sys.exit(1 if FAILS else 0)
