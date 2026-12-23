@@ -1,5 +1,8 @@
 """Offline checks for incremental review, durable plans, and apply retries."""
+import ast
+import contextlib
 import copy
+import io
 import json
 import sys
 import tempfile
@@ -175,6 +178,72 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(r.failures)
         self.assertTrue(all(n<=500 for n in reads),reads)
         self.assertEqual(sorted(a.cards[cid]['due'] for cid in ids[:2]),[5001,5002])
+
+    def apply_openings(self, anki):
+        """sync.apply_analysis with five opening cards, two of them locked, and their name cards (all locked)."""
+        cs=[fixtures.card('White','e4 e5','Nf3',60),fixtures.card('White','e4 c5','Nf3',30),
+            fixtures.card('White','e4 e5 Nf3 Nc6','Bc4',30),fixtures.card('White','e4 e5 Nf3 Nc6 Bc4 Bc5','c3',20),
+            fixtures.card('Black','e4','e5',70,group='first moves')]
+        w,b=([c for c in cs if c.side==side] for side in ('White','Black'))
+        met,_=fixtures.T.met(cs,fixtures.NAMES)
+        content={'white':[vars(c) for c in w],'black':[vars(c) for c in b],
+                 'notes':[fixtures.N.note(c,'Chess') for c in fixtures.N.ordered(w,b)],
+                 'terms':[fixtures.T.note(t,'Chess') for t in met],
+                 'term_dependencies':{t.key:sorted(t.keys) for t in met}}
+        s={'anki':{'parent_deck':'Chess','new_per_day_openings':0},'cards':{},'repertoire':{}}
+        def call(action,**kw):
+            return 6 if action=='version' else {} if action=='getReviewsOfCards' else anki(action,**kw)
+        with patch.object(sync.install_card,'install_note_type',return_value='current'), \
+             contextlib.redirect_stdout(io.StringIO()):
+            return sync.apply_analysis(s,{'openings':content,'reached':{}},anki=call)
+
+    def new_and_open(self, a):
+        return sorted(n['fields'].get('FullLine') or n['fields']['Name'] for i,n in a.notes.items()
+                      if a.cards[i+1]['type']==0 and a.cards[i+1]['queue']!=-1)
+
+    def test_a_sync_stopped_while_adding_leaves_no_locked_card_open(self):
+        whole=fixtures.FakeAnki(); self.assertEqual(self.apply_openings(whole),0)
+        right=self.new_and_open(whole)
+        self.assertEqual(len(right),3)
+        for stop in range(2,len(whole.notes)+1):
+            a=fixtures.FakeAnki(); add,n=a.a_addNote,[0]
+            def dying(note):
+                n[0]+=1
+                if n[0]==stop: raise TimeoutError('timed out')
+                return add(note)
+            a.a_addNote=dying
+            with self.assertRaises(TimeoutError): self.apply_openings(a)
+            self.assertLessEqual(set(self.new_and_open(a)),set(right),f'stopped at card {stop}')
+            a.a_addNote=add
+            self.assertEqual(self.apply_openings(a),0)
+            self.assertEqual(self.new_and_open(a),right,f'stopped at card {stop}, then run again')
+
+    def test_a_note_that_reads_back_wrong_leaves_no_locked_card_open(self):
+        a=fixtures.FakeAnki(); add=a.a_addNote
+        def lossy(note):
+            nid=add(note); a.notes[nid]['tags']=[]
+            a.a_addNote=add
+            return nid
+        a.a_addNote=lossy
+        self.assertEqual(self.apply_openings(a),1)
+        self.assertEqual(self.apply_openings(a),0)
+        self.assertEqual(len(self.new_and_open(a)),3)
+
+    def test_openings_recipe_covers_every_module_their_text_comes_from(self):
+        """A module the opening cards import and the recipe leaves out: its update would keep the old text."""
+        package=Path(pipeline.__file__).parent
+        s={'lichess':{},'anki':{'parent_deck':'Chess'}}
+        read=[]; real=Path.read_bytes
+        with patch.object(Path,'read_bytes',lambda p:(read.append(p.stem),real(p))[1]):
+            pipeline.recipe(s,'openings')
+        ours={p.stem for p in package.glob('*.py')}
+        used=set()
+        for name in set(read)&ours-{'pipeline'}:
+            for node in ast.walk(ast.parse((package/f'{name}.py').read_text())):
+                if isinstance(node,ast.ImportFrom) and node.level:
+                    used|={node.module} if node.module else {x.name for x in node.names}
+        # cache only stores; games is read as its results, which the content's own fingerprint holds
+        self.assertEqual(used&ours-set(read)-{'cache','games'},set())
 
     # An openings failure in a scope-all sync skips openings; the puzzles still apply.
     def outage_run(self, argv, openings_error=None, endgames=None, per_week=15, principles=None):

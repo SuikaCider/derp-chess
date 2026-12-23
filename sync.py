@@ -193,7 +193,11 @@ def in_custom_study(anki) -> set[int]:
     return set(anki("findCards", query="deck:filtered"))
 
 
-def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = MODEL, label: str = "NOTES") -> dict:
+def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = MODEL, label: str = "NOTES",
+               open_keys: set[str] | None = None) -> dict:
+    """Add the notes Anki lacks and update the ones that differ. With `open_keys` (opening and term cards), a
+    new card not in it is suspended as soon as it is added: a sync that stops partway then leaves no locked card
+    open, which the next sync would read as opened for good (read_open)."""
     existing = {}
     ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     for info in anki("notesInfo", notes=ids) if ids else []:
@@ -220,6 +224,8 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
                 nid = anki("addNote", note={"deckName": n["deck"], "modelName": model, "fields": n["fields"],
                                             "tags": n["tags"], "options": {"allowDuplicate": False}})
                 existing[n["fields"]["Key"]] = {"noteId": nid}
+                if open_keys is not None and n["fields"]["Key"] not in open_keys:
+                    anki("suspend", cards=anki("notesInfo", notes=[nid])[0]["cards"])
             continue
         # a field this version added is not in Anki yet on a dry run: it will start empty
         same = all(old["fields"].get(f, {"value": ""})["value"] == v for f, v in n["fields"].items()) \
@@ -857,7 +863,7 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         for cd in notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate):
             print(f'  LINE DONE  {cd.side} {notes_mod.numbered(cd.path + [cd.answer])}')
         known = note_keys(anki, MODEL)
-        sync_notes(anki, notes, dry_run, r)
+        sync_notes(anki, notes, dry_run, r, open_keys=open_cards)
         if r.failures:
             return 1
         sync_suspension(anki, notes, open_cards, known, dry_run, r, model=MODEL, label='OPEN')
@@ -869,7 +875,7 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         term_open = {key for key, dependencies in content['term_dependencies'].items()
                      if set(dependencies) & reviewed}
         known = note_keys(anki, terms_mod.MODEL)
-        sync_notes(anki, content['terms'], dry_run, r, model=terms_mod.MODEL, label='TERMS')
+        sync_notes(anki, content['terms'], dry_run, r, model=terms_mod.MODEL, label='TERMS', open_keys=term_open)
         if r.failures:
             return 1
         sync_suspension(anki, content['terms'], term_open, known, dry_run, r)

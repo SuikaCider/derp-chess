@@ -16,6 +16,9 @@ MUTANTS = [
     ('ignore plan settings', 'derp_chess/pipeline.py', "if fingerprint is not None and value['recipe'] != fingerprint:", 'if False:'),
     ('review unfinished games', 'derp_chess/pipeline.py', "if game.get('status') in ('created', 'started'):", 'if False:'),
     ('keep duplicate positions', 'sync.py', 'if len(set(want)) != len(want):', 'if False:'),
+    ('opening cards added unlocked', 'sync.py', 'dry_run, r, open_keys=open_cards)', 'dry_run, r)'),
+    ('name cards added unlocked', 'sync.py', "label='TERMS', open_keys=term_open)", "label='TERMS')"),
+    ('a text module left out of the recipe', 'derp_chess/pipeline.py', "'purpose', 'puzzles')", "'purpose')"),
 ]
 
 def run(mutant=None):

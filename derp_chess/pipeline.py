@@ -29,7 +29,7 @@ def recipe(settings: dict, scope: str) -> str:
                        'parent': settings['anki']['parent_deck'].strip()})
     names = ('puzzles', 'punish', 'steps', 'notes', 'engine', 'pipeline') if scope == 'puzzles' else (
         'tree', 'notes', 'terms', 'twins', 'steps', 'punish', 'engine', 'pipeline', 'direction', 'explorer',
-        'alternates', 'purpose')
+        'alternates', 'purpose', 'puzzles')
     code = {n: hashlib.sha256((package / f'{n}.py').read_bytes()).hexdigest() for n in names}
     if scope == 'openings':
         orchestration = (package.parent / 'sync.py').read_text()
