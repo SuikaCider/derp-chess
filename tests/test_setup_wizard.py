@@ -191,10 +191,12 @@ def deck_step() -> None:
         check("Return never takes a second deck of theirs", s["anki"]["parent_deck"] == "Derp Chess 2", out)
     except StopIteration:
         check("a deck of their own is asked about", False, "the wizard did not ask")
-    for name, decks in (("their own Derp Chess deck", {"Chess": (90, 80)}), ("an empty or new deck", {}),
-                        ("no answer from Anki to the question", None)):
+    for name, decks in (("their own Derp Chess deck", {"Chess": (90, 80)}), ("an empty or new deck", {})):
         code, out, s, *_ = once(["n"], decks)
         check(f"not asked for {name}", code == 0 and s["anki"]["parent_deck"] == "Chess" and "already has" not in out, out)
+    code, out, s, *_ = once([], None)
+    check("no answer from Anki to the question: setup stops there, so the deck is asked about next time",
+          code == 1 and "Anki stopped answering" in out and "Setup is not finished" in out, out)
 
 
 def run_broken(folder: Path):

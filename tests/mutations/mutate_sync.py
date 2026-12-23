@@ -124,13 +124,15 @@ MUTANTS = [  # (label, file, old text, new text)
     ("a newly added open term not reported", "sync.py", "if not want and (is_susp or k not in known):",
      "if not want and is_susp:"),
     ("opening switch: an answer the engine changed resets too", "sync.py",
-     """new["Answer"] != i["fields"]["Answer"]["value"]
-               and in_other_opening(i, pins)]""", """new["Answer"] != i["fields"]["Answer"]["value"]]"""),
+     """side_of(new["Key"]) in sides and in_other_opening(i, pins)]""", """side_of(new["Key"]) in sides]"""),
     ("opening switch: the reset is never read back", "sync.py",
      """any(c["type"] != 0 or c["interval"] != 0 for c in back)""", "False"),
     ("opening switch: the mark is forgotten after one run", "sync.py",
      "tag in (RETIRED_TAG, RELEARN_TAG)", "tag in (RETIRED_TAG,)"),
     ("opening switch: the pile floor opens the cards behind", "sync.py", "skip=set(held) | locked)", "skip=set(held))"),
+    ("opening switch: a suspended card is reset", "sync.py", """["type"] != 0 and cards[i["cards"][0]]["queue"] != -1]""", """["type"] != 0]"""),
+    ("opening switch: a card in Custom Study is reset", "sync.py", 'if i["cards"][0] not in away]', "]"),
+    ("opening switch: every sync counts as one", "sync.py", "side_of(new[\"Key\"]) in sides and ", ""),
     ("opening switch: an open card behind stays open", "sync.py", "open_cards -= locked\n", "pass\n"),
 ]
 

@@ -180,39 +180,36 @@ def own_cards(anki, deck: str) -> int:
 def choose_deck(settings: dict) -> str | None:
     """Derp Chess limits the new cards a day of the deck its cards go under. When that deck already holds the
     user's own cards, say so and ask: the deck name to use instead, or None to leave the setting as it is.
-    Return takes a new deck, so it never changes the one they study."""
+    Return takes a new deck, so it never changes the one they study. OSError when Anki stops answering."""
     a = settings.get("anki", {})
     parent = str(a.get("parent_deck", "")).strip()
     if not parent:
         return None
     anki = install_card.Anki(a.get("ankiconnect_url", install_card.DEFAULT_URL))
-    try:
-        count = own_cards(anki, parent)
-        if not count:
-            return None
-        spare, number = "Derp Chess", 1
-        while own_cards(anki, spare):
-            number += 1
-            spare = f"Derp Chess {number}"
-        limit = a.get("new_per_day_parent", 5)
-        deck = parent
-        while True:
-            print(f'\n   Your Anki already has a deck "{deck}" with {count} card(s) of your own.')
-            print(f"   Derp Chess would change that deck's new-card limit to its own, {limit} new cards a day.")
-            got = input(f'   Return: use a new deck, "{spare}", and leave yours as it is.\n'
-                        f'   Or type another deck name, or "{deck}" to use it anyway: ').strip()
-            if not got:
-                return spare
-            if got.lower() == deck.lower():
-                return deck
-            if got.lower() in ("y", "yes", "n", "no"):
-                continue
-            count = own_cards(anki, got)
-            if not count:
-                return got
-            deck = got
-    except OSError:          # Anki stopped answering: nothing to look at
+    count = own_cards(anki, parent)
+    if not count:
         return None
+    spare, number = "Derp Chess", 1
+    while own_cards(anki, spare):
+        number += 1
+        spare = f"Derp Chess {number}"
+    limit = a.get("new_per_day_parent", 5)
+    deck = parent
+    while True:
+        print(f'\n   Your Anki already has a deck "{deck}" with {count} card(s) of your own.')
+        print(f"   Derp Chess would change that deck's new-card limit to its own, {limit} new cards a day.")
+        got = input(f'   Return: use a new deck, "{spare}", and leave yours as it is.\n'
+                    f'   Or type another deck name, or "{deck}" to use it anyway: ').strip()
+        if not got:
+            return spare
+        if got.lower() == deck.lower():
+            return deck
+        if got.lower() in ("y", "yes", "n", "no"):
+            continue
+        count = own_cards(anki, got)
+        if not count:
+            return got
+        deck = got
 
 
 def save(path: Path, text: str) -> None:
@@ -265,11 +262,16 @@ def main() -> int:
     save(path, fill(text, values))
     print(f"   ✅ settings saved in {path}")
 
-    if not wait_for_anki(tomllib.loads(path.read_text())):
+    settings = tomllib.loads(path.read_text())
+    try:
+        ready = wait_for_anki(settings)
+        deck = choose_deck(settings) if ready else None
+    except OSError:
+        print("   Anki stopped answering.")
+        ready = False
+    if not ready:
         print("\nSetup is not finished: when Anki is ready, run .venv/bin/python setup_wizard.py again. It keeps your answers.")
         return 1
-    settings = tomllib.loads(path.read_text())
-    deck = choose_deck(settings)
     if deck and deck != settings["anki"]["parent_deck"]:
         save(path, fill(path.read_text(), {("anki", "parent_deck"): deck}))
         print(f'   ✅ your cards will go under the deck "{deck}"')

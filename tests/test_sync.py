@@ -14,6 +14,7 @@ import contextlib
 import copy
 import io
 import sys
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
@@ -1095,12 +1096,14 @@ def switch_cards(white_third: str, black_first: str, sideline: str) -> list[Card
             card("Black", f"e4 {black_first} Nf3", "Nc6" if black_first == "e5" else "d6", 40)]
 
 
-def switch_sync(a, rep, plan, dry_run=False) -> tuple[int, str]:
+def switch_sync(a, rep, plan, dry_run=False, folder=None) -> tuple[int, str]:
     """One whole apply step on the stand-in Anki: (exit code, printed text)."""
     content = {"white": [asdict(c) for c in plan if c.side == "White"],
                "black": [asdict(c) for c in plan if c.side == "Black"],
                "notes": [N.note(c, "Chess") for c in plan], "terms": [], "term_dependencies": {}, "apart": []}
     s = {"anki": {"parent_deck": "Chess"}, "cards": {"gate_days": 7}, "repertoire": rep}
+    if folder:
+        s["_dir"] = Path(folder)
     out = io.StringIO()
     with contextlib.redirect_stdout(out), patch.object(install_card, "install_note_type", lambda *a, **k: True), \
          patch.object(sync.Report.__init__, "__defaults__", (lambda text: out.write(text + "\n"),)):
@@ -1175,6 +1178,36 @@ def test_opening_switch() -> None:
     switch_sync(a, RUY_LOPEZ, new)
     check("switch: once the new answer is studied, the cards behind it open",
           not position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 7)[2] and not position(a, "1.e4 c5 2.Nf3", 4)[2], lines(a))
+
+    a = studied_italian()
+    king, pawn = (next(a.cards[i + 1] for i, n in a.notes.items() if n["fields"].get("AnswerSAN") == san)
+                  for san in ("3.Bc4", "1…e5"))
+    king["queue"], home = -1, pawn["deckName"]
+    pawn["deckName"] = CUSTOM_STUDY
+    with tempfile.TemporaryDirectory() as d:
+        code, out = switch_sync(a, RUY_LOPEZ, new, folder=d)
+        check("switch: a card the user suspended gets its new answer and stays suspended, not reset",
+              code == 0 and position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 5) == ("3.Bb5", 2, True), (lines(a), out))
+        check("switch: a card out in Custom Study is left whole, and the cards behind it wait",
+              pawn["deckName"] == CUSTOM_STUDY and position(a, "1.e4 e5", 2)[:2] == ("1…e5", 2)
+              and position(a, "1.e4 c5 2.Nf3", 4)[2] and "WAITING    1 card(s)" in out, (lines(a), out))
+        pawn["deckName"] = home
+        code, out = switch_sync(a, RUY_LOPEZ, new, folder=d)
+        check("switch: back from Custom Study, it starts over with its new answer",
+              code == 0 and position(a, "1.e4 c5", 2) == ("1…c5", 0, False) and "RESET      1 card(s)" in out, (lines(a), out))
+
+    a = studied_italian()
+    later = new + [card("White", "e4 Nc6 Nf3 e5 Bc4 Bc5", "O-O", 5)]
+    with tempfile.TemporaryDirectory() as d:
+        switch_sync(a, RUY_LOPEZ, new, dry_run=True, folder=d)
+        check("switch, dry run: nothing is recorded, so the real run still resets",
+              "RESET" in switch_sync(a, RUY_LOPEZ, new, folder=d)[1])
+        writes = a.writes.count("forgetCards")
+        code, out = switch_sync(a, RUY_LOPEZ, later, folder=d)
+        check("a later sync with no new switch resets nothing, not even a studied card of the old opening",
+              code == 0 and a.writes.count("forgetCards") == writes and "RESET" not in out, (lines(a), out))
+        code, out = switch_sync(a, ITALIAN, switch_cards("Bc4", "e5", "Nf3"), folder=d)
+        check("switch back: the sides compared are those of the last sync", code == 0, out)
 
     a = studied_italian()
     a.a_updateNote = lambda note: (_ for _ in ()).throw(OSError("Anki closed"))

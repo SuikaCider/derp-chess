@@ -50,7 +50,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "card"))
 import install_card  # noqa: E402  (card/install_card.py: AnkiConnect client + note type install)
 
-from derp_chess import pipeline
+from derp_chess import cache, pipeline
 from derp_chess import games as games_mod  # noqa: E402
 from derp_chess import notes as notes_mod  # noqa: E402
 from derp_chess import punish  # noqa: E402
@@ -437,44 +437,71 @@ def opening_notes(anki) -> list[dict]:
 def in_other_opening(info: dict, pins: dict) -> bool:
     """The note's line, its answer included, holds a move the chosen opening does not play."""
     moves = [m for m in info["fields"]["FullLine"]["value"].replace(".", " ").split() if not m.isdigit()]
-    side = "White" if info["fields"]["Key"]["value"].split()[1:2] == ["w"] else "Black"
+    side = side_of(info["fields"]["Key"]["value"])
     return off_choice(moves, side, pins[side])
 
 
-def reset_changed_answers(anki, notes: list[dict], repertoire: dict, dry_run: bool, r: Report) -> set[str]:
-    """After the user chooses another opening: a studied card whose old move the new choice does not play, and
-    whose answer therefore changes, starts over as a new card, so that the new move is learned. Run before card
-    states are read and before the notes are updated: a run that stops in between finds the same cards again, or
-    finds them already new and marked (RELEARN_TAG). An answer that changes with no change of opening resets
-    nothing. Returns the Keys reset (on a dry run: to reset)."""
+def side_of(key: str) -> str:
+    """The side to move in a card's Key, which is the side the user plays there."""
+    return "White" if key.split()[1:2] == ["w"] else "Black"
+
+
+def openings_file(s) -> Path | None:
+    """Where the opening of each side at the last whole sync is kept."""
+    return s['_dir'] / 'analysis' / 'applied-openings.json' if '_dir' in s else None
+
+
+def switched_sides(s) -> set[str]:
+    """The sides whose chosen opening is not the one of the last whole sync; both when none is on record."""
+    path = openings_file(s)
+    try:
+        before = json.loads(path.read_text()) if path else {}
+    except (OSError, ValueError):
+        before = {}
+    return {side for side in ("White", "Black") if before.get(side) != chosen(s.get('repertoire', {}), side)[0]}
+
+
+def reset_changed_answers(anki, notes: list[dict], repertoire: dict, dry_run: bool, r: Report,
+                          sides=frozenset(("White", "Black"))) -> tuple[set[str], set[str]]:
+    """After the user chooses another opening (for `sides`): a studied card whose old move the new choice does not
+    play, and whose answer therefore changes, starts over as a new card, so that the new move is learned. Run
+    before card states are read and before the notes are updated: a run that stops in between finds the same cards
+    again, or finds them already new and marked (RELEARN_TAG). An answer that changes with no change of opening
+    resets nothing. Two kinds are never reset, since Anki would undo what the user did with them: a suspended card
+    just gets its new answer and stays suspended; one out in Custom Study keeps its old answer until it is back.
+    Returns the Keys reset (on a dry run: to reset) and the Keys that wait for the end of a Custom Study."""
     pins = {side: chosen(repertoire, side)[1] for side in ("White", "Black")}
     planned = {n["fields"]["Key"]: n["fields"] for n in notes}
     changed = [i for i in opening_notes(anki)
                if (new := planned.get(i["fields"]["Key"]["value"])) and new["Answer"] != i["fields"]["Answer"]["value"]
-               and in_other_opening(i, pins)]
-    cards = cards_by_id(anki, changed)
-    studied = [i for i in changed if cards[i["cards"][0]]["type"] != 0]
+               and side_of(new["Key"]) in sides and in_other_opening(i, pins)]
+    cards, away = cards_by_id(anki, changed), in_custom_study(anki) if changed else set()
+    studied = [i for i in changed if cards[i["cards"][0]]["type"] != 0 and cards[i["cards"][0]]["queue"] != -1]
+    waiting = {i["fields"]["Key"]["value"] for i in studied if i["cards"][0] in away}
+    studied = [i for i in studied if i["cards"][0] not in away]
+    if waiting:
+        r.out(f"  WAITING    {len(waiting)} card(s) out in Custom Study get their new answer at the first sync after it")
     if not studied:
-        return set()
+        return set(), waiting
     if not dry_run:
         nids, cids = [i["noteId"] for i in studied], [i["cards"][0] for i in studied]
         anki("addTags", notes=nids, tags=RELEARN_TAG)          # first: a reset card is never left unmarked
         back = anki("notesInfo", notes=nids)
         if len(back) != len(nids) or any(RELEARN_TAG not in i["tags"] for i in back):
             r.fail("changed answers: the mark on the cards to reset did not read back; none was reset")
-            return set()
+            return set(), waiting
         anki("forgetCards", cards=cids)
         back = anki("cardsInfo", cards=cids)
         if len(back) != len(cids) or any(c["type"] != 0 or c["interval"] != 0 for c in back):
             r.fail("changed answers: some studied cards did not read back as new; their answers are not changed")
-            return set()
+            return set(), waiting
     r.out(f"  RESET      {len(studied)} card(s) you had studied get a new answer with your new opening · "
           f"{'to start' if dry_run else 'they start'} over as new cards")
     r.out("             the cards that follow them stay locked until you study these")
     for i in studied:
         new = planned[i["fields"]["Key"]["value"]]
         r.out(f"    after {new['Strip']}: the answer was {i['fields']['AnswerSAN']['value']}, now {new['AnswerSAN']}")
-    return {i["fields"]["Key"]["value"] for i in studied}
+    return {i["fields"]["Key"]["value"] for i in studied}, waiting
 
 
 def relearning_keys(anki) -> set[str]:
@@ -918,7 +945,8 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         content = result['openings']
         white, black = ([Card(**cd) for cd in content[k]] for k in ('white', 'black'))
         notes = content['notes']
-        reset = reset_changed_answers(anki, notes, s.get('repertoire', {}), dry_run, r)     # before any state is read
+        reset, waiting = reset_changed_answers(anki, notes, s.get('repertoire', {}), dry_run, r,
+                                               switched_sides(s))     # before any state is read
         if r.failures:
             return 1
         intervals, opened = read_intervals(anki), read_open(anki)
@@ -927,7 +955,7 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         open_cards = {notes_mod.card_key(cd) for cards in (white, black)
                       for cd in notes_mod.unlocked(cards, intervals, gate, opened)}
         studied = read_reviewed(anki) - reset
-        locked = cards_behind(white + black, relearning_keys(anki) | reset) - studied
+        locked = cards_behind(white + black, relearning_keys(anki) | reset | waiting) - studied
         open_cards -= locked
         boost = boosted_order(s, result, notes, open_cards, r, studied=studied, locked=locked)
         first = {k: day for k, day in read_first_studied(anki).items() if k not in reset}
@@ -935,7 +963,7 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         for cd in notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate):
             print(f'  LINE DONE  {cd.side} {notes_mod.numbered(cd.path + [cd.answer])}')
         known = note_keys(anki, MODEL)
-        sync_notes(anki, notes, dry_run, r, open_keys=open_cards)
+        sync_notes(anki, [n for n in notes if n['fields']['Key'] not in waiting], dry_run, r, open_keys=open_cards)
         if r.failures:
             return 1
         sync_suspension(anki, notes, open_cards, known, dry_run, r, model=MODEL, label='OPEN')
@@ -943,6 +971,10 @@ def apply_analysis(s, result, dry_run=False, anki=None):
         sync_order(anki, boost, dry_run, r)
         if r.failures:
             return 1
+        if not dry_run and not waiting and openings_file(s):       # the change of opening is carried out whole
+            openings_file(s).parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(openings_file(s), json.dumps({side: chosen(s.get('repertoire', {}), side)[0]
+                                                           for side in ("White", "Black")}))
         reviewed = read_reviewed(anki)
         term_open = {key for key, dependencies in content['term_dependencies'].items()
                      if set(dependencies) & reviewed}
