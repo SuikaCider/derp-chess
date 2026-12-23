@@ -5,7 +5,8 @@
 
 It asks for a lichess token and for the opening you want on each side. Your lichess name, your level and the
 opening it suggests come from your lichess account. Running it again keeps your token unless you paste a new
-one, and every other line of your settings. The token is never printed.
+one, and every other line of your settings. The token is never printed. When the deck your cards would go under
+already holds cards of your own, it asks before Derp Chess takes that deck over.
 """
 from __future__ import annotations
 
@@ -22,6 +23,8 @@ import webbrowser
 from pathlib import Path
 
 import check_setup
+sys.path.insert(0, str(Path(__file__).resolve().parent / "card"))
+import install_card  # noqa: E402  (card/install_card.py: the AnkiConnect client)
 from derp_chess import choices, games
 from derp_chess.settings import settings_path
 from derp_chess.tree import CHOICES
@@ -130,14 +133,23 @@ def numbered(moves: str) -> str:
     return " ".join(f"{i // 2 + 1}.{m}" if i % 2 == 0 else m for i, m in enumerate(moves.split()))
 
 
-def stockfish() -> dict:
-    """The Stockfish settings for the program on this computer, {} when there is none."""
-    path = shutil.which("stockfish")
-    if not path:
-        return {}
-    out = subprocess.run([path], input="uci\nquit\n", capture_output=True, text=True, timeout=20).stdout
-    found = re.search(r"^id name Stockfish (\S+)", out, re.M)
-    return {("stockfish", "path"): path, ("stockfish", "version"): found[1]} if found else {}
+def stockfish(configured: str = "") -> dict:
+    """The Stockfish settings: the program the settings name, or the one on PATH when that one is missing or
+    does not run; {} when neither does."""
+    for name in (configured, "stockfish"):
+        path = shutil.which(name) if name else None
+        if not path:
+            continue
+        try:
+            out = subprocess.run([path], input="uci\nquit\n", capture_output=True, text=True, timeout=20).stdout
+        except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
+            continue
+        found = re.search(r"^id name Stockfish (\S+)", out, re.M)
+        if found:
+            if configured not in ("", "stockfish", name):
+                print(f"   Stockfish at {configured} is missing or does not run, so your settings now name {path}")
+            return {("stockfish", "path"): path, ("stockfish", "version"): found[1]}
+    return {}
 
 
 def wait_for_anki(settings: dict) -> bool:
@@ -155,6 +167,52 @@ def wait_for_anki(settings: dict) -> bool:
             print("   Anki does not answer yet. Is it open, and does Tools → Add-ons list AnkiConnect?")
     print("   ✅ Anki answers")
     return True
+
+
+def own_cards(anki, deck: str) -> int:
+    """How many cards `deck` (its subdecks included) holds when none of them is Derp Chess's; 0 otherwise."""
+    quoted = re.sub(r'([\\"*_])', r"\\\1", deck)
+    if anki("findNotes", query=f'"deck:{quoted}" "note:Derp Chess*"'):
+        return 0
+    return len(anki("findCards", query=f'"deck:{quoted}"'))
+
+
+def choose_deck(settings: dict) -> str | None:
+    """Derp Chess limits the new cards a day of the deck its cards go under. When that deck already holds the
+    user's own cards, say so and ask: the deck name to use instead, or None to leave the setting as it is.
+    Return takes a new deck, so it never changes the one they study."""
+    a = settings.get("anki", {})
+    parent = str(a.get("parent_deck", "")).strip()
+    if not parent:
+        return None
+    anki = install_card.Anki(a.get("ankiconnect_url", install_card.DEFAULT_URL))
+    try:
+        count = own_cards(anki, parent)
+        if not count:
+            return None
+        spare, number = "Derp Chess", 1
+        while own_cards(anki, spare):
+            number += 1
+            spare = f"Derp Chess {number}"
+        limit = a.get("new_per_day_parent", 5)
+        deck = parent
+        while True:
+            print(f'\n   Your Anki already has a deck "{deck}" with {count} card(s) of your own.')
+            print(f"   Derp Chess would change that deck's new-card limit to its own, {limit} new cards a day.")
+            got = input(f'   Return: use a new deck, "{spare}", and leave yours as it is.\n'
+                        f'   Or type another deck name, or "{deck}" to use it anyway: ').strip()
+            if not got:
+                return spare
+            if got.lower() == deck.lower():
+                return deck
+            if got.lower() in ("y", "yes", "n", "no"):
+                continue
+            count = own_cards(anki, got)
+            if not count:
+                return got
+            deck = got
+    except OSError:          # Anki stopped answering: nothing to look at
+        return None
 
 
 def save(path: Path, text: str) -> None:
@@ -203,13 +261,18 @@ def main() -> int:
     for side, (setting, _) in CHOICES.items():
         values[("repertoire", setting)] = ask_opening(side, choices.suggest(played, user, side),
                                                       str(had.get(setting, "")))
-    values.update(stockfish())
+    values.update(stockfish(str(now.get("stockfish", {}).get("path", "")).strip()))
     save(path, fill(text, values))
     print(f"   ✅ settings saved in {path}")
 
     if not wait_for_anki(tomllib.loads(path.read_text())):
         print("\nSetup is not finished: when Anki is ready, run .venv/bin/python setup_wizard.py again. It keeps your answers.")
         return 1
+    settings = tomllib.loads(path.read_text())
+    deck = choose_deck(settings)
+    if deck and deck != settings["anki"]["parent_deck"]:
+        save(path, fill(path.read_text(), {("anki", "parent_deck"): deck}))
+        print(f'   ✅ your cards will go under the deck "{deck}"')
     print()
     if check_setup.main():
         return 1

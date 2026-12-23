@@ -40,7 +40,7 @@ Anyone with cards of their own already should hear this before the first sync:
 
 - Derp Chess puts its decks under one called "Chess" and leaves every other deck, card and deck option alone. That one
   deck gets Derp Chess's own limit of 5 new cards a day, so it must not be a deck they already study from: if they have
-  a "Chess" deck, put another name in `parent_deck` in the settings before the first sync.
+  a "Chess" deck with cards of their own, the wizard (step 2) says so, and Return there picks another deck.
 - It syncs with AnkiWeb just before it changes anything in Anki and again after, so reviews done on a phone meanwhile
   are kept. It makes no backup of its own: for a copy to go back to, they can use Anki's **File → Export…** first.
 - Each sync brings its own cards up to date, so corrections reach them. An edit to a card's content is undone, and so is
@@ -75,8 +75,9 @@ so that you can run it and deal with whatever comes up.
 Tell them beforehand that they need not know which opening they want: for each side the wizard marks one with `→`, and
 Return takes it. That is the one they played most in those games, or, with fewer than 3 games of any on the list, the
 Italian as White and 1…e5 as Black, good first openings. If they would rather choose, talk it through with them. Only
-the openings on the list can be chosen. Changing later is safe: run the wizard again, and the cards they have studied
-stay.
+the openings on the list can be chosen. Changing later is safe: run the wizard again, and nothing is deleted. Cards they have studied
+stay; one whose answer the new opening replaces starts over as a new card at the next sync, which names it, and the
+cards after it wait until they have studied it.
 
 Never open or print the settings file whole, since it holds the token. To change another setting, edit only its line.
 

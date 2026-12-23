@@ -78,7 +78,8 @@ choose another opening or paste a new token, run `.venv/bin/python setup_wizard.
 - Puzzles from your own games: set `new_per_day_puzzles = 2` and `new_puzzles_per_week = 15`.
 
 When you change an opening, the old one's cards you never studied are put away (suspended) at the next sync. The ones
-you have studied stay, and nothing is deleted.
+you have studied stay, and nothing is deleted. One whose answer the new opening replaces starts over as a new card, and
+the cards after it wait until you have studied it.
 
 ## Your first sync
 

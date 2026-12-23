@@ -10,9 +10,13 @@ No Anki, no network. Mutation check: tests/mutations/mutate_sync.py.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import sys
+from dataclasses import asdict
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -367,11 +371,22 @@ class FakeAnki:
 
     def __call__(self, action, **p):
         if action in ("createDeck", "cloneDeckConfigId", "setDeckConfigId", "saveDeckConfig", "addNote",
-                      "updateNote", "changeDeck", "setSpecificValueOfCard", "suspend", "unsuspend", "addTags", "removeTags"):
+                      "updateNote", "changeDeck", "setSpecificValueOfCard", "suspend", "unsuspend", "addTags", "removeTags",
+                      "forgetCards"):
             self.writes.append(action)
             if action in self.drop:
                 return 1 if action in ("createDeck", "addNote", "cloneDeckConfigId") else None
         return getattr(self, "a_" + action)(**p)
+
+    def a_version(self):
+        return 6
+
+    def a_getReviewsOfCards(self, cards):
+        return {}
+
+    def a_forgetCards(self, cards):
+        for c in cards:
+            self.cards[c].update(type=0, queue=0, interval=0)
 
     def a_deckNames(self):
         return sorted(self.deck_conf)
@@ -1066,6 +1081,125 @@ def test_other_openings() -> None:
     check("new opening: a lost suspend is reported", any("other openings" in f for f in r.failures), str(r.failures))
 
 
+ITALIAN = {"white_opening": "Italian", "black_defence": "1.e4 e5"}
+RUY_LOPEZ = {"white_opening": "Ruy Lopez", "black_defence": "Sicilian"}
+
+
+def switch_cards(white_third: str, black_first: str, sideline: str) -> list[Card]:
+    """One small plan: `white_third` after 1.e4 e5 2.Nf3 Nc6, `black_first` against 1.e4, `sideline` against
+    the Sicilian (a position no opening choice decides, so its answer is the engine's)."""
+    reply, then = ("Bc5", "c3") if white_third == "Bc4" else ("a6", "Ba4")
+    return [card("White", "e4 e5", "Nf3", 40), card("White", "e4 e5 Nf3 Nc6", white_third, 30),
+            card("White", f"e4 e5 Nf3 Nc6 {white_third} {reply}", then, 20), card("White", "e4 c5", sideline, 25),
+            card("Black", "e4", black_first, 70, group="first moves"),
+            card("Black", f"e4 {black_first} Nf3", "Nc6" if black_first == "e5" else "d6", 40)]
+
+
+def switch_sync(a, rep, plan, dry_run=False) -> tuple[int, str]:
+    """One whole apply step on the stand-in Anki: (exit code, printed text)."""
+    content = {"white": [asdict(c) for c in plan if c.side == "White"],
+               "black": [asdict(c) for c in plan if c.side == "Black"],
+               "notes": [N.note(c, "Chess") for c in plan], "terms": [], "term_dependencies": {}, "apart": []}
+    s = {"anki": {"parent_deck": "Chess"}, "cards": {"gate_days": 7}, "repertoire": rep}
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), patch.object(install_card, "install_note_type", lambda *a, **k: True), \
+         patch.object(sync.Report.__init__, "__defaults__", (lambda text: out.write(text + "\n"),)):
+        code = sync.apply_analysis(s, {"openings": content, "reached": {}}, dry_run=dry_run, anki=a)
+    return code, out.getvalue()
+
+
+def lines(a) -> dict[str, tuple[str, int, bool]]:
+    """{FullLine: (answer, card type, suspended)} for the opening cards."""
+    return {n["fields"]["FullLine"]: (n["fields"]["AnswerSAN"], a.cards[i + 1]["type"], a.cards[i + 1]["queue"] == -1)
+            for i, n in a.notes.items() if n["model"] == sync.MODEL}
+
+
+def studied_italian(drop=()) -> FakeAnki:
+    """A stand-in Anki after the Italian plan, every open card studied."""
+    a = FakeAnki()
+    switch_sync(a, ITALIAN, switch_cards("Bc4", "e5", "Nf3"))
+    switch_sync(a, ITALIAN, switch_cards("Bc4", "e5", "Nf3"))
+    for c in a.cards.values():
+        if c["queue"] != -1:
+            c.update(type=2, queue=2, interval=30)
+    a.drop, a.writes = set(drop), []
+    return a
+
+
+def position(a, start: str, moves: int) -> tuple[str, int, bool]:
+    """The one card whose FullLine starts with `start` and holds `moves` moves, its answer included."""
+    found = [v for k, v in lines(a).items()
+             if k.startswith(start) and len([m for m in k.replace(".", " ").split() if not m.isdigit()]) == moves]
+    assert len(found) == 1, (start, moves, found)
+    return found[0]
+
+
+def test_opening_switch() -> None:
+    new = switch_cards("Bb5", "c5", "Nf3")
+    a = studied_italian()
+    before = lines(a)
+    check("switch: the set-up is studied", position(a, "1.e4 e5 2.Nf3 Nc6 3.Bc4", 5)[1] == 2
+          and position(a, "1.e4 e5", 2)[1] == 2, before)
+
+    code, out = switch_sync(a, ITALIAN, switch_cards("Bc4", "e5", "c3"))
+    check("switch: the engine changing its mind, same opening, resets nothing",
+          code == 0 and "forgetCards" not in a.writes and position(a, "1.e4 c5", 3)[:2] == ("2.c3", 2), out)
+    code, out = switch_sync(a, ITALIAN, switch_cards("Bc4", "e5", "c3"))
+    check("switch: an ordinary sync resets nothing", "forgetCards" not in a.writes and "RESET" not in out, out)
+
+    a = studied_italian()
+    before, cards = lines(a), copy.deepcopy(a.cards)
+    code, out = switch_sync(a, RUY_LOPEZ, new, dry_run=True)
+    check("switch, dry run: names the cards, writes nothing",
+          code == 0 and a.writes == [] and lines(a) == before and a.cards == cards and "to start over" in out, out)
+
+    code, out = switch_sync(a, RUY_LOPEZ, new)
+    white, black = position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 5), position(a, "1.e4 c5", 2)
+    check("switch: a studied card with a new answer starts over as new, open",
+          code == 0 and white == ("3.Bb5", 0, False) and black == ("1…c5", 0, False), (white, black, out))
+    check("switch: the output names each card and its two answers",
+          "after 1.e4 e5 2.Nf3 Nc6: the answer was 3.Bc4, now 3.Bb5" in out
+          and "after 1.e4: the answer was 1…e5, now 1…c5" in out, out)
+    check("switch: a studied card with the same answer keeps its progress", position(a, "1.e4 e5", 3)[:2] == ("2.Nf3", 2))
+    check("switch: the old line's studied follow-up stays", position(a, "1.e4 e5 2.Nf3 Nc6 3.Bc4", 7)[:2] == ("4.c3", 2))
+    check("switch: the cards behind the new answers are locked",
+          position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 7)[2] and position(a, "1.e4 c5 2.Nf3", 4)[2], lines(a))
+    writes = a.writes.count("forgetCards")
+    code, out = switch_sync(a, RUY_LOPEZ, new)
+    check("switch: the next sync resets nothing more and leaves them locked",
+          a.writes.count("forgetCards") == writes == 1 and position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 7)[2]
+          and position(a, "1.e4 c5 2.Nf3", 4)[2], out)
+    for i, n in a.notes.items():
+        if n["fields"]["AnswerSAN"] in ("3.Bb5", "1…c5"):
+            a.cards[i + 1].update(type=2, queue=2, interval=10)
+    switch_sync(a, RUY_LOPEZ, new)
+    check("switch: once the new answer is studied, the cards behind it open",
+          not position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 7)[2] and not position(a, "1.e4 c5 2.Nf3", 4)[2], lines(a))
+
+    a = studied_italian()
+    a.a_updateNote = lambda note: (_ for _ in ()).throw(OSError("Anki closed"))
+    with contextlib.suppress(OSError):
+        switch_sync(a, RUY_LOPEZ, new)
+    del a.a_updateNote
+    code, out = switch_sync(a, RUY_LOPEZ, new)
+    check("switch stopped after the reset: the next run ends the same, without a second reset",
+          code == 0 and a.writes.count("forgetCards") == 1 and position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 5)[:2] == ("3.Bb5", 0)
+          and position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 7)[2] and position(a, "1.e4 c5 2.Nf3", 4)[2], (lines(a), out))
+    a = studied_italian()
+    a.a_forgetCards = lambda cards: (_ for _ in ()).throw(OSError("Anki closed"))
+    with contextlib.suppress(OSError):
+        switch_sync(a, RUY_LOPEZ, new)
+    del a.a_forgetCards
+    code, out = switch_sync(a, RUY_LOPEZ, new)
+    check("switch stopped before the reset: the next run resets",
+          code == 0 and position(a, "1.e4 e5 2.Nf3 Nc6 3.Bb5", 5) == ("3.Bb5", 0, False), (lines(a), out))
+    for dropped in ("forgetCards", "addTags"):
+        a = studied_italian(drop=(dropped,))
+        code, out = switch_sync(a, RUY_LOPEZ, new)
+        check(f"switch: a lost {dropped} is reported and the old answer stays",
+              code == 1 and "FAIL changed answers" in out and position(a, "1.e4 e5 2.Nf3 Nc6 3.Bc4", 5)[:2] == ("3.Bc4", 2), out)
+
+
 def test_retire_blunders() -> None:
     a = FakeAnki()
     r = sync.Report(out=lambda *_: None)
@@ -1163,7 +1297,7 @@ def test_weekly_admission() -> None:
 def main() -> int:
     print("test_sync  notes.py mapping · sync.py Anki writes (stand-in Anki)")
     test_weekly_admission()
-    for t in (test_notes, test_order, test_boost, test_pile, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_other_openings, test_model_fields,
+    for t in (test_notes, test_order, test_boost, test_pile, test_gate, test_anki, test_terms, test_term_sync, test_all_cards, test_other_openings, test_opening_switch, test_model_fields,
               test_puzzle_sync, test_new_field_dry_run, test_user_tags_stay,
               test_custom_study_left_alone, test_batched_card_reads, test_retire_blunders):
         try:

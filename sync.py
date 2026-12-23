@@ -20,6 +20,8 @@ it writes, each read back afterwards (an open Anki editor can silently undo a wr
     new cards shown by ascending position
   - one note per card, matched by its Key (the position): a re-run updates, never duplicates; sync
     never deletes a note.
+  - after a change of opening, a studied card whose answer changes with it starts over as a new card, and the
+    cards after it stay locked until it is studied
   - the order new cards come up in: the cards never studied receive unique positions so they come
     in learning order (shallowest first, White and Black alternating); studied cards are never touched
   - a term card in 0 Terminology per opening name those cards meet (derp_chess/terms.py), suspended
@@ -74,6 +76,7 @@ PRESET = {"parent": "Derp Chess", "openings": "Derp Chess · Openings", "termino
 DEFAULT_LIMITS = {"parent": 5, "openings": 1, "terminology": 1, "puzzles": 2, "endgames": 1, "patterns": 1,
                   "principles": 1}
 RETIRED_TAG = "derp_chess::retired"
+RELEARN_TAG = "derp_chess::relearn"     # a studied card reset to new because the chosen opening changed its answer
 INTRODUCED_PREFIX = "derp_chess::introduced::"
 # The tags sync manages on a note; any other tag is the user's (or Anki's: marked, leech) and stays.
 OWN_TAG_PREFIXES = ("opening::", "side::", "move::", "derp_chess::")
@@ -202,12 +205,13 @@ def sync_notes(anki, notes: list[dict], dry_run: bool, r: Report, model: str = M
     ids = anki("findNotes", query=f'"note:{model}"') if model in anki("modelNames") else []
     for info in anki("notesInfo", notes=ids) if ids else []:
         existing[info["fields"]["Key"]["value"]] = info
-    if model == puzzles_mod.MODEL:
-        # Preserve admission history and retirement ownership across regenerated fields/tags.
+    if model in (MODEL, puzzles_mod.MODEL):
+        # Preserve admission history, retirement ownership and reset marks across regenerated fields/tags.
         preserved = []
         for n in notes:
             old_tags = existing.get(n["fields"]["Key"], {}).get("tags", [])
-            metadata = {tag for tag in old_tags if tag == RETIRED_TAG or tag.startswith(INTRODUCED_PREFIX)}
+            metadata = {tag for tag in old_tags
+                        if tag in (RETIRED_TAG, RELEARN_TAG) or tag.startswith(INTRODUCED_PREFIX)}
             preserved.append(dict(n, tags=sorted(set(n["tags"]) | metadata)))
         notes = preserved
     generated = {t for n in notes for t in n["tags"]}
@@ -424,20 +428,80 @@ def admit_puzzles(anki, notes: list[dict], limit: int, r: Report, today: dt.date
     return admitted, deferred
 
 
+def opening_notes(anki) -> list[dict]:
+    """Every opening note in Anki."""
+    ids = anki("findNotes", query=f'"note:{MODEL}"') if MODEL in anki("modelNames") else []
+    return anki("notesInfo", notes=ids) if ids else []
+
+
+def in_other_opening(info: dict, pins: dict) -> bool:
+    """The note's line, its answer included, holds a move the chosen opening does not play."""
+    moves = [m for m in info["fields"]["FullLine"]["value"].replace(".", " ").split() if not m.isdigit()]
+    side = "White" if info["fields"]["Key"]["value"].split()[1:2] == ["w"] else "Black"
+    return off_choice(moves, side, pins[side])
+
+
+def reset_changed_answers(anki, notes: list[dict], repertoire: dict, dry_run: bool, r: Report) -> set[str]:
+    """After the user chooses another opening: a studied card whose old move the new choice does not play, and
+    whose answer therefore changes, starts over as a new card, so that the new move is learned. Run before card
+    states are read and before the notes are updated: a run that stops in between finds the same cards again, or
+    finds them already new and marked (RELEARN_TAG). An answer that changes with no change of opening resets
+    nothing. Returns the Keys reset (on a dry run: to reset)."""
+    pins = {side: chosen(repertoire, side)[1] for side in ("White", "Black")}
+    planned = {n["fields"]["Key"]: n["fields"] for n in notes}
+    changed = [i for i in opening_notes(anki)
+               if (new := planned.get(i["fields"]["Key"]["value"])) and new["Answer"] != i["fields"]["Answer"]["value"]
+               and in_other_opening(i, pins)]
+    cards = cards_by_id(anki, changed)
+    studied = [i for i in changed if cards[i["cards"][0]]["type"] != 0]
+    if not studied:
+        return set()
+    if not dry_run:
+        nids, cids = [i["noteId"] for i in studied], [i["cards"][0] for i in studied]
+        anki("addTags", notes=nids, tags=RELEARN_TAG)          # first: a reset card is never left unmarked
+        back = anki("notesInfo", notes=nids)
+        if len(back) != len(nids) or any(RELEARN_TAG not in i["tags"] for i in back):
+            r.fail("changed answers: the mark on the cards to reset did not read back; none was reset")
+            return set()
+        anki("forgetCards", cards=cids)
+        back = anki("cardsInfo", cards=cids)
+        if len(back) != len(cids) or any(c["type"] != 0 or c["interval"] != 0 for c in back):
+            r.fail("changed answers: some studied cards did not read back as new; their answers are not changed")
+            return set()
+    r.out(f"  RESET      {len(studied)} card(s) you had studied get a new answer with your new opening · "
+          f"{'to start' if dry_run else 'they start'} over as new cards")
+    r.out("             the cards that follow them stay locked until you study these")
+    for i in studied:
+        new = planned[i["fields"]["Key"]["value"]]
+        r.out(f"    after {new['Strip']}: the answer was {i['fields']['AnswerSAN']['value']}, now {new['AnswerSAN']}")
+    return {i["fields"]["Key"]["value"] for i in studied}
+
+
+def relearning_keys(anki) -> set[str]:
+    """The Keys of the reset cards (reset_changed_answers) not studied again yet."""
+    marked = [i for i in opening_notes(anki) if RELEARN_TAG in i["tags"]]
+    cards = cards_by_id(anki, marked)
+    return {i["fields"]["Key"]["value"] for i in marked if cards[i["cards"][0]]["type"] == 0}
+
+
+def cards_behind(cards: list[Card], keys: set[str]) -> set[str]:
+    """The Keys of every card that follows a card in `keys`, at any depth."""
+    by_path = {tuple(c.path): c for c in cards}
+    behind: set[str] = set()
+    for c in sorted(cards, key=lambda c: len(c.path)):
+        p = notes_mod.parent(c, by_path)
+        if p is not None and notes_mod.card_key(p) in keys | behind:
+            behind.add(notes_mod.card_key(c))
+    return behind
+
+
 def park_other_openings(anki, notes: list[dict], repertoire: dict, dry_run: bool, r: Report) -> int:
     """After the user chooses another opening: suspend the never-studied opening cards of the old one (in
     Anki, not in `notes`, and holding a move the new choice does not play). Studied cards and every other
     card stay as they are; nothing is deleted, and choosing the old opening again opens them as usual."""
     pins = {side: chosen(repertoire, side)[1] for side in ("White", "Black")}
     planned = {n["fields"]["Key"] for n in notes}
-    ids = anki("findNotes", query=f'"note:{MODEL}"') if MODEL in anki("modelNames") else []
-    old = []
-    for info in anki("notesInfo", notes=ids) if ids else []:
-        key = info["fields"]["Key"]["value"]
-        moves = [m for m in info["fields"]["FullLine"]["value"].replace(".", " ").split() if not m.isdigit()]
-        side = "White" if key.split()[1:2] == ["w"] else "Black"
-        if key not in planned and off_choice(moves, side, pins[side]):
-            old.append(info)
+    old = [i for i in opening_notes(anki) if i["fields"]["Key"]["value"] not in planned and in_other_opening(i, pins)]
     park = [c["cardId"] for c in cards_by_id(anki, old).values() if c["type"] == 0 and c["queue"] != -1]
     if park and not dry_run:
         anki("suspend", cards=park)
@@ -753,12 +817,12 @@ def analyze_openings(s, games, user, since):
             games_mod.routes(games, user, cards, since))
 
 
-def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset()):
+def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset(), locked=frozenset()):
     """Own-games boost: for each position the user reached in at least `boost_games` games in
     the last `boost_days` days, the next card on its line they have not studied (notes.boost_targets: the next
     one they need there, never a studied card) opens now and goes first in the new-card order, the most often met
     first. Adds the opened Keys to `open_cards`; returns
-    `notes` in the boosted order."""
+    `notes` in the boosted order. Never opens a Key in `locked` (cards behind a reset card)."""
     c = s['cards']
     games_n = int(c.get('boost_games', DEFAULT_BOOST_GAMES))
     days = int(c.get('boost_days', DEFAULT_BOOST_DAYS))
@@ -773,7 +837,7 @@ def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset
     score: dict[str, int] = {}
     for k, ts in targets.items():
         for t in ts:
-            if t in by_key:
+            if t in by_key and t not in locked:
                 score[t] = max(score.get(t, 0), counts[k])
     opened = set(score) - open_cards
     open_cards |= set(score)
@@ -790,11 +854,12 @@ def boosted_order(s, result, notes, open_cards, r, today=None, studied=frozenset
     return [by_key[k] for k in order]
 
 
-def pile_floor(result, order_notes, open_cards, studied, floor, r, first=None, today=None):
+def pile_floor(result, order_notes, open_cards, studied, floor, r, first=None, today=None, locked=frozenset()):
     """Opening pile: when fewer than `floor` never-studied opening cards are open, open the
     next locked ones in learning order (notes.topped_up), those after a studied card first. With `first`
     ({Key: date first studied}, read_first_studied) the twin hold runs too (notes.twin_held): a card
     waiting for its near-twin is locked and the floor opens other cards in its place, until none waits.
+    Keys in `locked` (cards behind a reset card) never open.
     Updates `open_cards`; returns the Keys it opened."""
     cards = [Card(**x) for side in ('white', 'black') for x in result['openings'].get(side, [])]
     keys = {notes_mod.card_key(cd) for cd in cards}
@@ -810,7 +875,7 @@ def pile_floor(result, order_notes, open_cards, studied, floor, r, first=None, t
             open_cards -= set(now)
             held.update(now)
             add = [k for k in add if k not in now]
-        more = notes_mod.topped_up(cards, order, open_cards, set(studied), floor, skip=set(held))
+        more = notes_mod.topped_up(cards, order, open_cards, set(studied), floor, skip=set(held) | locked)
         if not more:
             break
         add += more
@@ -852,14 +917,21 @@ def apply_analysis(s, result, dry_run=False, anki=None):
     if 'openings' in result:
         content = result['openings']
         white, black = ([Card(**cd) for cd in content[k]] for k in ('white', 'black'))
+        notes = content['notes']
+        reset = reset_changed_answers(anki, notes, s.get('repertoire', {}), dry_run, r)     # before any state is read
+        if r.failures:
+            return 1
         intervals, opened = read_intervals(anki), read_open(anki)
+        intervals.update(dict.fromkeys(reset, 0))       # a dry run has not reset them in Anki
         gate = int(s['cards'].get('gate_days', 7))
         open_cards = {notes_mod.card_key(cd) for cards in (white, black)
                       for cd in notes_mod.unlocked(cards, intervals, gate, opened)}
-        notes = content['notes']
-        studied = read_reviewed(anki)
-        boost = boosted_order(s, result, notes, open_cards, r, studied=studied)
-        pile_floor(result, boost, open_cards, studied, limits['openings'] * gate, r, first=read_first_studied(anki))
+        studied = read_reviewed(anki) - reset
+        locked = cards_behind(white + black, relearning_keys(anki) | reset) - studied
+        open_cards -= locked
+        boost = boosted_order(s, result, notes, open_cards, r, studied=studied, locked=locked)
+        first = {k: day for k, day in read_first_studied(anki).items() if k not in reset}
+        pile_floor(result, boost, open_cards, studied, limits['openings'] * gate, r, first=first, locked=locked)
         for cd in notes_mod.lines_done(white, intervals, gate) + notes_mod.lines_done(black, intervals, gate):
             print(f'  LINE DONE  {cd.side} {notes_mod.numbered(cd.path + [cd.answer])}')
         known = note_keys(anki, MODEL)

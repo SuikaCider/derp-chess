@@ -21,7 +21,8 @@ strong_ratings = [2000, 2200, 2500]   # "strong players": break near-ties betwee
 # White: Italian, Ruy Lopez, Scotch, Vienna, Queen's Gambit or London.
 white_opening = "Italian"
 # Black against 1.e4: 1.e4 e5, Sicilian, French, Caro-Kann or Scandinavian.
-# After a change, the old opening's cards you never studied are suspended; nothing is deleted.
+# After a change, the old opening's cards you never studied are suspended; nothing is deleted. A card you
+# studied whose answer the change replaces starts over as new, and the cards after it wait until you study it.
 black_defence = "1.e4 e5"
 
 [cards]
