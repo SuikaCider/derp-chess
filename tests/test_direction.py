@@ -87,6 +87,14 @@ class FakeEngine:
     def top(self, b):
         return [("Bb5", 22), ("Bc4", 11), ("Nc3", 10)]
 
+    def line(self, b):
+        return {"cp": 0, "mate": None, "pv": ["g8f6", "d2d3"]}
+
+
+class NoGames:
+    def moves(self, b, ratings):
+        return 0, []
+
 
 NOTE = {"side": "White", "name": "Italian Game",
         "text": "The Italian Game: after 3.Bc4 your bishop aims at f7, beside Black's king.",
@@ -247,9 +255,11 @@ def main() -> int:
     tick = ("opportunity", json.dumps({"kind": "opportunity", "steps": [
         {"text": "This card's move takes it.", "mark": "check", "setup": [], "play": ["f1c4", "f8c5", "c2c3"], "arrows": []}]}))
     st4 = json.loads(D.with_direction(cd, tick, FakeEngine(), ex, [2000], 30, [NOTE])[0][1])["steps"]
-    check("after a ✓ box that explains the move and plays strong players' first moves: numbers and note only, plays only the answer",
+    check("after a ✓ box that explains the move and plays strong players' first moves: numbers and note only, and it still plays on",
           st4[1]["text"].startswith("Bc4 is your chosen opening.") and st4[1]["text"].endswith(NOTE["text"])
-          and st4[1]["play"] == ["f1c4"], st4[1])
+          and st4[1]["play"][:3] == ["f1c4", "f8c5", "c2c3"], st4[1])
+    few = D.steps(cd, FakeEngine(), NoGames(), [2000], 30, [], "Italian Game")[0]
+    check("too few strong games: the button plays on with Stockfish's line", few[0]["play"][-3:] == ["f1c4", "g8f6", "d2d3"], few)
     bare = json.loads(tick[1])
     bare["steps"][0]["bare"] = True
     st5 = json.loads(D.with_direction(cd, ("opportunity", json.dumps(bare)), FakeEngine(), ex, [2000], 30, [NOTE])[0][1])["steps"]

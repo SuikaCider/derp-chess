@@ -358,7 +358,7 @@ derp-chess/
 │   ├── endgame_front.html        endgame_back.html
 │   ├── term_front.html           term_back.html
 │   ├── style.css
-│   ├── _derp_chess_v32.js        the interactive board
+│   ├── _derp_chess_v33.js        the interactive board
 │   ├── pieces/cburnett/          piece images
 │   └── install_card.py           only for people changing the card
 │

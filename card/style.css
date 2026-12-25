@@ -325,11 +325,35 @@
 .dc .dc-steps button.dc-chip.dc-alt-worse { border-color: #d29922 !important; color: #f2cc60 !important; }
 .dc .dc-steps button.dc-chip.dc-alt-bad { border-color: #f85149 !important; color: #ff7b72 !important; }
 .dc .dc-steps button.dc-chip.dc-step-now { background: #2a2219 !important; box-shadow: inset 0 0 0 1px #f0883e !important; }
-.dc-chip-text { padding: 10px 12px; border-radius: 10px; background: #1c2026; border-left: 3px solid #2c333b;
-  font: 15px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: #e3e7eb; text-align: left; }
-.dc-chip-text.dc-chip-text-check, .dc-chip-text.dc-chip-text-fine { border-left-color: #3fb950; }
-.dc-chip-text.dc-chip-text-x, .dc-chip-text.dc-chip-text-bad { border-left-color: #f85149; }
-.dc-chip-text.dc-chip-text-worse { border-left-color: #d29922; }
+/* v33: a button, so a tap on the words plays their line; it keeps the look of a text box */
+.dc .dc-steps button.dc-chip-text,
+.dc .dc-steps button.dc-chip-text:hover,
+.dc .dc-steps button.dc-chip-text:active,
+.dc .dc-steps button.dc-chip-text:focus {
+  display: block !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 10px 12px !important;
+  border: 0 solid #2c333b !important;
+  border-left-width: 3px !important;
+  border-radius: 10px !important;
+  background: #1c2026 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: #e3e7eb !important;
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  text-align: left !important;
+  white-space: normal !important;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dc .dc-steps button.dc-chip-text.dc-chip-text-check,
+.dc .dc-steps button.dc-chip-text.dc-chip-text-fine { border-left-color: #3fb950 !important; }
+.dc .dc-steps button.dc-chip-text.dc-chip-text-x,
+.dc .dc-steps button.dc-chip-text.dc-chip-text-bad { border-left-color: #f85149 !important; }
+.dc .dc-steps button.dc-chip-text.dc-chip-text-worse { border-left-color: #d29922 !important; }
 
 /* term cards (0 Terminology): front and back share one layout (name · board · move bubbles); the
    front's board waits dimmed at the start, the back plays the moves and fills the bubbles in */

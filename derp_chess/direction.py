@@ -257,9 +257,9 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     """(the ✓ button for the Callout JSON, in a list; problems of the note left off this card; whether its
     strong line is still waiting for the explorer).
     `name` = the opening's name once the answer is played; `own` = the card's own steps (steps.callout).
-    Each thing is said and played once per card: a ✓ box already says what the answer does,
-    so then the button leaves that out (a box marked "bare" gives no reason, so the button does); and it plays only the answer when a box before it already plays
-    strong players' first moves after it."""
+    Each thing is said once per card: a ✓ box already says what the answer does, so then the button leaves
+    that out (a box marked "bare" gives no reason, so the button does). The button always plays on past the
+    answer: strong players' moves, or Stockfish's line where too few strong games reach the position."""
     board = chess.Board()
     for san in card.path:
         board.push_san(san)
@@ -274,14 +274,12 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     line = strong_line(after, explorer, strong)
     pending = line is None
     line = line or []
-    b, line_uci = after.copy(), []
-    for san in line:
-        line_uci.append(b.parse_san(san).uci())
-        b.push_san(san)
-    head = line_uci[:2]
-    played = [s.get("setup", []) + s.get("play", []) for s in own]
-    shown = bool(head) and any(answer.uci() in seq and seq[seq.index(answer.uci()) + 1:][:len(head)] == head
-                               for seq in played)
+    ahead = line
+    if not line and not pending:
+        b, ahead = after.copy(), []
+        for uci in punish.user_score(engine, board, answer)["pv"][:LINE_PLIES]:
+            ahead.append(b.san(chess.Move.from_uci(uci)))
+            b.push_uci(uci)
     note, bad = pick_note(notes, card.side, name), []
     if note and note.get("king") and after.piece_type_at(chess.parse_square(note["king"])) != chess.KING:
         note = None                              # it speaks of a king that has left home (castled)
@@ -298,7 +296,7 @@ def steps(card, engine, explorer, strong: list[int], tie_cp: int, notes: list[di
     for a in ([[f, t] for f, t, _ in note["arrows"]] if note else []):
         if a not in arrows:
             arrows.append(a)
-    return [why_step(" ".join(words), answer, arrows, show, after, [] if shown else line)], bad, pending
+    return [why_step(" ".join(words), answer, arrows, show, after, ahead)], bad, pending
 
 
 def opening_after(card, explorer, strong: list[int]) -> str:

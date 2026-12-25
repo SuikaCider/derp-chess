@@ -35,9 +35,9 @@
 (function () {
   var el = document.getElementById('dc');
   function go() { window.DerpChess.mount(el); }
-  if (window.DerpChess && window.DerpChess.version === 32) { go(); return; }
+  if (window.DerpChess && window.DerpChess.version === 33) { go(); return; }
   var s = document.createElement('script');
-  s.src = '_derp_chess_v32.js';
+  s.src = '_derp_chess_v33.js';
   s.onload = go;
   document.head.appendChild(s);
 })();

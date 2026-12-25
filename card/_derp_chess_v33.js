@@ -1,5 +1,5 @@
 /*
- * Derp Chess card script, note type version 32.
+ * Derp Chess card script, note type version 33.
  * Copyright (C) Derp Chess contributors. License: GPL-3.0-or-later (see LICENSE).
  *
  * The card knows no chess rules. It moves pieces where it is told, and judges a move only by the
@@ -13,7 +13,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = 32;
+  var VERSION = 33;
   var BOARD_REST = 302;     // px of a card that is not board: a 660 px window (a 6.1-inch iPhone in AnkiMobile) keeps the full board
   var FILES = 'abcdefgh';
   var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -23,6 +23,7 @@
   var HOLD_MS = 2000;       // a double attack inside it: arrows and words stay this long
   var LAST_MS = 2500;       // the punishment's last position stays this long before the board slides back
   var STEP_HOLD_MS = 1000;  // a back step: arrows on a move inside its line stay this long
+  var ANSWER_MS = 700;      // the ✓ button of an opening back: the answer, with its arrows, before the line goes on
   var INTRO_MS = 900;       // a Blunder puzzle: the position before the user's move shows this long
   var PIECE_PREFIX = '_dc_cburnett_';
 
@@ -186,8 +187,9 @@
   // and stepped. show(n, animate) draws the position after n of its `total` moves (0 = before the
   // first); delay(n) is the wait before move n+1. With onEnd, the line ends `endMs` after its last
   // move (or at once on ▶ there); without it, the last position stays and the middle button replays.
+  // `first` = the move count it starts from (0 when absent); a replay starts at 0.
   function stepper(o) {
-    var n = 0, paused = false, gen = 0, over = false;
+    var n = o.first || 0, paused = false, gen = 0, over = false;
     function label() { if (o.label) o.label(n >= o.total && !o.onEnd ? 'Replay' : paused ? 'Play' : 'Pause'); }
     function tick() {
       var mine = ++gen;
@@ -201,7 +203,7 @@
     }
     function end() { if (over) return; over = true; gen++; o.onEnd(); }
     return {
-      start: function () { o.show(0, !!o.slideIn); label(); tick(); },
+      start: function () { o.show(n, !!o.slideIn); label(); tick(); },
       toggle: function () {
         if (over) return;
         if (n >= o.total && !o.onEnd) { n = 0; paused = false; o.show(0, false); label(); tick(); return; }
@@ -718,7 +720,7 @@
 
   // The back's move strip as buttons, one per half-move (the answer last): a tap sets the board to the
   // position before that move, then plays it and every move after it up to the answer, the move being
-  // played lit in the strip. Buttons, not plain elements: on AnkiMobile a tap on a plain element is a
+  // played lit in the strip. On an opening back the answer itself plays its ✓ button's line instead (v33). Buttons, not plain elements: on AnkiMobile a tap on a plain element is a
   // review tap, which on the answer side could grade the card.
   function stripLabels(strip, answerSan) {
     return parseMoves(strip).concat(answerSan ? [answerSan] : []);
@@ -736,7 +738,13 @@
       b.className = 'dc-mv' + (i === moves.length - 1 ? ' dc-mv-answer' : '');
       b.setAttribute('data-act', 'mv' + i);
       b.textContent = label;
-      b.addEventListener('click', function (ev) { ev.stopPropagation(); play(i); });
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (i === moves.length - 1 && answerPlay) {
+          btns.forEach(function (o) { o.classList.remove('dc-mv-now'); });
+          answerPlay();
+        } else play(i);
+      });
       stripEl.appendChild(b);
       return b;
     });
@@ -780,6 +788,7 @@
   }
 
   var stepsOff = function () {};
+  var answerPlay = null;    // plays the ✓ button's line of the opening back on screen; null on any other card
 
   // Colour-coded boxes: each arrow's target square gets one colour for the whole card (first come, first
   // served); arrows are drawn in their target's colour, and a box's first word naming that square (the
@@ -831,6 +840,7 @@
   }
 
   function mountSteps(el, card, board) {
+    answerPlay = null;
     var box = el.querySelector('.dc-steps');
     if (!box) return;
     var steps = parseCallout(field(el, 'Callout')).steps, hues = cardHues(steps);
@@ -840,7 +850,9 @@
     // without scrolling the board away. v32: two rows: the card's own steps (the ✓ answer, and a trap card's
     // boxes) share a full-width first row in larger buttons, the alternates sit in a second row below it
     var chips = steps.length > 0 && steps.every(function (s) { return s.label; });
-    var chipMain = null, chipAlts = null, chipText = null;
+    // v33: that text box is a button too: a tap plays the line of the words it shows (a plain element would be
+    // a review tap on AnkiMobile)
+    var chipMain = null, chipAlts = null, chipText = null, shownStep = 0;
     if (chips) {
       chipMain = document.createElement('div');
       chipMain.className = 'dc-chips dc-chips-main';
@@ -850,8 +862,11 @@
         chipAlts.className = 'dc-chips dc-chips-alts';
         box.appendChild(chipAlts);
       }
-      chipText = document.createElement('div');
+      chipText = document.createElement('button');
+      chipText.type = 'button';
+      chipText.setAttribute('data-act', 'words');
       chipText.className = 'dc-chip-text';
+      chipText.addEventListener('click', function (ev) { ev.stopPropagation(); tapStep(shownStep); });
       box.appendChild(chipText);
     }
     var rows = steps.map(function (s, i) {
@@ -869,7 +884,7 @@
         b.appendChild(document.createTextNode(s.label));
         b.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          if (s.play.length || s.arrows.length) run(i); else show(i);
+          tapStep(i);
         });
         (s.alt ? chipAlts : chipMain).appendChild(b);
         return b;
@@ -891,15 +906,22 @@
       box.appendChild(b);
       return b;
     });
+    function tapStep(i) { if (steps[i].play.length || steps[i].arrows.length) run(i); else show(i); }
     function show(i) {
       var s = steps[i];
+      shownStep = i;
       rows.forEach(function (r) { r.classList.remove('dc-step-now'); });
       rows[i].classList.add('dc-step-now');
       if (s.alt && s.tone) rows[i].classList.add('dc-alt-' + s.tone);
       colourWords(chipText, s.text, hues);
       chipText.className = 'dc-chip-text dc-chip-text-' + (s.alt ? (s.tone || 'n') : (s.mark || 'n'));
     }
-    if (chips) show(0);
+    if (chips) {
+      show(0);
+      steps.forEach(function (s, i) {       // the last ✓ of the card's own is the answer's button
+        if (s.mark === 'check' && !s.alt && s.play.length) answerPlay = function () { run(i); };
+      });
+    }
     var cur = null;
     stepsOff = function () {
       rows.forEach(function (r) { r.classList.remove('dc-step-now'); });
@@ -926,9 +948,13 @@
         later(400, function () { drawArrows(board, tint(s.arrows, hues)); });
         return;
       }
+      // a ✓ line starts with the answer already on the board, held only briefly; one that first shows the
+      // threat the answer stops starts before it
+      var own = chips && s.mark === 'check' && !s.setup.length && !s.undo;
+      var isAnswer = function (n) { return own && n > 0 && (s.play[n - 1] === card.answer || s.play[n - 1].charAt(0) === '-'); };
       cur = stepper({
-        total: s.play.length, label: ctlLabel(el),
-        delay: function (n) { return (n ? STEP_MS : 250) + (s.at[n - 1] ? STEP_HOLD_MS : 0); },
+        total: s.play.length, label: ctlLabel(el), first: isAnswer(1) && s.play.length > 1 ? 1 : 0,
+        delay: function (n) { return isAnswer(n) ? ANSWER_MS : (n ? STEP_MS : 250) + (s.at[n - 1] ? STEP_HOLD_MS : 0); },
         show: function (n, animate) {
           var mv = n ? s.play[n - 1] : last;
           if (mv && mv.charAt(0) === '-') mv = null;
